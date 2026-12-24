@@ -1988,47 +1988,297 @@ let introAutoShown=false;
 function introStoreKey(){return 'fpIntroNoMore_'+(user||'anon')}
 function getIntroNoMore(){try{return localStorage.getItem(introStoreKey())==='1'}catch{return false}}
 function setIntroNoMore(v){try{localStorage.setItem(introStoreKey(),v?'1':'0')}catch{}}
+let introTabKey='quick';
+function introIcon(ic){return FocusPet3D.iconImg(ic,'px')}
+function introTabs(){return [
+ ['quick','快速上手','compass'],
+ ['focus','专注与签到','clock'],
+ ['pet','家园与图鉴','home'],
+ ['farm','开心农场','sprout'],
+ ['social','好友与排行','friends'],
+ ['journal','心得与统计','bubble'],
+ ['plan','计划与目标','task'],
+ ['bubble','气泡与桌宠','star'],
+ ['bag','商店与行囊','shop']
+]}
+const INTRO_TAB_META={
+ quick:{ico:'star',bg:'#fff2d6',title:'新手快速上手',desc:'一张地图看懂小镇：专注赚资源 → 养宠换装 → 种地社交 → 记录成长。下面每个入口都能直接跳过去看看。',go:'focus',goLabel:'去学习页 →'},
+ focus:{ico:'clock',bg:'#e8f1ff',title:'专注计时 · 每日签到与诗签',desc:'把学习时间变成金币、能量、食物和种子；每天还有小诗签到与默写奖励。',go:'focus',goLabel:'去专注学习 →'},
+ pet:{ico:'home',bg:'#ffeedd',title:'萌宠家园 · 养护互动与图鉴收集',desc:'照顾 8 位像素伙伴的日常起居，提升等级与亲密度，收集全部伙伴图鉴。',go:'room',goLabel:'去家园看看 →'},
+ farm:{ico:'sprout',bg:'#e6f7e9',title:'开心农场 · 播种收获与分身穿搭',desc:'专注掉落的种子在这里发芽；种地卖菜赚金币，还能布置小人小猫、自由换装。',go:'farm',goLabel:'去农场种地 →'},
+ social:{ico:'friends',bg:'#ffeaf2',title:'好友串门 · 互助偷菜与学习排行',desc:'加好友、拜访家园、浇水祝福、顺手偷菜，还有靠实力上榜的专注积分榜。',go:'friends',goLabel:'去找好友 →'},
+ journal:{ico:'bubble',bg:'#efeaff',title:'每日心得 · 学习统计',desc:'写下每天的心情与收获、和大家互相鼓励；用数据看见自己的坚持。',go:'journal',goLabel:'去写心得 →'},
+ plan:{ico:'task',bg:'#fff4d9',title:'学习计划 · 导入打卡与每日目标',desc:'课程表、复习计划、待办清单都能一键导入，按天打卡，全部完成还有惊喜彩蛋。',go:'tasks',goLabel:'去计划页 →'},
+ bubble:{ico:'bubble',bg:'#e4f6ff',title:'气泡衣橱 · 飘屏鸡汤与桌面小猫',desc:'软萌气泡随心换，鸡汤弹幕陪学；Mac 桌面小猫实时同步你的伙伴与装扮。',go:'shop',goLabel:'去商店选气泡 →'},
+ bag:{ico:'shop',bg:'#f3edff',title:'商店衣橱 · 行囊备份与设置',desc:'5 大分类商店、免费试穿、小镇居民证、隐私开关与数据导出都在这一页。',go:'settings',goLabel:'去设置看看 →'}
+};
+function introCard(ic,bg,title,sub,lis,links=''){
+ return `<section class="intro-card"><div class="intro-card-h"><span class="intro-ic" style="background:${bg}">${introIcon(ic)}</span><div><b>${title}</b><small>${sub}</small></div></div><ul class="intro-list">${lis.map(t=>`<li>${t}</li>`).join('')}</ul>${links?`<div class="intro-card-links">${links}</div>`:''}</section>`;
+}
+function introGoBtn(target,label){return `<button type="button" class="intro-link-pill" data-intro-go="${target}">${label} →</button>`}
+function introPanelHtml(key){
+ if(key==='quick'){
+  const mapPages=[['focus','学习','计时 · 签到 · 数据'],['room','家园','养护 · 来访记录'],['farm','农场','种地 · 分身衣橱'],['friends','好友','串门 · 微信圈'],['rank','排行','专注积分榜'],['dex','图鉴','8 伙伴收集'],['shop','商店','衣橱 · 气泡'],['journal','每日心得','心情 · 社区'],['stats','学习统计','趋势 · 导出'],['tasks','计划','导入 · 打卡'],['settings','设置','目标 · 隐私 · 备份']];
+  return `<div class="intro-steps-v2">
+   <div class="intro-step-v2"><i>1</i><div><b>开始专注</b><small>选科目和时长，每分钟都在产出</small></div></div><em>→</em>
+   <div class="intro-step-v2"><i>2</i><div><b>喂养装扮</b><small>用金币和食物照顾像素伙伴</small></div></div><em>→</em>
+   <div class="intro-step-v2"><i>3</i><div><b>收获记录</b><small>种地、写心得、打卡攒成就</small></div></div>
+  </div>
+  ${introCard('bolt','#fff2d6','小镇资源怎么赚、怎么用？','顶栏的能量 / 食物 / 金币都可以直接点开看官方手册',[
+   '<b>专注产出</b>：每有效学习 <b>1 分钟 +1 金币</b>、每 <b>2 分钟 +1 能量</b>（约 30/小时）、每 <b>10 分钟 +1 食物</b>（约 6/小时）、每 <b>15 分钟掉落农场种子</b>。',
+   '<b>额外金币</b>：每日签到立领 <b>20 金币</b>，当天 <b>24:00 前</b>默写全对再得 <b>+30 金币</b>；农场卖菜、商店购物也都靠金币流转。',
+   '<b>资源用途</b>：食物用来喂食（1 食物 +15XP），能量用来注入活力（1 能量 +3XP），金币用来开垦土地、加速作物、买新衣服和气泡。'
+  ],'<button type="button" class="intro-link-pill" data-resource="coins">看金币手册</button><button type="button" class="intro-link-pill" data-resource="energy">看能量手册</button><button type="button" class="intro-link-pill" data-resource="food">看食物手册</button>')}
+  <h4 class="intro-sec-title">全功能地图 · 点任意卡片直达对应页面</h4>
+  <div class="intro-map-grid">${mapPages.map(([p,t,s])=>`<button type="button" class="intro-map-item" data-intro-go="${p}"><b>${t}</b><small>${s}</small><span>去看看 →</span></button>`).join('')}</div>
+  <p class="intro-note-line">小提示：指南顶部有 9 个分类页签，可按主题查看每个功能的详细规则和数字。</p>`;
+ }
+ if(key==='focus'){
+  return `<div class="intro-cards">
+  ${introCard('clock','#e8f1ff','专注计时器','倒计时 1–720 分钟 · 自由计时',[
+   '两种模式：默认 <b>25 分钟倒计时</b>（可调 1–720 分钟），或切换<b>自由计时</b>正向计时想学多久学多久。',
+   '开学前填<b>科目</b>（最多 40 字），下拉选择本次陪学的伙伴，或当场去领养新伙伴。',
+   '专注中可<b>暂停 / 继续</b>；结束后选<b>结束并保存</b>把时长计入统计与排行，或<b>放弃</b>（二次确认后直接清空本次计时，不保存这段时长记录）。',
+   '右侧实时看今日目标完成度、今日计划打卡进度（x/y）、今日次数、累计时长与近 7 天累计，点目标数字旁的按钮可改今日目标。'
+  ],introGoBtn('focus','开始一段专注'))}
+  ${introCard('star','#fff2d6','每日签到 · 诗签与默写','在「学习」页左侧签到卡片里',[
+   '每天点签到立得 <b>20 金币</b> 和一首今日小诗，自动记录<b>连续签到 / 累计签到天数</b>。',
+   '三步背诗流程：① <b>领诗</b> → ② <b>背诵</b>（支持逐句提示、全部展开自测）→ ③ <b>默写挑战</b>（逐句填空，可提示 / 偷看）。',
+   '<b>当晚 24:00 前默写全对，额外再得 +30 金币</b>！卡片上还能看到默写累计赚了多少金币。',
+   '月历支持切换月份、点任意日期回看历史诗签；「<b>诗囊回顾</b>」可重温所有领过的小诗。'
+  ],introGoBtn('focus','去签到领诗'))}
+  ${introCard('paw','#ffeef4','学习页的小伙伴与右侧助手','边学边互动，学习页就能照看伙伴',[
+   '伙伴展示区支持<b>喂食、注入能量、玩耍、摸摸</b>和「更多养护」，摸一摸它就会冒泡回应。',
+   '点<b>换气泡</b>可给伙伴换说话样式；学习页鸡汤旁可「换一句」更换今日鼓励文案。',
+   '右栏集成<b>近 7 天迷你排行</b>（前 5 名）、<b>每日心得快捷入口</b>（显示今日是否已写、广场总篇数）、<b>去拜访好友</b>和<b>近 7 天柱状图</b>。'
+  ])}
+  ${introCard('chart','#e6f7ee','今日数据与目标进度','每一点坚持都实时可见',[
+   '今日学习数据卡展示<b>目标进度百分比、今日计划完成数、今日专注次数、累计时长、近 7 天累计</b>。',
+   '未开始专注时也能随时修改今日目标分钟数，配合计划页打卡让一天安排更清楚。'
+  ],introGoBtn('stats','看完整学习统计'))}
+  </div>`;
+ }
+ if(key==='pet'){
+  return `<div class="intro-cards">
+  ${introCard('home','#ffeedd','家园总览与舞台','你的伙伴都住在这里',[
+   '顶部横幅统计：<b>伙伴只数、累计专注陪伴时长、图鉴解锁进度（x/8）</b>。',
+   '右侧专属舞台展示当前主打伙伴，可点「<b>换一只 ↻</b>」轮换展示、「<b>带它去学习</b>」直接开始专注、「打开养护」进入照顾面板。',
+   '每张伙伴卡显示 <b>Lv 等级、陪伴时长、亲密度 / 饱食 / 清洁 / 活力</b>四项状态条，点「继续学习」或「进入养护」一键操作。'
+  ],introGoBtn('room','回我的家园'))}
+  ${introCard('heart','#ffeaf1','养护弹窗 · 6 种互动','把伙伴喂饱洗香香',[
+   '<b>喂食</b>（消耗 1 食物，+15 XP）、<b>注入能量</b>（消耗 1 能量，+3 XP）、<b>洗澡</b>（恢复清洁）、<b>休息</b>（恢复活力）。',
+   '<b>摸摸</b>（亲密度 +2）、<b>玩耍</b>（亲密度 +5）；还支持「<b>喂食 10 份</b>」「<b>注入 10 能量</b>」一键批量喂养。',
+   '内置<b>智能养护提示</b>（状态低时提醒你喂饭或休息）、<b>改名</b>（最多 16 字）、去商店换装，以及最近 <b>8 条养护日记</b>。'
+  ])}
+  ${introCard('dex','#efeaff','伙伴图鉴 · 8 位像素伙伴','图鉴页可查看解锁条件并领养',[
+   '8 位伙伴：<b>雪球</b>（登录即拥有），以及<b>橘猫大橘、浪人小猫、魔法小猫、灰猫波波、金黄团子、粉猫嘟嘟、小猫麦麦</b>。',
+   '其余 7 只需要<b>累计专注分钟数 + 学习次数两个条件同时达标</b>才能解锁，卡片上会显示两条进度。',
+   '支持按名称 / 称号搜索、按稀有度筛选；每只都有呼吸、眨眼、耳朵抖动小动作，「<b>全屏观览</b>」可 360° 旋转欣赏、轻点互动。',
+   '解锁后可「领养学习」或「带它学习」；新伙伴会自动计入你的伙伴图鉴与头像选项。'
+  ],introGoBtn('dex','去图鉴看伙伴'))}
+  ${introCard('moon','#e8f1ff','来访记录与农场联动','家园底部的暖心角落',[
+   '家园底部有<b>农场快捷入口</b>，一键去种地。',
+   '「<b>来访记录</b>」自动记下好友来你家园送祝福、浇水或偷菜的足迹（谁、什么时间、做了什么），回访好友超方便。'
+  ])}
+  </div>`;
+ }
+ if(key==='farm'){
+  return `<div class="intro-cards">
+  ${introCard('sprout','#e6f7e9','种地与开垦','初始 3 块地 · 最多 24 块',[
+   '初始拥有 <b>3 块地</b>，点「开垦新地」花金币扩建：<b>第 4 块 50 金币、第 5 块 75 金币</b>，之后每多一块递增 25 金币，上限 <b>24 块</b>。',
+   '<b>12 种作物</b>：幸运草（<b>免费播种</b>、15 分钟熟）与胡萝卜、向日葵、蓝莓、番茄、甜玉米、草莓、水蜜桃、紫葡萄、大西瓜、金南瓜、火龙果（生长 <b>15–150 分钟</b>不等）。',
+   '幸运草 <b>0 种子免费种</b>；其余作物用专注掉落的<b>通用种子</b>（需 1–4 颗不等）或优先消耗商店买的<b>对应专属种子袋</b>播种；作物经历 4 个生长阶段。',
+   '生长中点地块「<b>点我加速</b>」可花金币提前成熟，急着收菜不用干等。'
+  ],introGoBtn('farm','去我的农场'))}
+  ${introCard('pumpkin','#fff2d6','仓库与出售','收菜换金币',[
+   '收获后作物进入<b>仓库</b>：正常情况下每块地收 <b>2 份</b>。',
+   '如果成熟前被好友偷过会减产，但<b>保底至少 1 份</b>，不用担心颗粒无收。',
+   '在仓库里可<b>单份出售</b>或「<b>全部卖</b>」，立刻换成金币去买装扮和土地。'
+  ])}
+  ${introCard('paw','#ffeaf1','互动场景玩法','拖一拖、点一点',[
+   '<b>按住小人或小猫</b>拖到泥土 / 草地上摆放位置；点草地或小路可让分身<b>自己走过去</b>。',
+   '按住场景空白处<b>拖动漫游</b>看整个农场；轻点<b>分身</b>打开换装、轻点<b>小猫</b>进入养护。',
+   '「<b>我的分身 · 换装</b>」衣橱有 <b>6 款角色造型、8 件衣服、8 顶帽子共 22 件部件</b>（基础款免费已拥有，其余花金币购买）；点卡片可<b>免费预览叠穿</b>不扣币，满意再购买自动穿上，还能切换站立 / 走路与挥手 / 跳舞 / 比心 / 撒花动作。'
+  ],introGoBtn('farm','去布置农场'))}
+  ${introCard('friends','#efeaff','好友互动规则','串门也能帮忙干活',[
+   '去好友农场可<b>浇水</b>（作物成熟时间<b>缩短 5 分钟</b>）或<b>偷菜</b>（偷得 1 份进自己仓库，每块地最多被偷 2 次）。',
+   '具体互动规则与每日次数限制，在「好友与排行」页签里写得很清楚。'
+  ],introGoBtn('friends','去好友家串门'))}
+  </div>`;
+ }
+ if(key==='social'){
+  return `<div class="intro-cards">
+  ${introCard('friends','#ffeaf2','加好友与专属 ID','8 位专属身份码',[
+   '每位居民都有 <b>8 位专属 ID</b>，在好友页或右上角头像的「居民证」里一键复制。',
+   '支持按 <b>ID 或昵称精准搜索</b>；发起申请后对方在「收到好友申请」里同意即成为好友（也可「等待确认」或删除好友）。'
+  ],introGoBtn('friends','去好友页'))}
+  ${introCard('home','#ffeedd','串门互动与次数限制','去 TA 的家园看看',[
+   '好友家园页能看到 TA 的伙伴与农场，可给指定宠物点「<b>赠送祝福</b>」（该宠物<b>亲密度 +5</b>）。',
+   '农场帮忙<b>浇水</b>让作物<b>成熟缩短 5 分钟</b>；顺手<b>偷菜</b>拿 1 份进自己仓库（每块地最多被偷 2 次）。',
+   '<b>同一好友每天每种互动各限 1 次</b>；所有来访都会自动记进好友页和对方家园的「来访记录」。'
+  ],introGoBtn('friends','去拜访好友'))}
+  ${introCard('bubble','#e4f6ff','微信圈面板','查看谁在用学宠伴读',[
+   '好友页里的微信圈可<b>绑定我的微信</b>（走微信官方 OAuth 授权登录）。',
+   '绑定后能查看<b>微信好友里谁也在用</b>并一键刷新；若当前服务器尚未配置微信参数，会弹出配置说明提示，不影响普通账号使用。'
+  ])}
+  ${introCard('trophy','#fff2d6','学习排行','靠专注分钟数上榜',[
+   '积分规则：<b>专注每满 1 分钟 +1 分</b>；当天把一份规划<b>完整打卡完成再奖励 +50 分</b>。',
+   '支持「<b>累计榜 / 近 7 天</b>」切换；展示<b>我的积分卡</b>（当前名次、专注时长、规划完成次数与加分）、<b>前三名领奖台</b>和后续积分条。',
+   '在「设置」里关闭「公开排行及好友拜访」，就不会出现在他人的榜单和搜索里。'
+  ],introGoBtn('rank','去看排行榜'))}
+  </div>`;
+ }
+ if(key==='journal'){
+  return `<div class="intro-cards">
+  ${introCard('bubble','#efeaff','写心得 · 记录今天','每天一篇，也可以补写',[
+   '顶部统计今日已写篇数、广场累计篇数和<b>连续写作天数</b>。',
+   '发表时可选择 <b>6 种心情</b>（充实 / 平静 / 开心 / 加油 / 疲惫 / 治愈）、最多挂 <b>3 个话题标签</b>（内置 8 个预设话题）、灵感一句提示；正文上限 <b>500 字</b>并有实时字数计数。',
+   '点右侧日历上的<b>过去日期可补写当天心得</b>；同一天再次发布是<b>更新当天那篇</b>，而且<b>保留原来的点赞和评论</b>。'
+  ],introGoBtn('journal','去写一篇心得'))}
+  ${introCard('heart','#ffeaf1','心得广场与互动','和同学互相打气',[
+   '可切换「<b>广场 / 只看我的</b>」，按<b>话题或日期筛选</b>（筛选标签点 × 即可清除）。',
+   '支持给帖子<b>点赞、写评论、删除自己的评论</b>；本人的帖子可<b>编辑与删除</b>，底部「加载更多」翻页。',
+   '右侧<b>心得日历</b>用绿点标出有心得的日子、蓝框标出今天，点日期即可筛选或补写；「话题榜」看大家都在聊什么。',
+   '点对方<b>头像</b>可进入 TA 的个人主页查看心得卡片，再一键返回。'
+  ])}
+  ${introCard('chart','#e6f7ee','学习统计（原「记录」页）','数据可视化你的坚持',[
+   '顶部三卡概览：<b>总时长 / 总次数与坚持天数 / 伙伴数</b>。',
+   '<b>近 7 天趋势柱状图</b>：自动算出近 7 天累计、日均时长和最投入的一天。',
+   '历史记录<b>按日期分组</b>（时间 / 科目 / 伙伴 / 时长），支持「<b>全部 / 今天 / 近 7 天</b>」筛选，默认显示 12 条，可展开全部或收起。'
+  ],introGoBtn('stats','去看学习统计'))}
+  ${introCard('task','#fff2d6','数据导出与备份','自己的数据带走也方便',[
+   '学习统计页和设置页都能<b>导出 CSV</b>（Excel 可直接打开查看表格）。',
+   '设置页还支持<b>导出 JSON 完整备份</b>留档；CSV 仅作留存查看，不能导回生成排行数据。'
+  ],introGoBtn('settings','去设置页导出'))}
+  </div>`;
+ }
+ if(key==='plan'){
+  return `<div class="intro-cards">
+  ${introCard('task','#fff4d9','导入课程表与计划','支持文件与直接粘贴',[
+   '支持导入 <b>.md / .markdown / .txt / .docx</b> 文件（单个 <b>≤4MB</b>），可拖拽进页面或点选文件，自动识别<b>表格、时间段与列表</b>。',
+   '不会写格式也没关系：提供「<b>下载模板</b>」「<b>载入示例</b>」和<b>直接粘贴文本生成</b>三种零门槛方式。',
+   '导入新文件<b>不会删掉旧规划</b>：多份规划可随时切换、删除或改名；单项任务也能手动新增、编辑、删除。'
+  ],introGoBtn('tasks','去导入我的计划'))}
+  ${introCard('clock','#e8f1ff','时间分布与三种视图','一眼看清今天该干啥',[
+   '自动把任务归类并生成<b>分类时间分布条与图例</b>，看清各科时间分配是否均衡。',
+   '「<b>当前时段定位面板</b>」自动指出现在该做的那一项，还有<b>当前重点 / 全部时间轴 / 未打卡</b>三种视图切换。'
+  ])}
+  ${introCard('star','#ffeaf1','按天打卡与完成彩蛋','全完成有小猫卖萌奖励',[
+   '按日期切换查看与打卡，<b>每天进度独立计算</b>，不会互相覆盖。',
+   '当某份规划当天<b>全部打卡完成</b>，会弹出<b>小猫卖萌庆祝彩蛋</b>，并给学习排行<b>奖励 +50 积分</b>（每份规划每天奖励一次）。'
+  ],introGoBtn('tasks','去打卡计划'))}
+  ${introCard('bolt','#e6f7e9','每日专注目标','1–1440 分钟自由设定',[
+   '在「设置」里设定<b>每日目标分钟数（1–1440）</b>，或点快捷档 <b>30 / 60 / 90 / 120 分钟</b>。',
+   '学习页目标进度条、学习统计与首页数据卡都会同步参考这个目标。'
+  ],introGoBtn('settings','去设置每日目标'))}
+  </div>`;
+ }
+ if(key==='bubble'){
+  return `<div class="intro-cards">
+  ${introCard('bubble','#e4f6ff','气泡皮肤与衣橱','13 款免费 + 经典奶白 + 28 款商店款',[
+   '<b>13 款免费气泡</b>在气泡衣橱里即点即换，作用于网页伙伴气泡和飘屏鸡汤（<b>不改变桌面小猫气泡</b>），另有经典「奶白默认款」。',
+   '商店「气泡」分类有 <b>3 组共 28 款</b>：软萌可爱 15 款、搞怪有梗 6 款、颜值典藏 7 款；购买并装备后<b>会同步到 Mac 桌面小猫</b>。'
+  ],'<button type="button" class="intro-link-pill" data-intro-special="studio">打开气泡衣橱 →</button>')}
+  ${introCard('star','#fff2d6','飘屏鸡汤 · 弹幕陪学','70+ 句鼓励语录随机飘过',[
+   '「<b>飘屏鸡汤 · 多彩混搭</b>」开关默认开启：随机混搭你已拥有的气泡皮肤；关闭则统一使用当前选中的那款。',
+   '扩散范围二选一：「<b>全屏</b>」或「<b>只在最上方</b>」（想少遮挡看屏幕顶部就选它）。',
+   '密度三档可调：「<b>稀疏</b>」（同屏 ≤2 条）、「<b>适中</b>」（≤4 条，默认）、「<b>密集</b>」（≤7 条），选择会自动保存到账号。',
+   '飘过屏幕的气泡<b>可以用鼠标按住拖动</b>到顺手的位置；范围与密度在「设置」页也能改。'
+  ],introGoBtn('settings','去设置范围与密度'))}
+  ${introCard('paw','#ffeaf1','网页陪伴挂件','屏幕右下角的小可爱',[
+   '网页右下角的小猫挂件可<b>按住拖动摆放</b>（自动记住位置）；<b>单击摸头说话、双击跳舞</b>。',
+   '平时它会自己散步、小睡、跳舞、说鸡汤；点开挂件面板可<b>切换陪伴伙伴、给伙伴换装、召唤 / 查看 Mac 桌面小猫状态</b>（非 macOS 设备使用网页陪伴）。'
+  ])}
+  ${introCard('home','#e6f7ee','Mac 桌面小猫','住在电脑桌面上的伙伴',[
+   '<b>实时同步</b>网页里的伙伴形象、衣服、饰品、专注状态和商店款气泡（专注中同步倒计时，暂停时同步休息）。',
+   '交互说明：<b>单击是摸头互动，双击同样只是摸头回应（不会自动弹出网页）</b>；按住可拖到屏幕任意位置。',
+   '<b>右键菜单</b>：换猫（点选直接切换）、换一只小猫、去网页换装 / 切换伙伴、散步溜达、跳个舞、睡一会儿、<b>陪我专注 45 分钟</b>、和 TA 聊聊天（聊天窗陪聊）、手动「打开学宠伴读网页」、退出桌面小猫。',
+   '启动与关闭：运行项目里的 <b>启动软件-macOS.command</b> 一键启动；不用时双击 <b>停止桌面小猫.command</b>（或在右键菜单选退出）。'
+  ])}
+  </div>`;
+ }
+ // bag
+ return `<div class="intro-cards">
+ ${introCard('shop','#f3edff','萌宠商店 · 5 大独立分类','先试穿，满意再买',[
+   '五个分类：<b>服装、饰品、背景、农作物、气泡</b>；部分服装 / 饰品为特定宠物专属，列表会按试衣间当前伙伴筛选。',
+   '试衣间可切换你已领养的伙伴，或选<b>试穿样模</b>——<b>没领养也能试穿，种子 / 农作物也无需领养即可购买</b>。',
+   '支持<b>免费试穿搭配、清除试穿、「已拥有」筛选</b>；购买后可随时<b>装备 / 卸下</b>。'
+ ],introGoBtn('shop','去商店逛逛'))}
+ ${introCard('dex','#efeaff','像素试衣间','左侧边栏底部打开',[
+   '侧栏底部「<b>像素试衣间 ↗</b>」在新标签页打开独立的 3D/像素换装试衣间页面，方便慢慢搭配预览。',
+   '侧栏底部的「管理 ↗」是管理员后台入口（仅管理员账号可用）。'
+ ],'<button type="button" class="intro-link-pill" data-intro-special="fitting">打开试衣间 ↗</button>')}
+ ${introCard('star','#fff2d6','小镇居民证','点右上角头像打开',[
+   '顶部右侧头像可打开你的「<b>小镇居民证</b>」：查看并复制 <b>8 位专属 ID</b>、绑定微信、看累计专注分钟 / 次数 / 伙伴数。',
+   '头像支持<b>上传自定义图片</b>、选 <b>8 位伙伴形象</b>或恢复默认，修改后社区同步展示；还能编辑<b>个性签名</b>，并快捷跳到学习统计和设置。',
+   '顶部衣橱按钮可直接打开<b>分身衣橱</b>；点击顶部能量 / 食物 / 金币数字会弹出对应的「小镇行囊手册」。'
+ ])}
+ ${introCard('gear','#e8f1ff','隐私、安全与设置','无广告、不充值',[
+   '隐私开关「<b>公开排行及好友拜访</b>」：关闭后他人排行榜和搜索不再展示你、好友不能来拜访，仅自己和管理员可见。',
+   '数据备份：随时<b>导出 JSON 完整备份</b>或<b>导出 CSV 表格</b>；软件内操作<b>自动保存</b>到账号，<b>0 广告、无充值</b>。',
+   '侧栏最底部可<b>退出登录</b>；专属 ID、微信绑定、试衣间链接也都集中在「设置」页方便查找。'
+ ],introGoBtn('settings','去设置页看看'))}
+ </div>`;
+}
+function renderIntroDialogBody(){
+ const tabs=introTabs();if(!tabs.some(t=>t[0]===introTabKey))introTabKey='quick';
+ const meta=INTRO_TAB_META[introTabKey];
+ $('introDialogBody').innerHTML=`<div class="intro-shell">
+  <aside class="intro-brand">
+   <div class="intro-brand-top"><img src="logo.png?v=070" alt="学宠伴读"><div><b>学宠伴读</b><small>FOCUS PET · 像素小镇</small></div><span class="intro-ver">V0.15</span></div>
+   <h3 class="intro-slogan">把每一分钟，<br>都变成<em>看得见的成长</em></h3>
+   <p class="intro-sub">全功能实用指南 · 9 大主题详细拆解</p>
+   <div class="intro-art-wrap">
+    <div class="intro-art-bubble">${bubbleSvgArt('bub_cat','一起看完全部功能喵~')}</div>
+    <div class="intro-polaroids">${[0,12,6].map((pi,i)=>`<div class="intro-polaroid p${i}"><img src="${FocusPet3D.portrait(pi)}" alt="${esc(species[pi]?.name||'伙伴')}"><small>${esc(species[pi]?.name||'伙伴')}</small></div>`).join('')}</div>
+   </div>
+   <div class="intro-side-res">
+    <div class="intro-side-res-h">行囊速查 · 点开看手册</div>
+    <button type="button" data-resource="coins"><span class="isr-ico">${introIcon('coin')}</span><span>金币</span><small>1分钟1枚</small></button>
+    <button type="button" data-resource="energy"><span class="isr-ico">${introIcon('bolt')}</span><span>能量</span><small>2分钟1点</small></button>
+    <button type="button" data-resource="food"><span class="isr-ico">${introIcon('food')}</span><span>食物</span><small>10分钟1份</small></button>
+   </div>
+   <div class="intro-badges"><span>专注养成</span><span>农场家园</span><span>好友社区</span><span>桌面陪伴</span></div>
+  </aside>
+  <section class="intro-main">
+   <button type="button" class="intro-close-x" data-action="closeIntro" aria-label="关闭软件介绍">×</button>
+   <div class="intro-eyebrow">WELCOME TO FOCUS PET · 软件介绍与实用指南</div>
+   <h2 class="intro-title">你好呀，欢迎来到学习小镇</h2>
+   <p class="intro-lead">这是一份覆盖软件<b>全部功能</b>的详细指南。点下面的页签切换主题，看到想用的功能就点「去看看」直接过去。</p>
+   <nav class="intro-tabs" aria-label="指南分类">${tabs.map(([k,label])=>`<button type="button" class="intro-tab ${k===introTabKey?'on':''}" data-intro-tab="${k}" aria-pressed="${k===introTabKey}">${label}</button>`).join('')}</nav>
+   <div class="intro-scroll"><div class="intro-pane-head" style="background:${meta.bg}">
+     <div class="intro-pane-hl"><h3>${meta.title}</h3><p>${meta.desc}</p></div>
+     ${meta.go?`<button type="button" class="intro-pane-go" data-intro-go="${meta.go}">${meta.goLabel}</button>`:''}
+    </div>${introPanelHtml(introTabKey)}</div>
+   <div class="intro-foot">
+    <label class="intro-nomore"><input type="checkbox" id="introNoMore" ${getIntroNoMore()?'checked':''}> 以后打开软件不再自动弹出</label>
+    <div class="intro-actions"><button type="button" class="outline intro-ghost" data-action="closeIntro">先随便看看</button><button type="button" class="primary intro-go" data-action="introStart">开始专注学习 →</button></div>
+   </div>
+  </section>
+ </div>`;
+}
 function ensureIntroDialog(){
  let dlg=$('introDialog');if(dlg)return dlg;
  dlg=document.createElement('dialog');dlg.id='introDialog';dlg.className='intro-dialog';
  dlg.innerHTML='<div id="introDialogBody"></div>';document.body.append(dlg);
  dlg.addEventListener('close',()=>{const cb=$('introNoMore');if(cb)setIntroNoMore(cb.checked)});
- dlg.addEventListener('click',e=>{if(e.target!==dlg)return;const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close()});
+ dlg.addEventListener('click',e=>{
+  if(e.target!==dlg)return;const r=dlg.getBoundingClientRect();
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close();
+ });
+ dlg.addEventListener('click',e=>{
+  const tabBtn=e.target.closest('[data-intro-tab]');
+  if(tabBtn){e.stopPropagation();if(tabBtn.dataset.introTab!==introTabKey){introTabKey=tabBtn.dataset.introTab;renderIntroDialogBody();const sc=dlg.querySelector('.intro-scroll');if(sc)sc.scrollTop=0}return}
+  const goBtn=e.target.closest('[data-intro-go]');
+  if(goBtn){e.stopPropagation();const target=goBtn.dataset.introGo;closeIntroDialog();if(target){page=target;render();window.scrollTo(0,0)}return}
+  const sp=e.target.closest('[data-intro-special]');
+  if(sp){e.stopPropagation();if(sp.dataset.introSpecial==='studio')showBubbleStudio();else if(sp.dataset.introSpecial==='fitting')window.open('/models-demo.html','_blank','noopener');}
+ });
  return dlg;
 }
 function showIntroDialog(){
- const dlg=ensureIntroDialog(),petIdx=[0,12,6];
- const feats=[
-  ['clock','#e8f0ff','专注计时 · 边学边养','定好科目和时长开始专注，每分钟攒金币与食物，把学习时间变成小猫的成长。'],
-  ['home','#fff0da','萌宠家园 · 换装农场','领养 8 种像素伙伴，自由搭配服装背景、布置小屋，还能去农场播种收获。'],
-  ['friends','#ffe9f1','每日心得 · 好友相伴','写下今天的心得发到社区，和同学互相点赞评论，去好友家园串门浇水。'],
-  ['bubble','#e5f7ee','气泡衣橱 · 桌面陪伴','20+ 款气泡随心换，飘屏鸡汤多彩混搭；桌面小猫同步你的伙伴一起努力。']
- ];
- $('introDialogBody').innerHTML=`<div class="intro-shell">
-  <aside class="intro-brand">
-   <div class="intro-brand-top"><img src="logo.png?v=070" alt="学宠伴读"><div><b>学宠伴读</b><small>FOCUS PET · 像素小镇</small></div><span class="intro-ver">V0.15</span></div>
-   <h3 class="intro-slogan">把每一分钟，<br>都变成<em>看得见的成长</em></h3>
-   <p class="intro-sub">和一只像素小猫一起，认真生活，慢慢变强。</p>
-   <div class="intro-art-wrap">
-    <div class="intro-art-bubble">${bubbleSvgArt('bub_cat','一起加油喵~')}</div>
-    <div class="intro-polaroids">${petIdx.map((pi,i)=>`<div class="intro-polaroid p${i}"><img src="${FocusPet3D.portrait(pi)}" alt="${esc(species[pi]?.name||'伙伴')}"><small>${esc(species[pi]?.name||'伙伴')}</small></div>`).join('')}</div>
-   </div>
-   <div class="intro-badges"><span>萌宠养成</span><span>专注计时</span><span>农场家园</span><span>小镇社交</span></div>
-  </aside>
-  <section class="intro-main">
-   <button type="button" class="intro-close-x" data-action="closeIntro" aria-label="关闭软件介绍">×</button>
-   <div class="eyebrow intro-eyebrow">WELCOME TO FOCUS PET · 软件介绍</div>
-   <h2>你好呀，欢迎来到学习小镇</h2>
-   <p class="intro-lead">「学宠伴读」是一款把<b>专注计时</b>、<b>萌宠养成</b>和<b>好友社区</b>放在一起的学习伙伴软件。你专注学习的每一分钟，都会变成金币、能量和食物，用来照顾属于你的像素小猫。</p>
-   <div class="intro-feat-grid">${feats.map(([ic,bg,t,p])=>`<div class="intro-feat"><span class="intro-feat-ico" style="background:${bg}">${FocusPet3D.iconImg(ic,'px')}</span><div><b>${t}</b><p>${p}</p></div></div>`).join('')}</div>
-   <div class="intro-steps"><div class="intro-step"><i>1</i><span>开启一段专注</span></div><em>→</em><div class="intro-step"><i>2</i><span>喂养装扮伙伴</span></div><em>→</em><div class="intro-step"><i>3</i><span>记录今日成长</span></div></div>
-   <div class="intro-foot">
-    <label class="intro-nomore"><input type="checkbox" id="introNoMore" ${getIntroNoMore()?'checked':''}> 以后打开软件不再自动弹出</label>
-    <div class="intro-actions"><button type="button" class="outline intro-ghost" data-action="closeIntro">随便看看</button><button type="button" class="primary intro-go" data-action="introStart">开始专注学习 →</button></div>
-   </div>
-   <p class="intro-tip">小提示：左侧边栏底部的「软件介绍」随时可以再次打开这里。</p>
-  </section>
- </div>`;
+ const dlg=ensureIntroDialog();
+ renderIntroDialogBody();
  if(!dlg.open)dlg.showModal();
 }
 function closeIntroDialog(){const dlg=$('introDialog');if(dlg?.open)dlg.close()}
