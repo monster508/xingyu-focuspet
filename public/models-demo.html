@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>伙伴试衣间 · 学宠伴读</title>
+<link rel="stylesheet" href="pixel.css?v=091"></head>
+<body class="studio">
+<div class="workshop">
+<header><div><span class="eyebrow">FOCUS PET　 /　 PIXEL STUDIO</span><h1>伙伴试衣间</h1></div><a href="/" class="outline">返回学宠伴读 ↗</a></header>
+<nav id="cast" aria-label="选择伙伴"></nav>
+<div class="bench">
+<section id="set" class="model3d theme-default" tabindex="0">
+<div class="model-stage"><canvas class="model-canvas" aria-label="拖动旋转，轻点互动"></canvas><span class="model-status">准备中…</span></div>
+<div class="slate"><small id="number"></small><strong id="name"></strong><small id="title"></small></div>
+<div class="model-controls">
+<button data-3d="left" aria-label="向左">‹</button><span class="angle3d">0°</span><button data-3d="right" aria-label="向右">›</button><button data-3d="auto" aria-pressed="false">旋转</button>
+<button data-3d="out" aria-label="缩小">−</button><button data-3d="in" aria-label="放大">+</button><button data-3d="reset">复位</button></div>
+<span class="turn-note">拖动旋转 · 点击互动 · 方向键微调</span></section>
+<section class="rack">
+<div class="row"><h2>今日搭配</h2><button id="clear" class="link">卸下全部</button></div>
+<div class="selects"><label>服装<select id="outfit"></select></label><label>饰品<select id="hat"></select></label></div>
+<label>背景<select id="bg"></select></label>
+<div class="row"><h2>互动动作</h2><button class="link" id="freeze" aria-pressed="false">定格动作</button></div><div id="moves"></div>
+<button class="primary full" id="photo">保存像素照片 ↓</button>
+<p id="hint" role="status">自由试穿，不扣金币。保存照片可保留当前动作和角度。</p>
+
+</section></div></div>
+<script src="species.js?v=027"></script><script src="shop.js?v=068"></script><script src="petpix.js?v=084"></script><script src="studio.js?v=049"></script></body></html>

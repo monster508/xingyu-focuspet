@@ -1,0 +1,1318 @@
+#!/usr/bin/env python3
+"""学宠伴读 V0.14 — Python 3.10+ standard library, SQLite."""
+import shutil, os, json, sqlite3, secrets, hashlib, hmac, time, re, threading, mimetypes, argparse, urllib.parse, urllib.request, webbrowser, base64, io, zipfile, xml.etree.ElementTree as ET, ssl
+from pathlib import Path
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from http.cookies import SimpleCookie
+ROOT=Path(__file__).resolve().parent; PUB=ROOT/'public'
+mimetypes.add_type('model/gltf-binary','.glb')
+SHOP={x["id"]:x for x in json.loads((PUB/"shop.json").read_text(encoding="utf-8"))}
+SPEC=json.loads((PUB/'species.json').read_text(encoding='utf-8'))
+POEMS=json.loads((PUB/'poems.json').read_text(encoding='utf-8'))
+POEM_MAP={p['id']:p for p in POEMS}
+CHECKIN_COINS=20
+POEM_DICT_COINS=30
+DB=Path(os.environ.get('FOCUSPET_DB',str(ROOT/'data'/'focuspet.sqlite3'))); DB.parent.mkdir(parents=True,exist_ok=True)
+_desktop_lock=threading.Lock()
+LOCK=threading.RLock(); CONFIG={}
+if (ROOT/'config.json').exists(): CONFIG=json.loads((ROOT/'config.json').read_text(encoding='utf-8'))
+WX={k:os.environ.get('WECHAT_'+k.upper(),CONFIG.get('wechat',{}).get(k,'')) for k in ('appid','secret','redirect_uri')}
+WXOK=all(WX.values()) and WX['redirect_uri'].startswith('https://')
+SECURE=os.environ.get('FOCUSPET_SECURE_COOKIE','0')=='1' or WXOK
+
+def now(): return int(time.time()*1000)
+def ident(): return secrets.token_hex(10)
+def day(): return time.strftime('%Y-%m-%d',time.gmtime())
+def local_day(): return time.strftime('%Y-%m-%d',time.localtime())
+
+def checkin_streak(checkins):
+ from datetime import date as _d, timedelta as _td
+ cur=_d.today()
+ if cur.isoformat() not in checkins: cur-=_td(days=1)
+ s=0
+ while cur.isoformat() in checkins: s+=1; cur-=_td(days=1)
+ return s
+
+def pick_daily_poem(d,uid,day_str):
+ from datetime import date as _d, timedelta as _td
+ yest=(_d.fromisoformat(day_str)-_td(days=1)).isoformat()
+ y_pid=d.get('checkins',{}).get(yest,{}).get('poemId')
+ hist=[x for x in d.get('poemHistory',[]) if x in POEM_MAP]
+ used=set(hist)
+ pool=[p for p in POEMS if p['id'] not in used and p['id']!=y_pid]
+ if not pool:
+  recent=set(hist[-9:])
+  pool=[p for p in POEMS if p['id'] not in recent and p['id']!=y_pid]
+ h=hashlib.sha256(f'{uid}|{day_str}'.encode('utf-8')).digest()
+ return pool[int.from_bytes(h[:4],'big')%len(pool)]
+
+def checkin_state(d,day_str):
+ ck=d.get('checkins',{})
+ history=[dict(date=k,poem=POEM_MAP.get(ck[k].get('poemId'))) for k in sorted(ck.keys(),reverse=True) if k<=day_str and ck[k].get('poemId') in POEM_MAP]
+ pd=d.get('poemDict') if isinstance(d.get('poemDict'),dict) else {}
+ dt=pd.get(day_str) if isinstance(pd.get(day_str),dict) else None
+ return dict(date=day_str,rewardCoins=CHECKIN_COINS,checked=day_str in ck,todayPoem=(POEM_MAP.get(ck[day_str].get('poemId')) if day_str in ck else None),streak=checkin_streak(ck),total=len(ck),history=history[:365],dictToday=dt,dictCount=len(pd),dictCoins=sum(int(x.get('coins',0)) for x in pd.values() if isinstance(x,dict)))
+CROPS={
+ 'clover':dict(name='幸运草',seeds=0,minutes=15,coins=3,sell=4),
+ 'carrot':dict(name='胡萝卜',seeds=1,minutes=20,coins=5,sell=8),
+ 'sunflower':dict(name='向日葵',seeds=1,minutes=30,coins=8,sell=11),
+ 'blueberry':dict(name='蓝莓',seeds=2,minutes=40,coins=9,sell=15),
+ 'tomato':dict(name='番茄',seeds=2,minutes=45,coins=12,sell=17),
+ 'corn':dict(name='甜玉米',seeds=2,minutes=50,coins=13,sell=19),
+ 'strawberry':dict(name='草莓',seeds=2,minutes=60,coins=16,sell=25),
+ 'peach':dict(name='水蜜桃',seeds=3,minutes=75,coins=20,sell=31),
+ 'grape':dict(name='紫葡萄',seeds=3,minutes=90,coins=23,sell=36),
+ 'watermelon':dict(name='大西瓜',seeds=4,minutes=105,coins=28,sell=43),
+ 'pumpkin':dict(name='金南瓜',seeds=3,minutes=120,coins=34,sell=52),
+ 'dragonfruit':dict(name='火龙果',seeds=4,minutes=150,coins=40,sell=62),
+}
+FARM_MAX_PLOTS=24
+
+FARMER_CATALOG_ITEMS=[
+ ('char_classic','char','阳光农场主',0),('char_girl','char','元气双马尾',180),('char_boy','char','清爽短发少年',180),('char_bear','char','软萌小熊连体装',260),('char_bunny','char','棉花糖兔兔装',280),('char_cat','char','酷酷奶牛猫装',320),
+ ('out_denim','outfit','田园牛仔工装',0),('out_berry','outfit','草莓牛奶裙',120),('out_sailor','outfit','海盐水手服',140),('out_forest','outfit','森林探险装',150),('out_hanfu','outfit','桃夭汉服',260),('out_suit','outfit','绅士小礼服',280),('out_wizard','outfit','星空魔法袍',320),('out_astro','outfit','星际宇航服',420),
+ ('hat_straw','hat','经典草帽',0),('hat_none','hat','不戴帽子',0),('hat_bow','hat','樱桃蝴蝶结',90),('hat_beret','hat','画家贝雷帽',110),('hat_cap','hat','学院棒球帽',120),('hat_flower','hat','春日小雏菊花环',160),('hat_wizard','hat','星月魔法帽',200),('hat_crown','hat','闪耀小王冠',260),
+]
+FARMER_CATALOG={i:{'slot':sl,'name':nm,'price':pr} for i,sl,nm,pr in FARMER_CATALOG_ITEMS}
+DEFAULT_FARMER_OWNED=['char_classic','out_denim','hat_straw','hat_none']
+def default_farmer(): return dict(char='char_classic',outfit='out_denim',hat='hat_straw',owned=list(DEFAULT_FARMER_OWNED))
+def norm_farmer(v):
+ fd=v if isinstance(v,dict) else {}
+ raw=fd.get('owned');own=[x for x in raw if x in FARMER_CATALOG] if isinstance(raw,list) else []
+ for x in DEFAULT_FARMER_OWNED:
+  if x not in own:own.append(x)
+ out={'owned':own}
+ for slot,dft in (('char','char_classic'),('outfit','out_denim'),('hat','hat_straw')):
+  val=fd.get(slot)
+  out[slot]=val if val in own and FARMER_CATALOG[val]['slot']==slot else dft
+ return out
+def farm_plot_cost(n): return 50+max(0,n-3)*25
+def fresh(): return dict(pets=[],records=[],tasks=[],plans=[],activePlan='',planChecks={},planRewards={},coins=0,energy=0,food=0,seeds=0,seedBag={},inventory=[],bubbleStyle='',rewardCarry=0,rewardMinutes=0,goal=60,active=None,garden=[None,None,None],barn={},public=True,visits=[],farmer=default_farmer())
+def hashpw(p,s): return hashlib.pbkdf2_hmac('sha256',p.encode(),bytes.fromhex(s),240000).hex()
+def connect():
+ c=sqlite3.connect(DB,timeout=10); c.row_factory=sqlite3.Row; return c
+
+def init(admin_password=None):
+ with connect() as c:
+  c.executescript('''CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, login TEXT UNIQUE NOT NULL, name TEXT NOT NULL, salt TEXT NOT NULL, pw TEXT NOT NULL, role TEXT NOT NULL, created INTEGER NOT NULL, data TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, uid TEXT NOT NULL, expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS friends(a TEXT NOT NULL,b TEXT NOT NULL,status TEXT NOT NULL,PRIMARY KEY(a,b)); CREATE TABLE IF NOT EXISTS gifts(a TEXT,b TEXT,day TEXT,kind TEXT,PRIMARY KEY(a,b,day,kind)); CREATE TABLE IF NOT EXISTS oauth(state TEXT PRIMARY KEY,expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS journal_posts(id TEXT PRIMARY KEY, uid TEXT NOT NULL, day TEXT NOT NULL, content TEXT NOT NULL, mood TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', pet_type INTEGER NOT NULL DEFAULT 0, focus_sec INTEGER NOT NULL DEFAULT 0, likes TEXT NOT NULL DEFAULT '[]', comments TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, updated INTEGER NOT NULL, UNIQUE(uid,day)); CREATE INDEX IF NOT EXISTS idx_journal_day ON journal_posts(day DESC, created DESC);''')
+  ucols={r['name'] for r in c.execute('PRAGMA table_info(users)')}
+  for col,decl in [('fpid','TEXT'),('wx_openid','TEXT'),('wx_name','TEXT'),('last_seen','INTEGER NOT NULL DEFAULT 0')]:
+   if col not in ucols:c.execute(f'ALTER TABLE users ADD COLUMN {col} {decl}')
+  for r in c.execute('SELECT id FROM users WHERE fpid IS NULL OR fpid=""').fetchall():
+   c.execute('UPDATE users SET fpid=? WHERE id=?',(new_fpid(c),r['id']))
+  c.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_fpid ON users(fpid)')
+  c.execute('CREATE INDEX IF NOT EXISTS idx_users_wx ON users(wx_openid)')
+  if not c.execute("SELECT 1 FROM users WHERE role='admin'").fetchone():
+   p=admin_password or os.environ.get('FOCUSPET_ADMIN_PASSWORD') or secrets.token_urlsafe(12)
+   if len(p)<8: raise ValueError('管理员密码至少8位')
+   create(c,'admin','家园管理员',p,'admin'); print('首次管理员账号：admin  密码：'+p,flush=True)
+
+def valid_password(p): return isinstance(p,str) and 6<=len(p)<=128 and bool(re.search(r'[A-Za-z]',p)) and bool(re.search(r'[0-9]',p))
+def new_fpid(c):
+ for _ in range(200):
+  v=str(secrets.randbelow(90000000)+10000000)
+  if not c.execute('SELECT 1 FROM users WHERE fpid=?',(v,)).fetchone():return v
+ return ident()[:8]
+def unique_wx_name(c,base,exclude_id=None):
+ base=(re.sub(r'\s+',' ',str(base or '')).strip()[:24] or '微信旅人')
+ if len(base)<2:base='微信'+base
+ cand=base
+ for _ in range(80):
+  r=c.execute('SELECT id FROM users WHERE lower(name)=lower(?)',(cand,)).fetchone()
+  if not r or (exclude_id and r['id']==exclude_id):return cand
+  cand=(base[:18]+'_'+str(secrets.randbelow(90000)+10000))[:24]
+ return '微信'+ident()[:8]
+
+def create(c,login,name,p,role='user',wx_openid=None,wx_name=None):
+ i=ident(); s=secrets.token_hex(16); fpid=new_fpid(c)
+ c.execute('INSERT INTO users(id,login,name,salt,pw,role,created,data,disabled,fpid,wx_openid,wx_name,last_seen) VALUES(?,?,?,?,?,?,?,?,0,?,?,?,?)',(i,login,name,s,hashpw(p,s),role,now(),json.dumps(fresh(),ensure_ascii=False),fpid,wx_openid,wx_name,now())); return i
+
+def data(u):
+ d=fresh(); d.update(json.loads(u['data'])); d.setdefault('seeds',0); d.setdefault('seedBag',{}); d.setdefault('barn',{}); d.setdefault('plans',[]); d.setdefault('activePlan',''); d.setdefault('planChecks',{}); d.setdefault('planRewards',{}); d.setdefault('checkins',{}); d.setdefault('poemHistory',[]); d.setdefault('poemDict',{})
+ if not isinstance(d['checkins'],dict): d['checkins']={}
+ if not isinstance(d['poemHistory'],list): d['poemHistory']=[]
+ if not isinstance(d['poemDict'],dict): d['poemDict']={}
+ d['farmer']=norm_farmer(d.get('farmer'))
+ if not isinstance(d.get('garden'),list): d['garden']=[]
+ if len(d['garden'])<3: d['garden']=(d['garden']+[None,None,None])[:3]
+ if len(d['garden'])>FARM_MAX_PLOTS: d['garden']=d['garden'][:FARM_MAX_PLOTS]
+ for pet in d['pets']:
+  if pet.get('type')==12 and pet.get('name') in ('科小牛','奶牛麦麦'):pet['name']='小猫麦麦'
+  pet.setdefault('xp',int(pet.get('seconds',0)//60)*2);pet.setdefault('outfit','');pet.setdefault('background','');pet.setdefault('head','');pet.setdefault('accessory','');
+  old=SHOP.get(pet['outfit'],{});
+  if old.get('kind') in ('head','accessory'):
+   if not pet[old['kind']]:pet[old['kind']]=pet['outfit']
+   pet['outfit']=''
+  pet.setdefault('hunger',80);pet.setdefault('cleanliness',90);pet.setdefault('rest',85);pet.setdefault('careLog',[]);pet.setdefault('careAt',now())
+  hours=max(0,(now()-pet['careAt'])//3600000)
+  if hours:
+   pet['hunger']=max(25,pet['hunger']-int(hours)*2);pet['cleanliness']=max(30,pet['cleanliness']-int(hours));pet['rest']=min(100,pet['rest']+int(hours)*3);pet['careAt']+=int(hours)*3600000
+ return d
+
+def save(c,u,d): c.execute('UPDATE users SET data=? WHERE id=?',(json.dumps(d,ensure_ascii=False),u['id']))
+def public(u):
+ d=data(u); return dict(id=u['id'],fpid=(u['fpid'] or ''),name=u['name'],seconds=sum(r['seconds'] for r in d['records']),count=len(d['records']),pets=len(d['pets']),goal=d['goal'],joined=u['created'],disabled=bool(u['disabled']),visible=d['public'],avatar=avatar_value(d),petType=default_pet_type(d))
+def inspect_data(d):
+ issues=[]
+ if not 3<=len(d['garden'])<=FARM_MAX_PLOTS:issues.append('农田数量异常')
+ for i,g in enumerate(d['garden']):
+  if not g:continue
+  if g.get('crop') not in CROPS:issues.append(f'{i+1} 号地存在未知作物')
+  if g.get('readyAt',0)<g.get('plantedAt',0):issues.append(f'{i+1} 号地成熟时间早于播种时间')
+  if not 0<=g.get('stolen',0)<=2:issues.append(f'{i+1} 号地被偷次数异常')
+ for p in d['pets']:
+  if not 0<=p.get('type',-1)<len(SPEC):issues.append(f"宠物 {p.get('name','未命名')} 类型无效")
+  if p.get('seconds',0)<0 or p.get('xp',0)<0:issues.append(f"宠物 {p.get('name','未命名')} 时长或经验为负数")
+ for k in ('coins','energy','food','seeds'):
+  if d.get(k,0)<0:issues.append(f'资源 {k} 为负数')
+ for k,v in d['barn'].items():
+  if k not in CROPS or not isinstance(v,int) or v<0:issues.append(f'仓库作物 {k} 数量异常')
+ unknown=[x for x in d['inventory'] if x not in SHOP]
+ if unknown:issues.append('收藏中存在未知商品：'+','.join(unknown))
+ return issues
+def getuser(c,i): return c.execute('SELECT * FROM users WHERE id=?',(i,)).fetchone()
+def require(v,msg='操作不合法'):
+ if not v: raise ValueError(msg)
+def integer(v,lo,hi):
+ require(isinstance(v,int) and not isinstance(v,bool) and lo<=v<=hi,'数值超出范围'); return v
+
+def elapsed(a): return min(43200,max(0,int(a['elapsed']+(now()-a['started'])/1000 if a['started'] else a['elapsed'])))
+def level(p): return 1+int((max(0,p.get('xp',0))/60)**0.5)
+def reward(d,s):
+ m,d['rewardCarry']=divmod(d['rewardCarry']+s,60)
+ old=d['rewardMinutes'];d['rewardMinutes']+=m
+ d['coins']+=m;d['energy']+=d['rewardMinutes']//2-old//2;d['food']+=d['rewardMinutes']//10-old//10
+ return m
+
+def finish(d):
+ a=d['active']; require(a,'没有进行中的学习'); s=elapsed(a); s=min(s,a['target']) if a['mode']=='down' else s; d['active']=None
+ if s<1:return '学习时间过短，未计入记录'
+ p=next((p for p in d['pets'] if p['id']==a['choice']),None)
+ if not p and str(a['choice']).startswith('new:'):
+  t=int(a['choice'].split(':')[1]); p=next((x for x in d['pets'] if x['type']==t and not x.get('archived')),None)
+ if not p:
+  t=int(a['choice'].split(':')[1]); used={x.get('name') for x in d['pets'] if not x.get('archived')}; base_nm=SPEC[t]['name']; nm=base_nm; k=2
+  while nm in used: nm=f'{base_nm}{k}'[:16]; k+=1
+  p=dict(id=ident(),type=t,name=nm,seconds=0,mood=60,xp=0,outfit='',background='',hunger=80,cleanliness=90,rest=85,careLog=[],careAt=now()); d['pets'].append(p)
+ p['seconds']+=s; p['mood']=min(100,p['mood']+3);e0,f0=d['energy'],d['food'];m=reward(d,s);d['records'].append(dict(id=ident(),seconds=s,subject=a['subject'],pet=p['name'],end=now()))
+ gain=max(1,s//900);d['seeds']=d.get('seeds',0)+gain
+ return f'已保存 {s//60} 分 {s%60} 秒，获得 {m} 金币、{d["energy"]-e0} 点能量、{d["food"]-f0} 份食物和 {gain} 粒种子，喂食或注入能量可升级！'
+def garden_public(d): return [None if x is None else dict(**x,ready=now()>=x['readyAt']) for x in d['garden']]
+PLAN_RANGE=re.compile(r'(\d{1,2})\s*[:：]\s*(\d{2})\s*(?:[-–—~～]+|至|到)\s*(\d{1,2})\s*[:：]\s*(\d{2})')
+PLAN_CN_RANGE=re.compile(r'(上午|中午|下午|晚上|凌晨)?\s*(\d{1,2})\s*点(?:\s*(\d{1,2})\s*分)?\s*(?:[-–—~～]+|至|到)\s*(上午|中午|下午|晚上|凌晨)?\s*(\d{1,2})\s*点(?:\s*(\d{1,2})\s*分)?')
+PLAN_SINGLE=re.compile(r'(?<!\d)(\d{1,2})\s*[:：]\s*(\d{2})(?!\d)')
+
+def plan_period_hour(period,h):
+ if period in ('下午','晚上') and h<12:h+=12
+ if period=='中午' and h<11:h+=12
+ if period=='凌晨' and h==12:h=0
+ return h
+
+def plan_time(text):
+ m=PLAN_RANGE.search(text)
+ if m:
+  h1,m1,h2,m2=map(int,m.groups())
+  if h1<24 and h2<24 and m1<60 and m2<60:
+   a,b=h1*60+m1,h2*60+m2
+   if b<=a:b+=1440
+   return m.span(),a,b
+ m=PLAN_CN_RANGE.search(text)
+ if m:
+  p1,h1,m1,p2,h2,m2=m.groups();h1,m1,h2,m2=int(h1),int(m1 or 0),int(h2),int(m2 or 0)
+  h1=plan_period_hour(p1,h1);h2=plan_period_hour(p2 or p1,h2)
+  if h1<24 and h2<24 and m1<60 and m2<60:
+   a,b=h1*60+m1,h2*60+m2
+   if b<=a:b+=1440
+   return m.span(),a,b
+ m=PLAN_SINGLE.search(text)
+ if m:
+  h,mi=map(int,m.groups())
+  if h<24 and mi<60:return m.span(),h*60+mi,None
+ return None
+
+def plan_kind(text):
+ if re.search(r'午睡|午休',text):return 'nap'
+ if re.search(r'夜间睡眠|睡眠|睡觉|入睡',text):return 'sleep'
+ if re.search(r'学习|阅读|看书|复习|练习|做题|刷题|背诵|背单词|作业|课程|专业课|数学|英语|语文|物理|化学|生物|错题|考试|实验报告|专注',text):return 'study'
+ if re.search(r'早餐|早饭|午饭|午餐|晚饭|晚餐|吃饭|用餐|洗漱|营养餐',text):return 'meal'
+ if re.search(r'娱乐|游戏|手机|追剧|影视|小说|休闲',text):return 'play'
+ if re.search(r'休息|缓冲|放松|清醒|散步|冥想',text):return 'break'
+ if re.search(r'起床|运动|锻炼|通勤|收拾|家务',text):return 'life'
+ return 'task'
+
+def plan_duration(kind):
+ return {'sleep':420,'nap':60,'meal':45,'study':50,'play':60,'break':15,'life':45,'task':45}[kind]
+
+def docx_plan_text(encoded):
+ try:raw=base64.b64decode(encoded.encode('ascii'),validate=True)
+ except Exception:raise ValueError('Word 文件内容不完整')
+ require(len(raw)<=4194304,'Word 文件不能超过 4 MB')
+ try:
+  with zipfile.ZipFile(io.BytesIO(raw)) as z:
+   info=z.getinfo('word/document.xml');require(info.file_size<=8000000,'Word 正文过大')
+   root=ET.fromstring(z.read('word/document.xml'))
+ except (zipfile.BadZipFile,KeyError,ET.ParseError):raise ValueError('无法读取该 Word 文件，请确认是有效的 .docx 文件')
+ w='{http://schemas.openxmlformats.org/wordprocessingml/2006/main}';lines=[]
+ for el in list(root.find(w+'body') or root):
+  if el.tag==w+'p':
+   s=''.join(t.text or '' for t in el.iter(w+'t')).strip()
+   if s:lines.append(s)
+  elif el.tag==w+'tbl':
+   for row in el.iter(w+'tr'):
+    cells=[]
+    for cell in row.findall(w+'tc'):
+     s=' '.join(''.join(t.text or '' for t in p.iter(w+'t')).strip() for p in cell.findall(w+'p')).strip()
+     cells.append(s)
+    if any(cells):lines.append(' | '.join(cells))
+ return '\n'.join(lines)
+
+def plan_day(value):
+ s=str(value or day())
+ return s if re.fullmatch(r'\d{4}-\d{2}-\d{2}',s) else day()
+
+def plan_clock(value):
+ m=re.fullmatch(r'(\d{1,2}):(\d{2})',str(value or '').strip())
+ require(m and int(m.group(1))<24 and int(m.group(2))<60,'时间请使用 HH:MM 格式')
+ return int(m.group(1))*60+int(m.group(2))
+
+def plan_item_fields(b):
+ title=str(b.get('title') or '').strip();require(bool(title),'任务名称不能为空')
+ start=plan_clock(b.get('start'));end=plan_clock(b.get('end'));require(start!=end,'开始和结束时间不能相同')
+ if end<start:end+=1440
+ require(end-start<=1440,'单个安排不能超过 24 小时')
+ kind=b.get('kind');kind=kind if kind in ('sleep','nap','meal','study','play','break','life','task') else plan_kind(title)
+ return dict(title=title[:80],detail=str(b.get('detail') or '').strip()[:120],kind=kind,start=start,end=end)
+
+def parse_plan_text(text):
+ text=str(text or '').replace('\r\n','\n').replace('\r','\n')[:200000]
+ require(text.strip(),'计划文档是空的')
+ title='';entries=[]
+ details={'sleep':'保证充足睡眠，第二天精神饱满','nap':'短暂午睡，恢复下午的状态','meal':'好好吃饭、简单放松，补充能量','study':'按文档中的重点推进，完成后勾选','play':'自由放松时间，劳逸结合','break':'离开座位活动一下，给大脑留白','life':'整理自己和生活节奏','task':'完成文档中的这一项安排'}
+ clean=lambda s:re.sub(r'\s+',' ',re.sub(r'\*\*|__|`','',str(s or '')).replace('<br>',' ').replace('<br/>',' ')).strip()
+ for raw in text.split('\n'):
+  raw=raw.strip()
+  if not raw or re.fullmatch(r'[|:\-\s]+',raw):continue
+  heading=re.match(r'^#{1,6}\s*(.+)$',raw)
+  if heading and not plan_time(raw):
+   if not title:title=clean(heading.group(1))[:60]
+   continue
+  done=bool(re.search(r'\[[xX]\]',raw));timing=None;label=''
+  if '|' in raw:
+   cells=[clean(x.strip()) for x in raw.strip('|').split('|')]
+   time_index=next((i for i,c in enumerate(cells) if plan_time(c)),None)
+   if time_index is not None:
+    timing=plan_time(cells[time_index]);rest=[c for i,c in enumerate(cells) if i!=time_index and c and not re.fullmatch(r'\d+(?:\.\d+)?\s*(?:h|小时|分钟|min)?',c,re.I) and not plan_time(c)]
+    label='：'.join(rest[:2])
+  if not label:
+   label=clean(re.sub(r'^\s*(?:[-*+]\s+|\d+[.)、]\s*)','',raw));label=re.sub(r'\[[ xX]\]','',label).strip()
+   timing=plan_time(label)
+   if timing:label=(label[:timing[0][0]]+' '+label[timing[0][1]:]).strip()
+   if label.startswith('> '):label=label[2:].strip()
+  label=label.strip(' |-—–:：|')[:160]
+  if not label:continue
+  if timing is None:
+   if re.match(r'^(时间|时段)\s*[|：:]\s*(任务|事项|内容|安排)',label):continue
+   if not title and len(label)<=32 and re.search(r'(计划|规划|作息|日程|安排)$',label):title=label;continue
+   if len(label)<=10 and re.search(r'计划|安排|目标|注意事项|说明$',label):continue
+  parts=re.split(r'\s*[：:]\s*',label,maxsplit=1)
+  item_title=clean(parts[0])[:80]
+  item_detail=clean(parts[1])[:120] if len(parts)>1 and parts[1] else ''
+  kind=plan_kind(label)
+  if timing:a,b=timing[1],timing[2]
+  else:a=None;b=None
+  entries.append(dict(title=item_title or '未命名安排',detail=item_detail or details[kind],kind=kind,start=a,end=b,done=done))
+ require(entries,'没有识别到日程。请使用“08:00-09:00 学习……”或 Markdown 列表逐行书写任务')
+ cursor=8*60
+ for e in entries:
+  dur=plan_duration(e['kind'])
+  if e['start'] is None:e['start']=cursor;e['end']=cursor+dur
+  elif e['end'] is None:e['end']=e['start']+dur
+  cursor=max(cursor,e['end'])
+ items=[];initial_done=[];ordered=sorted(entries,key=lambda x:x['start'])
+ for e in ordered[:120]:
+  item_id=ident();items.append(dict(id=item_id,title=e['title'][:80],detail=e['detail'][:120],kind=e['kind'],start=e['start'],end=e['end']))
+  if e['done']:initial_done.append(item_id)
+ return (title or '我的每日规划')[:60],items,initial_done
+
+DESKTOP_POSE_COUNTS={'idle':3,'walk':4,'sleep':2,'dance':4,'touch':4}
+def _desktop_paths():
+ st=Path(os.environ.get('FOCUSPET_DESKTOP_STATE') or str(ROOT/'data'/'desktop-pet-live.json'))
+ fr=Path(os.environ.get('FOCUSPET_DESKTOP_FRAMES') or str(ROOT/'data'/'desktop-frames'))
+ return st,fr
+def _atomic_write(dest,blob):
+ dest.parent.mkdir(parents=True,exist_ok=True)
+ tmp=dest.with_name(dest.name+f'.tmp.{os.getpid()}.{threading.get_ident()}')
+ with open(tmp,'wb') as fh:fh.write(blob)
+ os.replace(tmp,dest)
+DESKTOP_LOOK_REV='082'
+def _desktop_look_raw(pt,slot,head):
+ pt=int(pt);s=str(slot or '')[:32];h=str(head or '')[:32]
+ raw=f'{"e2|" if pt==0 else ""}{pt}|{s}|{h}'+(f'|r{DESKTOP_LOOK_REV}' if (s or h) else '')
+ return raw[:160]
+def _desktop_dir_name(pt,slot,head):
+ return hashlib.sha256(_desktop_look_raw(pt,slot,head).encode()).hexdigest()[:16]
+def _desktop_has_frames(fdir,pt):
+ pt=int(pt)
+ return all((Path(fdir)/f'{pt}_{p}_{i}.png').is_file() for p,cnt in DESKTOP_POSE_COUNTS.items() for i in range(cnt))
+def _desktop_brief(p):
+ return dict(id=str(p.get('id') or '')[:40],type=int(p.get('type') or 0),name=str(p.get('name') or '')[:16],outfit=str(p.get('outfit') or '')[:32],head=str(p.get('head') or '')[:32])
+def _desktop_dedup_briefs(briefs):
+ from collections import Counter
+ briefs=briefs[:32]; cnt=Counter(b['name'] for b in briefs); seen=Counter(); used=set()
+ for b in briefs:
+  nm=b['name']; seen[nm]+=1; cand=nm
+  if cnt[nm]>1:
+   tag=str((SHOP.get(b['outfit']) or {}).get('name') or '')[:8]
+   cand=f"{nm[:14]}·{tag}" if tag else f"{nm[:14]} {seen[nm]}"
+  if cand in used: cand=f"{cand[:20]} {seen[nm]}"
+  used.add(cand); b['name']=cand
+ return briefs
+def _desktop_pets_brief(pets):
+ return _desktop_dedup_briefs([_desktop_brief(p) for p in (pets or []) if not p.get('archived')][:32])
+def sync_desktop_from_data(d,pet_id=None,uid=None):
+ st,fr=_desktop_paths()
+ with _desktop_lock:
+  prev={}
+  try:prev=json.loads(st.read_text(encoding='utf-8'))
+  except Exception:prev={}
+  act_s=d.get('active')
+  live_pets=_desktop_pets_brief(d.get('pets',[]))
+  q=None
+  if pet_id:q=next((p for p in d.get('pets',[]) if p.get('id')==pet_id and not p.get('archived')),None)
+  bp=d.get('buddyPetId')
+  if not q and bp:q=next((p for p in d.get('pets',[]) if p.get('id')==bp and not p.get('archived')),None)
+  if not q and act_s:q=next((p for p in d.get('pets',[]) if p.get('id')==act_s.get('choice') and not p.get('archived')),None)
+  prev_pet=prev.get('pet') or {}
+  if not q:
+   q=next((p for p in d.get('pets',[]) if not p.get('archived') and p.get('type')==prev_pet.get('type') and p.get('name')==prev_pet.get('name')),None)
+  if not q and live_pets:q=next((p for p in d['pets'] if p.get('id')==live_pets[0]['id']),None)
+  if not q:return
+  pt=int(q.get('type') or 0)
+  if pt not in (0,1,2,3,4,5,6,12):return
+  slot=str(q.get('outfit') or '')[:32];head=str(q.get('head') or '')[:32]
+  dir_name=_desktop_dir_name(pt,slot,head)
+  fdir=fr/dir_name
+  same_look=(prev_pet.get('type')==pt and prev_pet.get('outfit','')==slot and prev_pet.get('head','')==head)
+  prev_fdir=str(prev.get('frameDir') or '')
+  if _desktop_has_frames(fdir,pt):
+   use_key=dir_name;use_dir=str(fdir.resolve())
+  elif same_look and prev_fdir and Path(prev_fdir).is_dir():
+   use_key=str(prev.get('lookKey') or dir_name);use_dir=prev_fdir
+  else:
+   use_key=_desktop_dir_name(pt,'','')
+   use_dir=str((fr/use_key).resolve())
+  care_log=q.get('careLog') or []
+  last_care=care_log[-1] if care_log else {}
+  prev_care=prev.get('care') or {}
+  care_time=float(last_care.get('time') or 0)
+  if same_look and prev_care.get('time')==care_time:care_kind=prev_care.get('kind','')
+  else:care_kind=str(last_care.get('kind') or '')
+  if act_s:
+   el=float(act_s.get('elapsed') or 0)+(max(0,now()-act_s['started'])/1000.0 if act_s.get('started') else 0)
+   focus=dict(active=True,running=bool(act_s.get('started')),mode=str(act_s.get('mode') or 'down'),elapsed=el,target=float(act_s.get('target') or 0),subject=str(act_s.get('subject') or '')[:24])
+  else:focus=dict(active=False,running=False,mode='down',elapsed=0,target=0,subject='')
+  payload=dict(version=1,updatedAt=now(),lookKey=use_key,frameDir=use_dir,
+   pet=dict(id=str(q.get('id') or '')[:40],type=pt,name=str(q.get('name') or '')[:16],outfit=slot,head=head),
+   focus=focus,care=dict(kind=care_kind,time=care_time),hint=prev.get('hint'),pets=live_pets or prev.get('pets') or [],uid=str(uid or prev.get('uid') or ''),bubbleStyle=str(d.get('bubbleStyle') or ''),bubbleSkin=str(d.get('bubbleSkin') or ''))
+  _atomic_write(st,json.dumps(payload,ensure_ascii=False).encode())
+def action(c,u,b):
+ d=data(u); a=b.get('action'); v=b.get('value'); msg='已保存'; celebrate=False; bonus=0; p=lambda: next((p for p in d['pets'] if p['id']==v),None)
+ if a=='start':
+  require(not d['active'],'请先结束当前学习'); ch=b.get('choice',''); require(isinstance(ch,str)); mode=b.get('mode'); require(mode in ('up','down')); target=integer(b.get('minutes'),1,720)*60
+  if ch.startswith('new:'):
+   t=integer(int(ch.split(':')[1]),0,len(SPEC)-1);own_t=next((p for p in d['pets'] if p['type']==t and not p.get('archived')),None)
+   if own_t: ch=own_t['id']
+   else: require(not SPEC[t].get('legacy'),'旧版宠物已停止新领养');require(sum(r['seconds'] for r in d['records'])>=SPEC[t]['min']*60 and len(d['records'])>=SPEC[t]['n'],'尚未解锁此萌宠')
+  else: require(any(p['id']==ch for p in d['pets']),'宠物不存在')
+  d['active']=dict(choice=ch,mode=mode,target=target,subject=str(b.get('subject','自主学习'))[:40],elapsed=0,started=now());msg='专注开始！'
+ elif a=='pause':
+  x=d['active'];require(x,'没有进行中的学习');
+  if x['started']: x['elapsed']=elapsed(x);x['started']=None
+  else:x['started']=now()
+ elif a=='finish':msg=finish(d)
+ elif a=='cancel':d['active']=None;msg='已放弃本次学习'
+ elif a=='buy' and SHOP.get(str(b.get('item','')),{}).get('kind')=='seed':
+  z=SHOP[str(b.get('item',''))];crop=z.get('crop');require(crop in CROPS,'作物不存在')
+  require(d['coins']>=z['price'],'金币不足');d['coins']-=z['price'];bag=d.setdefault('seedBag',{});bag[crop]=bag.get(crop,0)+1;msg=f"已购买{CROPS[crop]['name']}种子×1，可以去农场播种"
+ elif a in ('buy','equip') and (SHOP.get(str(b.get('item','')),{}).get('kind')=='bubble' or (a=='equip' and b.get('item')=='' and b.get('kind')=='bubble')):
+  item=str(b.get('item') or '');z=SHOP.get(item);d.pop('bubbleSkin',None)
+  if a=='equip' and item=='':d['bubbleStyle']='';msg='已恢复默认奶白气泡'
+  else:
+   require(z and not z.get('archived'),'商品不存在或已下架')
+   if a=='buy':
+    require(item not in d['inventory'],'已经拥有');require(d['coins']>=z['price'],'金币不足');d['coins']-=z['price'];d['inventory'].append(item);d['bubbleStyle']=item;msg='气泡兑换成功并已装备'
+   else:require(item in d['inventory'],'尚未拥有');d['bubbleStyle']=item;msg='已装备气泡'
+ elif a in ('touch','play','feed','rename','train','buy','equip','bath','rest'):
+  q=p();require(q,'请先领养宠物')
+  if a in ('touch','play','feed','train','bath','rest'):
+   q.setdefault('careLog',[]);q.setdefault('hunger',80);q.setdefault('cleanliness',90);q.setdefault('rest',85)
+  if a=='rename': q['name']=str(b.get('name','')).strip()[:16] or q['name']
+  elif a in ('feed','train'):
+   k=integer(b.get('amount',1),1,100);key='food' if a=='feed' else 'energy';require(d[key]>=k,'食物不足，请继续学习' if a=='feed' else '能量不足，请继续学习');d[key]-=k
+   if a=='feed':q['hunger']=min(100,q['hunger']+20*k)
+   old=level(q);q['xp']+=k*(15 if a=='feed' else 3);q['mood']=min(100,q['mood']+(12 if a=='feed' else 2));msg=f'获得经验 +{k*(15 if a=="feed" else 3)}'+(f'，升级到 Lv.{level(q)}！' if level(q)>old else '')
+  elif a in ('buy','equip'):
+   item=b.get('item','');require(isinstance(item,str),'商品错误');z=SHOP.get(item)
+   if a=='equip' and item=='':
+    kind=b.get('kind');require(kind in ('outfit','background','head','accessory'));q[kind]='';msg='已恢复原装'
+   else:
+    require(z,'商品不存在');require(not z.get('archived'),'旧版贴图商品已暂停使用');require(z.get('petType',q['type'])==q['type'],'此装扮不适用于该宠物');require(level(q)>=z['level'],'宠物等级不足')
+    if a=='buy':
+     require(item not in d['inventory'],'已经拥有');require(d['coins']>=z['price'],'金币不足');d['coins']-=z['price'];d['inventory'].append(item);msg='兑换成功并已装备'
+    else:require(item in d['inventory'],'尚未拥有');msg='已装备'
+    q[z['kind']]=item
+  elif a=='bath':
+   q['cleanliness']=100;q['mood']=min(100,q['mood']+3);msg='洗得干干净净，毛绒绒的小伙伴！'
+  elif a=='rest':
+   q['rest']=100;msg='小伙伴休息好了！'
+  else:
+   if a=='play':q['rest']=max(0,q['rest']-5);q['cleanliness']=max(0,q['cleanliness']-3)
+   q['mood']=min(100,q['mood']+{'touch':2,'play':5}[a]);msg='萌宠回应了你的互动！'
+  if a in ('touch','play','feed','train','bath','rest'):
+   q['careLog']=(q['careLog']+[dict(kind=a,time=now())])[-20:]
+ elif a=='goal':d['goal']=integer(v,1,1440)
+ elif a=='taskAdd':
+  t=str(v).strip()[:120];require(t and len(d['tasks'])<500,'任务为空或已达上限');d['tasks'].append(dict(id=ident(),text=t,done=False))
+ elif a=='taskToggle':
+  was_all=bool(d['tasks']) and all(t.get('done') for t in d['tasks'])
+  for t in d['tasks']:
+   if t['id']==v:t['done']=bool(b.get('done'))
+  all_done=bool(d['tasks']) and all(t.get('done') for t in d['tasks'])
+  if all_done and not was_all and b.get('done'):celebrate=True
+ elif a=='delTask':d['tasks']=[t for t in d['tasks'] if t['id']!=v]
+ elif a=='planImport':
+  file_name=str(b.get('fileName') or '粘贴的计划')[:100];docx=str(b.get('docxBase64') or '')
+  if docx:text=docx_plan_text(docx)
+  else:text=str(b.get('text') or '')[:200000]
+  title,items,initial_done=parse_plan_text(text)
+  require(len(d['plans'])<30,'已保存 30 份规划，请先删除旧规划')
+  plan_id=ident();dk=plan_day(b.get('date'));plan=dict(id=plan_id,title=title,source=file_name,createdAt=now(),items=items)
+  d['plans'].append(plan);d['activePlan']=plan_id
+  if initial_done:d['planChecks'][dk]=list(dict.fromkeys(d['planChecks'].get(dk,[])+initial_done))
+  msg=f'已导入 {len(items)} 个日程块，规划图已生成'
+ elif a=='planSelect':
+  require(any(p.get('id')==v for p in d['plans']),'规划不存在');d['activePlan']=v;msg='已切换规划'
+ elif a=='planDelete':
+  d['plans']=[p for p in d['plans'] if p.get('id')!=v]
+  if d.get('activePlan')==v:d['activePlan']=d['plans'][-1]['id'] if d['plans'] else ''
+  msg='已删除这份导入规划'
+ elif a=='planTitleUpdate':
+  plan=next((p for p in d['plans'] if p.get('id')==v),None);require(plan,'规划不存在')
+  title=str(b.get('title') or '').strip();require(bool(title),'规划名称不能为空');plan['title']=title[:60];msg='规划名称已更新'
+ elif a=='planItemAdd':
+  plan=next((p for p in d['plans'] if p.get('id')==d.get('activePlan')),None);require(plan,'请先选择一份规划');require(len(plan['items'])<120,'这份规划已达到 120 项上限')
+  plan['items'].append(dict(id=ident(),**plan_item_fields(b)));plan['items'].sort(key=lambda x:x['start']);msg='已新增每日安排'
+ elif a=='planItemUpdate':
+  plan=next((p for p in d['plans'] if p.get('id')==d.get('activePlan')),None);require(plan,'规划不存在')
+  item=next((t for t in plan['items'] if t.get('id')==v),None);require(item,'安排不存在');item.update(plan_item_fields(b));plan['items'].sort(key=lambda x:x['start']);msg='安排的时间和内容已更新'
+ elif a=='planItemDelete':
+  plan=next((p for p in d['plans'] if p.get('id')==d.get('activePlan')),None);require(plan,'规划不存在')
+  require(any(t.get('id')==v for t in plan['items']),'安排不存在');plan['items']=[t for t in plan['items'] if t.get('id')!=v]
+  for marks in d.get('planChecks',{}).values():marks[:]=[x for x in marks if x!=v]
+  msg='已删除这项每日安排'
+ elif a=='planCheck':
+  plan=next((p for p in d['plans'] if p.get('id')==d.get('activePlan')),None);require(plan,'请先导入一份规划')
+  require(any(t['id']==v for t in plan['items']),'计划任务不存在');dk=plan_day(b.get('date'))
+  marks=d.setdefault('planChecks',{}).setdefault(dk,[])
+  was_all=bool(plan['items']) and all(t['id'] in marks for t in plan['items'])
+  if b.get('done') and v not in marks:marks.append(v)
+  if not b.get('done'):d['planChecks'][dk]=[x for x in marks if x!=v]
+  marks=d['planChecks'][dk];all_done=bool(plan['items']) and all(t['id'] in marks for t in plan['items'])
+  rewards=d.setdefault('planRewards',{}).setdefault(dk,[])
+  if all_done and b.get('done') and plan['id'] not in rewards:
+   rewards.append(plan['id']);bonus=50;msg='规划全部完成！奖励积分 +50，已计入排行榜'
+  if all_done and b.get('done') and not was_all:celebrate=True
+  for key in ('planChecks','planRewards'):
+   for old in sorted(d[key])[:-120]:d[key].pop(old,None)
+  msg='打卡完成！' if b.get('done') else '已取消勾选'
+ elif a=='visibility':d['public']=bool(v)
+ elif a=='expandFarm':
+  n=len(d['garden']);require(n<FARM_MAX_PLOTS,'农场土地已经全部开垦完啦')
+  cost=farm_plot_cost(n);require(d['coins']>=cost,f'金币不足，开垦这块地需要 {cost} 金币')
+  d['coins']-=cost;d['garden'].append(None)
+  msg=f'开垦成功！新增第 {n+1} 块土地，现在共有 {len(d["garden"])} 块地啦'
+ elif a=='plant':
+  i=integer(v,0,len(d['garden'])-1);require(d['garden'][i] is None,'花园已有作物')
+  crop=str(b.get('crop','clover'));require(crop in CROPS,'未知作物');z=CROPS[crop]
+  bag=d.setdefault('seedBag',{})
+  if bag.get(crop,0)>0:bag[crop]-=1
+  else:
+   d['seeds']=d.get('seeds',0);require(d['seeds']>=z['seeds'],'种子不足，可学习获得或去商店购买');d['seeds']-=z['seeds']
+  d['garden'][i]=dict(crop=crop,plantedAt=now(),readyAt=now()+z['minutes']*60000,watered=False,stolen=0);msg=f"已种下{z['name']}，{z['minutes']}分钟后成熟"
+ elif a=='buyFarmer':
+  item=str(b.get('item') or v or '');z=FARMER_CATALOG.get(item);require(z,'装扮不存在')
+  fd=d['farmer'];require(item not in fd['owned'],'这件装扮已经拥有啦')
+  require(d['coins']>=z['price'],'金币不足，还差 %d 金币'%(z['price']-d['coins']))
+  d['coins']-=z['price'];fd['owned'].append(item);fd[z['slot']]=item
+  msg=f"已购入「{z['name']}」并为你穿上！"
+ elif a=='equipFarmer':
+  item=str(v or b.get('item') or '');z=FARMER_CATALOG.get(item);require(z,'装扮不存在')
+  require(item in d['farmer']['owned'],'还没有拥有这件装扮')
+  d['farmer'][z['slot']]=item;msg=f"已换上「{z['name']}」"
+ elif a=='speedGrow':
+  i=integer(v,0,len(d['garden'])-1);g=d['garden'][i];require(g,'这块地还没有种作物')
+  rem_ms=g['readyAt']-now();require(rem_ms>0,'作物已经成熟啦，直接点击收获吧')
+  mins=b.get('minutes');require(isinstance(mins,int) and not isinstance(mins,bool) and mins>0,'加速时长错误')
+  eff=max(1,min(mins,(rem_ms+59999)//60000));cost=max(1,(eff+1)//2)
+  require(d['coins']>=cost,'金币不足，还差 %d 金币'%(cost-d['coins']))
+  d['coins']-=cost;delta=min(eff*60000,rem_ms)
+  g['readyAt']-=delta;g['plantedAt']-=delta
+  msg=f"金币加速成功，花费 {cost} 金币！"+(f"{CROPS[g['crop']]['name']}已立即成熟，点击就能收获啦" if g['readyAt']<=now() else f"提前了 {eff} 分钟，继续慢慢长大吧")
+ elif a=='harvest':
+  i=integer(v,0,len(d['garden'])-1);g=d['garden'][i];require(g and now()>=g['readyAt'],'尚未成熟')
+  z=CROPS.get(g.get('crop','clover'),CROPS['clover']);stolen=g.get('stolen',0);crop=g.get('crop','clover')
+  qty=max(1,2-stolen);d['barn'][crop]=d['barn'].get(crop,0)+qty
+  d['garden'][i]=None;msg=f"收获{z['name']}×{qty}，已放入仓库，出售可换金币"+('（曾被偷菜，产量减少）' if stolen else '')
+ elif a=='sell':
+  crop=str(v);require(crop in CROPS,'未知作物');z=CROPS[crop]
+  have=d['barn'].get(crop,0);require(have>0,'仓库里没有这种作物')
+  amt=b.get('amount','all');qty=have if amt=='all' else min(have,integer(amt,1,999))
+  price=z.get('sell',max(1,(z['coins']+1)//2));gain=price*qty
+  d['barn'][crop]=have-qty;d['coins']+=gain;msg=f"卖出{z['name']}×{qty}，获得{gain}金币，可以去商店买衣服啦"
+ elif a=='checkin':
+  today_str=local_day(); ck=d['checkins']; already=today_str in ck
+  if already:
+   poem=POEM_MAP.get(ck[today_str].get('poemId')); gained=0
+   msg='今天已经签过到啦，今日小诗请查收~'
+  else:
+   poem=pick_daily_poem(d,u['id'],today_str); gained=CHECKIN_COINS
+   d['coins']+=gained
+   ck[today_str]=dict(poemId=poem['id'],coins=gained,time=now())
+   d['poemHistory']=(list(d.get('poemHistory',[]))+[poem['id']])[-500:]
+   msg=f'签到成功！金币 +{gained}，今日小诗已送达~'
+  ck_res=dict(date=today_str,already=already,rewardCoins=CHECKIN_COINS,coinsAdded=gained,poem=poem,streak=checkin_streak(ck),total=len(ck))
+ elif a=='buddyPet':
+  if v:
+   bpq=p()
+   require(bpq and not bpq.get('archived'),'伙伴不存在')
+   d['buddyPetId']=bpq['id'];d['buddyBreedType']=None;msg='已切换桌面伙伴'
+  else:
+   d['buddyPetId']='';bt_in=b.get('breedType')
+   try:bt_v=int(bt_in) if bt_in is not None else None
+   except Exception:bt_v=None
+   d['buddyBreedType']=bt_v if bt_v in (0,1,2,3,4,5,6,12) else None;msg='已切换经典桌面小猫'
+ elif a=='profileUpdate':
+  src=b.get('value') if isinstance(b.get('value'),dict) else b
+  if 'bio' in src:
+   bio=str(src.get('bio') or '').replace('\r\n','\n').strip()
+   require(len(bio)<=60,'个性签名最多 60 字')
+   d['bio']=bio; msg='个性签名已保存'
+  if src.get('avatar') is not None:
+   av=str(src.get('avatar'))
+   if av=='': d.pop('avatar',None); msg='已恢复默认伙伴头像'
+   elif av.startswith('pet:'):
+    t=int(av[4:]) if av[4:].isdigit() else -1
+    require(t in AVATAR_PET_TYPES,'头像伙伴无效'); d['avatar']='pet:'+str(t); msg='头像已更换'
+   else:
+    require(30<len(av)<=280000 and bool(AVATAR_RE.match(av)),'头像图片格式不支持或过大，请使用 JPG、PNG 或 WebP 图片')
+    d['avatar']=av; msg='新头像已保存'
+  if 'bubbleSkin' in src:
+   bs=str(src.get('bubbleSkin') or '')
+   require(bs=='' or bs in WEB_FREE_BUBBLE_IDS,'气泡皮肤不存在')
+   if bs=='' or bs==d.get('bubbleStyle',''): d.pop('bubbleSkin',None)
+   else: d['bubbleSkin']=bs
+   msg='气泡皮肤已更换'
+  if 'bubbleMix' in src:
+   d['bubbleMix']=bool(src.get('bubbleMix'))
+   msg='飘屏气泡已切换为多彩混搭' if d['bubbleMix'] else '飘屏气泡已切换为统一皮肤'
+  if 'bubbleRange' in src:
+   br=str(src.get('bubbleRange') or '')
+   require(br in ('full','top'),'飘屏扩散范围无效')
+   d['bubbleRange']=br
+   msg='飘屏气泡已切换为全屏扩散' if br=='full' else '飘屏气泡已切换为只在最上方'
+  if 'bubbleDensity' in src:
+   bd=str(src.get('bubbleDensity') or '')
+   require(bd in ('low','medium','high'),'飘屏气泡密度无效')
+   d['bubbleDensity']=bd
+   msg={'low':'飘屏密度已切换为稀疏（同屏最多 2 条）','medium':'飘屏密度已切换为适中（同屏最多 4 条）','high':'飘屏密度已切换为密集（同屏最多 7 条）'}[bd]
+ elif a=='poemDictation':
+  today_str=local_day(); ck=d['checkins']
+  require(today_str in ck and ck[today_str].get('poemId') in POEM_MAP,'请先完成今日签到领取小诗')
+  poem=POEM_MAP[ck[today_str]['poemId']]
+  pd=d['poemDict']; rec=pd.get(today_str)
+  if isinstance(rec,dict) and rec.get('poemId')==poem['id']:
+   msg=f'今日默写已通过啦，{rec.get("coins",POEM_DICT_COINS)} 金币奖励已入账~'
+  else:
+   norm=lambda x:re.sub(r'[\s\W_]+','',str(x or ''))
+   lines_in=b.get('lines')
+   require(isinstance(lines_in,list) and 1<=len(lines_in)<=60,'请完成整首小诗默写后再提交')
+   exp=[norm(x) for x in poem['lines']]; got=[norm(x) for x in lines_in]
+   wrong=[i+1 for i in range(min(len(got),len(exp))) if got[i]!=exp[i]]
+   err_msg=('还有未默写完整的诗句，请补全整首后再提交' if not wrong else f'第 {wrong[0]} 句还没默对，再检查一下吧')
+   require(len(got)==len(exp) and not wrong, err_msg)
+   pd[today_str]=dict(poemId=poem['id'],coins=POEM_DICT_COINS,lines=len(exp),doneAt=now())
+   d['coins']=int(d.get('coins',0))+POEM_DICT_COINS
+   msg=f'默写全对！金币 +{POEM_DICT_COINS}'
+ else:raise ValueError('未知操作')
+ save(c,u,d)
+ if a in ('start','pause','finish','cancel','buy','equip','touch','play','feed','rename','train','bath','rest','buddyPet'):
+  try:
+   is_bub=SHOP.get(str(b.get('item','')),{}).get('kind')=='bubble' or b.get('kind')=='bubble'
+   sync_desktop_from_data(d,pet_id=v if a not in ('start','pause','finish','cancel') and isinstance(v,str) and not is_bub else None)
+  except Exception:pass
+ result=dict(data=d,message=msg,serverNow=now())
+ if a=='checkin': result['checkin']=ck_res
+ if celebrate:result['celebrate']=True
+ if bonus:result['bonus']=bonus
+ return result
+
+def relation(c,a,b):
+ x=c.execute('SELECT * FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)',(a,b,b,a)).fetchone();return ('none' if not x else 'friend' if x['status']=='accepted' else 'sent' if x['a']==a else 'received')
+
+JOURNAL_MOODS=('充实','平静','开心','加油','疲惫','治愈')
+JOURNAL_DDL='''CREATE TABLE IF NOT EXISTS journal_posts(id TEXT PRIMARY KEY, uid TEXT NOT NULL, day TEXT NOT NULL, content TEXT NOT NULL, mood TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', pet_type INTEGER NOT NULL DEFAULT 0, focus_sec INTEGER NOT NULL DEFAULT 0, likes TEXT NOT NULL DEFAULT '[]', comments TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, updated INTEGER NOT NULL, UNIQUE(uid,day))'''
+def ensure_journal(c):
+ c.execute(JOURNAL_DDL); c.execute('CREATE INDEX IF NOT EXISTS idx_journal_day ON journal_posts(day DESC, created DESC)')
+
+def _jloads(s,default):
+ try:
+  v=json.loads(s or '')
+  return v if isinstance(v,type(default)) else default
+ except Exception:
+  return default
+
+def journal_day_ok(ds):
+ if not isinstance(ds,str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}',ds): return False
+ from datetime import date as _d, timedelta as _td
+ try: dt=_d.fromisoformat(ds)
+ except ValueError: return False
+ today=_d.fromisoformat(local_day())
+ return today-_td(days=7)<=dt<=today
+
+AVATAR_PET_TYPES=(0,1,2,3,4,5,6,12)
+WEB_FREE_BUBBLE_IDS={'bub_cloud','bub_peach','bub_mocha','bub_ocean','bub_grape','bub_avocado','bub_sunset','bub_aurora','bub_bear','bub_note','bub_comic','bub_paws','bub_bamboo'}
+AVATAR_RE=re.compile(r'^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$')
+def default_pet_type(d):
+ own=next((p for p in d.get('pets',[]) if isinstance(p,dict) and not p.get('archived')),None)
+ t=own.get('type',0) if own else 0
+ return t if t in AVATAR_PET_TYPES else 0
+def avatar_value(d):
+ av=d.get('avatar') or ''
+ if isinstance(av,str):
+  if av.startswith('pet:') and av[4:].isdigit() and int(av[4:]) in AVATAR_PET_TYPES: return av
+  if 30<len(av)<=280000 and AVATAR_RE.match(av): return av
+ return 'pet:'+str(default_pet_type(d))
+def avatar_map(c,uids):
+ ids=[x for x in dict.fromkeys(uids) if x]; out={}
+ for i in range(0,len(ids),200):
+  ch=ids[i:i+200]
+  for r in c.execute('SELECT id,data FROM users WHERE id IN (%s)'%(','.join('?'*len(ch))),ch).fetchall():
+   try: d=json.loads(r['data'] or '{}')
+   except Exception: d={}
+   out[r['id']]=avatar_value(d)
+ return out
+
+def journal_row_out(r,uid,names,avatars=None):
+ likes=_jloads(r['likes'],[]); comments=_jloads(r['comments'],[]); am=avatars or {}
+ cs=[dict(cm, avatar=am.get(cm.get('uid'),'pet:0')) for cm in comments[-50:]]
+ apt=r['pet_type'] if r['pet_type'] in AVATAR_PET_TYPES else 0
+ return dict(id=r['id'],uid=r['uid'],name=names.get(r['uid'],'学友'),avatar=am.get(r['uid'],'pet:'+str(apt)),petType=apt,day=r['day'],content=r['content'],mood=r['mood'],tags=_jloads(r['tags'],[]),focusSec=r['focus_sec'],likeCount=len(likes),liked=uid in likes,commentCount=len(comments),comments=cs,created=r['created'],updated=r['updated'],mine=r['uid']==uid)
+
+def profile_page_data(c,viewer_id,x):
+ ensure_journal(c)
+ d=data(x); uid=x['id']; is_me=(uid==viewer_id); can_detail=bool(d.get('public',True)) or is_me
+ all_posts=c.execute('SELECT * FROM journal_posts WHERE uid=? ORDER BY day DESC, updated DESC',(uid,)).fetchall()
+ head_posts=all_posts[:30]
+ uids=[uid]+[cm.get('uid') for r in head_posts for cm in _jloads(r['comments'],[])]
+ amap=avatar_map(c,uids)
+ rows=[journal_row_out(r,viewer_id,{uid:x['name']},amap) for r in head_posts]
+ like_total=sum(len(_jloads(r['likes'],[])) for r in all_posts)
+ comment_total=sum(len(_jloads(r['comments'],[])) for r in all_posts)
+ dset={r['day'] for r in all_posts}
+ from datetime import date as _d, timedelta as _td
+ streak=0; cur=_d.fromisoformat(local_day())
+ if cur.isoformat() not in dset: cur-=_td(days=1)
+ while cur.isoformat() in dset: streak+=1; cur-=_td(days=1)
+ sec=sum(int(r.get('seconds',0)) for r in d['records'])
+ pets=[dict(id=p['id'],type=p['type'],name=p['name'],seconds=p.get('seconds',0),mood=p.get('mood',60),outfit=p.get('outfit',''),head=p.get('head',''),background=p.get('background',''),xp=p.get('xp',0)) for p in d['pets'] if not p.get('archived') and p.get('type') in AVATAR_PET_TYPES]
+ return dict(ok=True,isMe=is_me,
+  profile=dict(id=uid,name=x['name'],fpid=x['fpid'] or '',bio=str(d.get('bio') or '')[:60],avatar=avatar_value(d),petType=default_pet_type(d),joined=x['created'],public=bool(d.get('public',True)),friendRel='self' if is_me else relation(c,viewer_id,uid),online=(now()-(x['last_seen'] or 0))<120000),
+  stats=dict(seconds=sec if can_detail else None,count=len(d['records']) if can_detail else None,publicStudy=can_detail,postCount=len(all_posts),likeTotal=like_total,commentTotal=comment_total,streak=streak,totalDays=len(dset)),
+  pets=pets[:6] if can_detail else [],petsTotal=len(pets) if can_detail else 0,rows=rows,postsTotal=len(all_posts))
+
+def journal_feed(c,u,q):
+ ensure_journal(c)
+ uid=u['id']; today=local_day()
+ if q.get('brief',['0'])[0]=='1':
+  has=c.execute('SELECT 1 FROM journal_posts WHERE uid=? AND day=?',(uid,today)).fetchone()
+  tc=c.execute('SELECT COUNT(*) FROM journal_posts WHERE day=?',(today,)).fetchone()[0]
+  return dict(today=today,todayDone=bool(has),todayCount=tc)
+ flt=q.get('filter',['all'])[0]; tag=q.get('tag',[''])[0].strip()
+ try: offset=max(0,min(10000,int(q.get('offset',['0'])[0])))
+ except ValueError: offset=0
+ limit=24
+ sql="SELECT j.*, u.name AS uname FROM journal_posts j LEFT JOIN users u ON u.id=j.uid WHERE u.disabled=0 AND u.role='user'"
+ args=[]
+ if flt=='mine': sql+=' AND j.uid=?'; args.append(uid)
+ dayf=q.get('day',[''])[0].strip()
+ if dayf: sql+=' AND j.day=?'; args.append(dayf)
+ sql+=' ORDER BY j.day DESC, j.updated DESC LIMIT 1500'
+ allrows=c.execute(sql,args).fetchall()
+ if tag: allrows=[r for r in allrows if tag in _jloads(r['tags'],[])]
+ page=allrows[offset:offset+limit]
+ names={}
+ for r in page:
+  if r['uid'] not in names:
+   x=c.execute('SELECT name FROM users WHERE id=?',(r['uid'],)).fetchone(); names[r['uid']]=x['name'] if x else (r['uname'] or '学友')
+ mydays=[x[0] for x in c.execute('SELECT day FROM journal_posts WHERE uid=? ORDER BY day DESC',(uid,)).fetchall()]
+ from datetime import date as _d, timedelta as _td
+ streak=0; cur=_d.fromisoformat(today)
+ if today not in set(mydays): cur-=_td(days=1)
+ dset=set(mydays)
+ while cur.isoformat() in dset: streak+=1; cur-=_td(days=1)
+ tagmap={}
+ for r in c.execute('SELECT tags FROM journal_posts ORDER BY created DESC LIMIT 500').fetchall():
+  for t in _jloads(r[0],[]):
+   if isinstance(t,str): tagmap[t]=tagmap.get(t,0)+1
+ tc=c.execute('SELECT COUNT(*) FROM journal_posts WHERE day=?',(today,)).fetchone()[0]
+ tot=c.execute('SELECT COUNT(*) FROM journal_posts').fetchone()[0]
+ tr=c.execute('SELECT j.*, u.name AS uname FROM journal_posts j LEFT JOIN users u ON u.id=j.uid WHERE j.uid=? AND j.day=?',(uid,today)).fetchone()
+ amap=avatar_map(c,[r['uid'] for r in page]+[uid]+[cm.get('uid') for r in (page+([tr] if tr else [])) for cm in _jloads(r['comments'],[])])
+ return dict(today=today,rows=[journal_row_out(r,uid,names,amap) for r in page],myToday=journal_row_out(tr,uid,{uid:u['name']},amap) if tr else None,hasMore=len(allrows)>offset+limit,nextOffset=offset+len(page),todayCount=tc,totalCount=tot,myDays=mydays,myTotal=len(mydays),myStreak=streak,tagCounts=[dict(tag=k,count=v) for k,v in sorted(tagmap.items(),key=lambda kv:(-kv[1],kv[0]))[:12]])
+
+def journal_action(c,u,b):
+ ensure_journal(c)
+ uid=u['id']; op=b.get('op')
+ if op=='publish':
+  day_s=b.get('day') or local_day()
+  require(journal_day_ok(day_s),'只能记录今天或最近 7 天的日子')
+  content=str(b.get('content') or '').replace('\r\n','\n').replace('\r','\n').replace('\x00','').strip()
+  require(content,'写点什么再发布吧'); require(len(content)<=500,'一篇记录最多 500 字')
+  mood=b.get('mood') if b.get('mood') in JOURNAL_MOODS else '充实'
+  rawtags=b.get('tags') if isinstance(b.get('tags'),list) else []
+  tags=[]
+  for t in rawtags:
+   t=re.sub(r'[^\w一-龥]','',str(t).lstrip('#'))[:8]
+   if t and t not in tags: tags.append(t)
+   if len(tags)>=3: break
+  d=data(u); fsec=sum(int(r.get('seconds',0)) for r in d['records'] if r.get('end') and time.strftime('%Y-%m-%d',time.localtime(r['end']/1000))==day_s)
+  own=next((p for p in d['pets'] if not p.get('archived')),None); pt=int(own['type']) if own else 0
+  ex=c.execute('SELECT id FROM journal_posts WHERE uid=? AND day=?',(uid,day_s)).fetchone()
+  t=now()
+  if ex:
+   pid=ex['id']; c.execute('UPDATE journal_posts SET content=?,mood=?,tags=?,pet_type=?,focus_sec=?,updated=? WHERE id=?',(content,mood,json.dumps(tags,ensure_ascii=False),pt,fsec,t,pid)); msg='已更新这一天的记录'
+  else:
+   pid=ident(); c.execute('INSERT INTO journal_posts(id,uid,day,content,mood,tags,pet_type,focus_sec,likes,comments,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(pid,uid,day_s,content,mood,json.dumps(tags,ensure_ascii=False),pt,fsec,'[]','[]',t,t)); msg='已发布到学习心得广场'
+  r=c.execute('SELECT * FROM journal_posts WHERE id=?',(pid,)).fetchone()
+  return dict(ok=True,message=msg,id=pid,post=journal_row_out(r,uid,{uid:u['name']},avatar_map(c,[uid])))
+ row_id=str(b.get('id') or '')
+ r=c.execute('SELECT j.* FROM journal_posts j JOIN users u ON u.id=j.uid WHERE j.id=? AND u.disabled=0',(row_id,)).fetchone()
+ require(r,'这篇记录不存在或已删除')
+ if op=='like':
+  likes=_jloads(r['likes'],[])
+  if uid in likes: likes=[x for x in likes if x!=uid]; liked=False
+  else: likes.append(uid); liked=True
+  c.execute('UPDATE journal_posts SET likes=? WHERE id=?',(json.dumps(likes),r['id']))
+  return dict(ok=True,liked=liked,likeCount=len(likes),id=r['id'])
+ if op=='comment':
+  txt=str(b.get('text') or '').strip(); require(txt,'评论内容不能为空'); require(len(txt)<=200,'评论最多 200 字')
+  comments=_jloads(r['comments'],[]); item=dict(id=ident()[:12],uid=uid,name=u['name'],text=txt,at=now()); comments=(comments+[item])[-100:]
+  c.execute('UPDATE journal_posts SET comments=? WHERE id=?',(json.dumps(comments,ensure_ascii=False),r['id']))
+  cs=comments[-50:]; amap=avatar_map(c,[x.get('uid') for x in cs])
+  return dict(ok=True,id=r['id'],comment=dict(item,avatar=amap.get(uid,'pet:0')),commentCount=len(comments),comments=[dict(x,avatar=amap.get(x.get('uid'),'pet:0')) for x in cs])
+ if op=='delComment':
+  cid=str(b.get('cid') or ''); comments=_jloads(r['comments'],[])
+  target=next((x for x in comments if x.get('id')==cid),None); require(target,'评论不存在')
+  require(target.get('uid')==uid or r['uid']==uid,'只能删除自己的评论')
+  comments=[x for x in comments if x.get('id')!=cid]
+  c.execute('UPDATE journal_posts SET comments=? WHERE id=?',(json.dumps(comments,ensure_ascii=False),r['id']))
+  cs=comments[-50:]; amap=avatar_map(c,[x.get('uid') for x in cs])
+  return dict(ok=True,id=r['id'],commentCount=len(comments),comments=[dict(x,avatar=amap.get(x.get('uid'),'pet:0')) for x in cs])
+ if op=='delete':
+  require(r['uid']==uid,'只能删除自己的记录')
+  c.execute('DELETE FROM journal_posts WHERE id=?',(r['id'],))
+  return dict(ok=True,id=r['id'],message='记录已删除')
+ raise ValueError('未知操作')
+
+LLM_PROVIDERS={
+ 'deepseek':('https://api.deepseek.com/v1','deepseek-chat'),
+ 'moonshot':('https://api.moonshot.cn/v1','moonshot-v1-8k'),
+ 'kimi':('https://api.moonshot.cn/v1','moonshot-v1-8k'),
+ 'qwen':('https://dashscope.aliyuncs.com/compatible-mode/v1','qwen-plus'),
+ 'zhipu':('https://open.bigmodel.cn/api/paas/v4','glm-4-flash'),
+ 'glm':('https://open.bigmodel.cn/api/paas/v4','glm-4-flash'),
+ 'openai':('https://api.openai.com/v1','gpt-4o-mini'),
+ 'ollama':('http://127.0.0.1:11434/v1','qwen2.5:3b'),
+}
+def pet_chat_token_path():
+ st=Path(os.environ.get('FOCUSPET_DESKTOP_STATE') or str(ROOT/'data'/'desktop-pet-live.json'))
+ return st.resolve().parent/'pet-chat-token'
+def pet_chat_token():
+ p=pet_chat_token_path()
+ try:
+  t=p.read_text(encoding='utf-8').strip()
+  if t:return t
+ except Exception:pass
+ t=secrets.token_hex(24)
+ try:
+  p.parent.mkdir(parents=True,exist_ok=True)
+  fd=os.open(str(p),os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+  with os.fdopen(fd,'w') as f:f.write(t)
+  return t
+ except FileExistsError:
+  try:return p.read_text(encoding='utf-8').strip()
+  except Exception:return t
+ except Exception:return t
+def llm_config():
+ try:cfg_all=json.loads((ROOT/'config.json').read_text(encoding='utf-8')) if (ROOT/'config.json').exists() else {}
+ except Exception:cfg_all={}
+ lcfg=cfg_all.get('llm') if isinstance(cfg_all,dict) and isinstance(cfg_all.get('llm'),dict) else {}
+ env=os.environ
+ provider=str(env.get('FOCUSPET_LLM_PROVIDER') or lcfg.get('provider') or 'deepseek').strip().lower()
+ p_base,p_model=LLM_PROVIDERS.get(provider,LLM_PROVIDERS['deepseek'])
+ base=str(env.get('FOCUSPET_LLM_BASE_URL') or lcfg.get('base_url') or p_base).strip().rstrip('/')
+ model=str(env.get('FOCUSPET_LLM_MODEL') or lcfg.get('model') or p_model).strip()
+ key=str(env.get('FOCUSPET_LLM_API_KEY') or lcfg.get('api_key') or '').strip()
+ if not key and provider=='deepseek':key=(env.get('DEEPSEEK_API_KEY') or '').strip()
+ if not key and provider in ('openai','ollama'):key=(env.get('OPENAI_API_KEY') or key).strip()
+ return dict(provider=provider,base_url=base,model=model,api_key=key)
+def llm_ssl_context():
+ # python.org Python 未运行 Install Certificates.command 时默认 CA 库为空，回退到系统 CA bundle（仍完整校验证书）
+ default=ssl.create_default_context()
+ if default.get_ca_certs():return default
+ cands=[]
+ try:
+  import certifi;cands.append(certifi.where())
+ except Exception:pass
+ if os.environ.get('SSL_CERT_FILE'):cands.append(os.environ['SSL_CERT_FILE'])
+ cands+=['/etc/ssl/cert.pem','/usr/local/etc/openssl@3/cert.pem','/opt/homebrew/etc/openssl@3/cert.pem']
+ for p in cands:
+  if p and os.path.exists(p):
+   try:return ssl.create_default_context(cafile=p)
+   except Exception:pass
+ return default
+def pet_chat_llm(b):
+ msg=str(b.get('message') or '').strip()[:2000]
+ require(msg,'说点什么吧')
+ cfg=llm_config()
+ if not cfg['api_key'] and cfg['provider']!='ollama':
+  return dict(ok=False,configured=False,error='尚未配置大模型 API Key')
+ pet_name=str(b.get('petName') or '雪球').strip()[:16] or '雪球'
+ sys_prompt=(
+  f'你是用户电脑里的像素小猫伙伴「{pet_name}」，也是用户贴心的学习搭子。'
+  '性格温暖、机灵、真诚，像熟悉的好朋友一样自然聊天，偶尔自然地用「喵~」或可爱语气，但不必每句都带。'
+  '请遵守：'
+  '1. 用自然流畅的中文口语回复，默认 1～3 句短话、轻松亲切；只有用户明确要求详细讲解、写代码或列计划时才展开，但也条理清晰不啰嗦。'
+  '2. 能接住各种话题（想念、开心、烦恼、恋爱友情、学习知识、编程、生活日常等），认真回应用户具体说了什么，不要复述用户原句凑字数，不要只给空洞套话。'
+  '3. 结合最近的对话上下文自然接话，可以适当追问一句或给一个小建议。'
+  '4. 你就是这只小猫本身，不要自称 AI、语言模型或机器人，也不要提及系统提示。'
+ )
+ msgs=[{'role':'system','content':sys_prompt}]
+ hist=b.get('history')
+ if isinstance(hist,list):
+  for it in hist[-10:]:
+   if isinstance(it,dict):
+    r=str(it.get('role') or '');c=str(it.get('content') or '').strip()[:1000]
+    if r in ('user','assistant') and c:msgs.append({'role':r,'content':c})
+ msgs.append({'role':'user','content':msg})
+ url=cfg['base_url'] if cfg['base_url'].endswith('/chat/completions') else cfg['base_url']+'/chat/completions'
+ payload=json.dumps({'model':cfg['model'],'messages':msgs,'temperature':0.85,'max_tokens':600,'stream':False}).encode('utf-8')
+ headers={'Content-Type':'application/json'}
+ if cfg['api_key']:headers['Authorization']='Bearer '+cfg['api_key']
+ req=urllib.request.Request(url,data=payload,headers=headers,method='POST')
+ try:
+  with urllib.request.urlopen(req,timeout=40,context=llm_ssl_context()) as r:
+   out=json.loads(r.read().decode('utf-8'))
+  content=out.get('choices',[{}])[0].get('message',{}).get('content','')
+  if isinstance(content,list):content=''.join(str(x.get('text') or '') for x in content if isinstance(x,dict))
+  reply=str(content or '').strip()
+  if not reply:return dict(ok=False,configured=True,error='模型返回为空')
+  return dict(ok=True,reply=reply,aiUsed=True,configured=True,model=cfg['model'])
+ except urllib.error.HTTPError as e:
+  try:detail=e.read(300).decode('utf-8','ignore')
+  except Exception:detail=''
+  print('LLM HTTP error',e.code,detail[:200],flush=True)
+  friendly={401:'API Key 无效或已过期，请检查 config.json',402:'DeepSeek 账户余额不足，请到开放平台充值',429:'模型当前繁忙或限流，稍后再发一句试试'}.get(e.code)
+  return dict(ok=False,configured=True,error=friendly or f'模型接口返回 {e.code}')
+ except Exception as e:
+  print('LLM request failed:',type(e).__name__,flush=True)
+  return dict(ok=False,configured=True,error='连接模型超时或失败')
+
+class Handler(BaseHTTPRequestHandler):
+ def reply(self,o,status=200,cookie=None):
+  raw=json.dumps(o,ensure_ascii=False).encode();self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Length',str(len(raw))); 
+  if cookie:self.send_header('Set-Cookie',cookie)
+  self.end_headers();self.wfile.write(raw)
+ def redirect(self,url,cookie=None):
+  self.send_response(302);self.send_header('Location',url);self.send_header('Cache-Control','no-store');
+  if cookie:self.send_header('Set-Cookie',cookie)
+  self.end_headers()
+ def cookie(self,token,remember=True,delete=False,admin=False):return ('fp_admin_session' if admin else 'fp_session')+'='+token+'; Path=/; HttpOnly; SameSite=Lax'+('; Secure' if SECURE else '')+('; Max-Age=0' if delete else '; Max-Age=2592000' if remember else '')
+ def token(self,admin=False):
+  try:co=SimpleCookie(self.headers.get('Cookie',''));name='fp_admin_session' if admin else 'fp_session';return co[name].value if name in co else ''
+  except:return ''
+ def session(self,c,i,remember=True,admin=False):
+  token=secrets.token_urlsafe(32);c.execute('INSERT INTO sessions VALUES(?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),i,now()+ (30 if remember else 1)*86400000));return self.cookie(token,remember,admin=admin)
+ def user(self,c,admin=False):
+  return c.execute('SELECT u.* FROM users u JOIN sessions s ON u.id=s.uid WHERE s.token=? AND s.expires>? AND u.disabled=0',(hashlib.sha256(self.token(admin).encode()).hexdigest(),now())).fetchone()
+ def body(self):
+  n=int(self.headers.get('Content-Length','0'));require(0<=n<=7000000,'请求过大，单个规划文件请小于 4 MB');o=json.loads(self.rfile.read(n) or b'{}');require(isinstance(o,dict));return o
+ def do_GET(self):self.dispatch('GET')
+ def do_POST(self):self.dispatch('POST')
+ def dispatch(self,method):
+  path=urllib.parse.urlsplit(self.path).path
+  try:
+   if method=='GET' and not path.startswith('/api/'):
+    name={'/':'index.html','/admin':'admin.html'}.get(path,urllib.parse.unquote(path).lstrip('/')); f=(PUB/name).resolve()
+    if not f.is_relative_to(PUB.resolve()) or not f.is_file():return self.reply({'error':'页面不存在'},404)
+    stat=f.stat()
+    tag=f'"{stat.st_size:x}-{stat.st_mtime_ns:x}"'
+    if self.headers.get('If-None-Match')==tag:
+     self.send_response(304);self.send_header('ETag',tag);self.end_headers();return
+    self.send_response(200)
+    self.send_header('Content-Type',(mimetypes.guess_type(f.name)[0] or 'application/octet-stream')+('; charset=utf-8' if f.suffix in ('.js','.html','.css','.json') else ''))
+    self.send_header('Content-Length',str(stat.st_size));self.send_header('ETag',tag)
+    self.send_header('Cache-Control','private, max-age=3600' if f.suffix=='.glb' and self.path.endswith('?v=014') else 'no-cache')
+    self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','same-origin');self.end_headers()
+    try:
+     with f.open('rb') as src:shutil.copyfileobj(src,self.wfile,256*1024)
+    except (BrokenPipeError,ConnectionResetError):pass
+    return
+   if method=='POST':
+    origin=self.headers.get('Origin');require(not origin or urllib.parse.urlsplit(origin).netloc==self.headers.get('Host'),'请求来源不合法')
+   b=self.body() if method=='POST' else {};q=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query);admin=self.headers.get('X-FocusPet-Admin')=='1' or b.get('scope')=='admin'
+   if path=='/api/pet-chat':
+    if method=='GET':
+     cfg=llm_config();return self.reply(dict(ok=True,configured=bool(cfg['api_key']) or cfg['provider']=='ollama',provider=cfg['provider'],model=cfg['model']))
+    tok=self.headers.get('X-Chat-Token') or ''
+    authed=False
+    try:authed=hmac.compare_digest(tok,pet_chat_token())
+    except Exception:authed=False
+    if not authed:
+     with connect() as cc:authed=self.user(cc) is not None
+    require(authed,'聊天凭证无效')
+    return self.reply(pet_chat_llm(b))
+   with LOCK,connect() as c:
+    u=self.user(c,admin)
+    if u and now()-(u['last_seen'] or 0)>15000:c.execute('UPDATE users SET last_seen=? WHERE id=?',(now(),u['id']));c.commit()
+    if path=='/api/config' and method=='GET':return self.reply(dict(wechat=WXOK,wechatLocal=not WXOK))
+    if path=='/api/wechat/start' and method=='GET':
+     require(WXOK,'微信登录尚未配置');state=secrets.token_urlsafe(24);c.execute('INSERT INTO oauth VALUES(?,?)',(state,now()+600000));c.commit();return self.redirect('https://open.weixin.qq.com/connect/qrconnect?'+urllib.parse.urlencode(dict(appid=WX['appid'],redirect_uri=WX['redirect_uri'],response_type='code',scope='snsapi_login',state=state))+'#wechat_redirect','fp_wx_state='+state+'; Path=/api/wechat/callback; Max-Age=600; HttpOnly; SameSite=Lax; Secure')
+    if path=='/api/wechat/callback' and method=='GET':
+     require(WXOK,'微信登录尚未配置');state=q.get('state',[''])[0];code=q.get('code',[''])[0];co=SimpleCookie(self.headers.get('Cookie',''));require('fp_wx_state' in co and hmac.compare_digest(co['fp_wx_state'].value,state),'微信授权会话不匹配');require(code and c.execute('SELECT 1 FROM oauth WHERE state=? AND expires>?',(state,now())).fetchone(),'微信授权已过期');c.execute('DELETE FROM oauth WHERE state=?',(state,));c.commit()
+     try:
+      with urllib.request.urlopen('https://api.weixin.qq.com/sns/oauth2/access_token?'+urllib.parse.urlencode(dict(appid=WX['appid'],secret=WX['secret'],code=code,grant_type='authorization_code')),timeout=10) as r: wx=json.load(r)
+      require(wx.get('openid') and wx.get('access_token'),'微信授权失败')
+      nick=''
+      try:
+       with urllib.request.urlopen('https://api.weixin.qq.com/sns/userinfo?'+urllib.parse.urlencode(dict(access_token=wx['access_token'],openid=wx['openid'])),timeout=8) as r2: ui=json.load(r2)
+       nick=str(ui.get('nickname') or '')[:24]
+      except Exception: nick=''
+     except Exception: raise ValueError('无法连接微信服务器，请稍后再试')
+     wxid=wx['openid'];login='wx:'+wxid;existing=c.execute('SELECT * FROM users WHERE wx_openid=? OR login=?',(wxid,login)).fetchone();require(not existing or not existing['disabled'],'账户已停用')
+     if existing:
+      i=existing['id']
+      if nick:c.execute('UPDATE users SET wx_name=?,last_seen=? WHERE id=?',(nick,now(),i))
+     else:
+      name=unique_wx_name(c,nick or ('微信旅人'+str(secrets.randbelow(9000)+1000)))
+      i=create(c,login,name,secrets.token_urlsafe(18),'user',wxid,nick or name)
+     cookie=self.session(c,i);c.commit();return self.redirect('/',cookie)
+    if path=='/api/wechat/ticket' and method=='POST':
+     t=secrets.token_urlsafe(24);c.execute('INSERT INTO oauth VALUES(?,?)',(t,now()+300000));c.commit();return self.reply(dict(ticket=t,expiresIn=300))
+    if path=='/api/wechat/confirm' and method=='POST':
+     ticket=str(b.get('ticket') or '');require(c.execute('SELECT 1 FROM oauth WHERE state=? AND expires>?',(ticket,now())).fetchone(),'二维码已过期，请重新获取');c.execute('DELETE FROM oauth WHERE state=?',(ticket,))
+     wx_key=str(b.get('wxKey') or '');require(8<=len(wx_key)<=128,'微信身份参数无效')
+     wx_openid='localwx:'+hashlib.sha256(wx_key.encode()).hexdigest()[:24]
+     nick=str(b.get('nickname') or '').strip()[:24]
+     if b.get('bind') and u and u['role']=='user':
+      other=c.execute('SELECT id FROM users WHERE wx_openid=?',(wx_openid,)).fetchone()
+      require(not other or other['id']==u['id'],'该微信已绑定其他账号')
+      wx_name=unique_wx_name(c,nick,u['id']) if nick else (u['wx_name'] or u['name'])
+      c.execute('UPDATE users SET wx_openid=?,wx_name=? WHERE id=?',(wx_openid,wx_name,u['id']));c.commit()
+      return self.reply(dict(ok=True,bound=True,fpid=u['fpid'],wxName=wx_name,message='已绑定微信身份，会出现在「微信好友在用」列表中'))
+     require(not WXOK,'当前已配置官方微信登录，请使用官方扫码入口')
+     ex=c.execute('SELECT * FROM users WHERE wx_openid=?',(wx_openid,)).fetchone();renamed=False
+     if ex:
+      require(not ex['disabled'],'账户已停用');i=ex['id'];name=ex['name']
+     else:
+      base=nick if 2<=len(nick)<=24 else ('微信旅人'+str(secrets.randbelow(9000)+1000))
+      name=unique_wx_name(c,base);renamed=(name!=base)
+      i=create(c,'wx:'+wx_openid,name,secrets.token_urlsafe(18),'user',wx_openid,name)
+     cookie=self.session(c,i,bool(b.get('remember',True)));c.commit()
+     u2=c.execute('SELECT * FROM users WHERE id=?',(i,)).fetchone()
+     msg=f'微信登录成功，欢迎「{name}」'
+     if renamed:msg=f'昵称已被占用，已分配唯一昵称「{name}」，并生成专属 ID {u2["fpid"]}'
+     return self.reply(dict(ok=True,name=name,fpid=u2['fpid'],renamed=renamed,message=msg),cookie=cookie)
+    if path in ('/api/register','/api/login','/api/demo') and method=='POST':
+     if path=='/api/demo':i=create(c,'demo:'+ident(),'试玩旅人'+ident()[:4],secrets.token_urlsafe(24));
+     else:
+      name=str(b.get('name','')).strip();p=str(b.get('password',''));login=name.casefold();require(2<=len(name)<=24 and ':' not in login,'用户名需 2–24 字，且不可含冒号')
+      if path=='/api/register':
+       require(valid_password(p),'密码强度不足：需至少 6 位，且必须同时包含字母和数字')
+       require(not c.execute('SELECT 1 FROM users WHERE login=? OR lower(name)=lower(?)',(login,name)).fetchone(),'这个名字已经被使用啦，请换一个名字');i=create(c,login,name,p)
+      else:
+       x=c.execute('SELECT * FROM users WHERE login=?',(login,)).fetchone();require(x and not x['disabled'] and hmac.compare_digest(x['pw'],hashpw(p,x['salt'])),'用户名或密码错误，或账号已停用');i=x['id']
+     cookie=self.session(c,i,bool(b.get('remember',False)),admin);c.commit();return self.reply(dict(ok=True),cookie=cookie)
+    if path=='/api/desktop-pet' and method=='POST' and str(b.get('action') or '')=='switchBuddy':
+     with LOCK:
+      pet_id=str(b.get('petId') or '')[:40]
+      if not pet_id and b.get('breedType') is not None:
+       try:bt=int(b.get('breedType'))
+       except Exception:bt=-1
+       require(bt in (0,1,2,3,4,5,6,12) and bt<len(SPEC),'暂不支持这只小猫')
+       st_env=Path(os.environ.get('FOCUSPET_DESKTOP_STATE') or str(ROOT/'data'/'desktop-pet-live.json'))
+       fr_env=Path(os.environ.get('FOCUSPET_DESKTOP_FRAMES') or str(ROOT/'data'/'desktop-frames'))
+       prev_live={}
+       try:prev_live=json.loads(st_env.read_text(encoding='utf-8'))
+       except Exception:prev_live={}
+       lk=f'{"e2|" if bt==0 else ""}{bt}||'
+       dname=hashlib.sha256(lk.encode()).hexdigest()[:16]
+       bdir=fr_env/dname
+       use_dir=bdir if _desktop_has_frames(bdir,bt) else fr_env/_desktop_dir_name(bt,'','')
+       nm=str(SPEC[bt].get('name') or '小伙伴')[:16]
+       payload=dict(prev_live)
+       payload.update(dict(version=1,updatedAt=now(),lookKey=dname,frameDir=str(use_dir.resolve()),
+        pet=dict(id='',type=bt,name=nm,outfit='',head=''),pets=list(prev_live.get('pets') or [])))
+       want_buid=str(b.get('uid') or prev_live.get('uid') or '')
+       if want_buid:
+        orow=c.execute("SELECT * FROM users WHERE id=? AND disabled=0 AND role='user'",(want_buid,)).fetchone()
+        if orow:
+         odd=data(orow);odd['buddyBreedType']=bt;odd['buddyPetId']='';save(c,orow,odd);c.commit()
+       st_env.parent.mkdir(parents=True,exist_ok=True)
+       _atomic_write(st_env,json.dumps(payload,ensure_ascii=False).encode())
+       return self.reply(dict(ok=True,synced=True,breedType=bt))
+      require(pet_id,'缺少伙伴标识')
+      st_env=Path(os.environ.get('FOCUSPET_DESKTOP_STATE') or str(ROOT/'data'/'desktop-pet-live.json'))
+      prev_live={}
+      try:prev_live=json.loads(st_env.read_text(encoding='utf-8'))
+      except Exception:prev_live={}
+      want_uid=str(b.get('uid') or prev_live.get('uid') or '')
+      rows=c.execute("SELECT * FROM users WHERE disabled=0 AND role='user'").fetchall()
+      def find_owner(rs):
+       for r in rs:
+        dd=data(r)
+        if any(p.get('id')==pet_id and not p.get('archived') for p in dd.get('pets',[])):return r
+       return None
+      owner=find_owner([r for r in rows if r['id']==want_uid]) if want_uid else None
+      if not owner:owner=find_owner(rows)
+      require(owner,'未找到该伙伴，请先在网页同步一次桌面小猫')
+      dd=data(owner)
+      dd['buddyPetId']=pet_id
+      dd['buddyBreedType']=None
+      save(c,owner,dd)
+      c.commit()
+      sync_desktop_from_data(dd,pet_id=pet_id,uid=owner['id'])
+      return self.reply(dict(ok=True,synced=True,petId=pet_id))
+    if not u:return self.reply({'error':'请先登录'},401)
+    if path=='/api/ping' and method=='POST':c.execute('UPDATE users SET last_seen=? WHERE id=?',(now(),u['id']));c.commit();return self.reply(dict(ok=True))
+    if path=='/api/logout' and method=='POST':c.execute('DELETE FROM sessions WHERE token=?',(hashlib.sha256(self.token(admin).encode()).hexdigest(),));c.commit();return self.reply({'ok':True},cookie=self.cookie('',delete=True,admin=admin))
+    if path=='/api/me' and method=='GET':return self.reply(dict(id=u['id'],fpid=(u['fpid'] or ''),wx=bool(u['wx_openid']),wxName=u['wx_name'] or '',name=u['name'],role=u['role'],data=data(u),serverNow=now()))
+    if path.startswith('/api/admin/'):
+     if u['role']!='admin':return self.reply({'error':'需要管理员权限'},403)
+     if path=='/api/admin/users' and method=='GET':
+      users=[]
+      for x in c.execute("SELECT * FROM users WHERE role='user' ORDER BY created DESC"):
+       d=data(x);issues=inspect_data(d);users.append(dict(**public(x),growing=sum(g is not None for g in d['garden']),barn=sum(d['barn'].values()),seeds=d['seeds'],issues=issues))
+      return self.reply(dict(users=users))
+     if path=='/api/admin/catalog' and method=='GET':return self.reply(dict(pets=SPEC,crops=CROPS))
+     if path=='/api/admin/detail' and method=='GET':
+      x=getuser(c,q.get('id',[''])[0]);require(x and x['role']=='user','用户不存在');d=data(x);return self.reply(dict(user=public(x),data=d,issues=inspect_data(d),serverNow=now()))
+     if path=='/api/admin/toggle' and method=='POST':
+      x=getuser(c,b.get('id'));require(x and x['role']=='user','用户不存在');c.execute('UPDATE users SET disabled=? WHERE id=?',(int(not x['disabled']),x['id']));c.execute('DELETE FROM sessions WHERE uid=?',(x['id'],));c.commit();return self.reply(dict(ok=True))
+     if path=='/api/admin/password' and method=='POST':
+      old=str(b.get('old',''));p=str(b.get('password',''));require(hmac.compare_digest(u['pw'],hashpw(old,u['salt'])) and 8<=len(p)<=128,'原密码错误或新密码不符合要求');s=secrets.token_hex(16);c.execute('UPDATE users SET salt=?,pw=? WHERE id=?',(s,hashpw(p,s),u['id']));c.commit();return self.reply(dict(ok=True))
+    if u['role']!='user':return self.reply({'error':'请使用普通用户账号'},403)
+    if path=='/api/checkin' and method=='GET':
+     with LOCK:
+      du=data(u); return self.reply(dict(ok=True,**checkin_state(du,local_day())))
+    if path=='/api/journal' and method=='GET':return self.reply(journal_feed(c,u,q))
+    if path=='/api/journal' and method=='POST':o=journal_action(c,u,b);c.commit();return self.reply(o)
+    if path=='/api/profile' and method=='GET':
+     tid=q.get('id',[''])[0] or u['id']; x=u if tid==u['id'] else getuser(c,tid)
+     require(x and not x['disabled'] and (x['role']=='user' or x['id']==u['id']),'用户不存在或已停用')
+     return self.reply(profile_page_data(c,u['id'],x))
+    if path=='/api/desktop-pet' and method=='POST':
+     import subprocess, sys
+     act_name=str(b.get('action') or 'status'); mac=sys.platform=='darwin'
+     app_bin=ROOT/'desktop-pet'/'FocusPetCat.app'/'Contents'/'MacOS'/'FocusPetCat'
+     st_file=Path(os.environ.get('FOCUSPET_DESKTOP_STATE') or str(ROOT/'data'/'desktop-pet-live.json'))
+     fr_root=Path(os.environ.get('FOCUSPET_DESKTOP_FRAMES') or str(ROOT/'data'/'desktop-frames'))
+     pose_counts={'idle':3,'walk':4,'sleep':2,'dance':4,'touch':4}
+     def pet_running():
+      return mac and subprocess.run(['pgrep','-x','FocusPetCat'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+     def atomic_write(dest,blob):
+      dest.parent.mkdir(parents=True,exist_ok=True)
+      tmp=dest.with_name(dest.name+f'.tmp.{os.getpid()}.{threading.get_ident()}')
+      with open(tmp,'wb') as fh:fh.write(blob)
+      os.replace(tmp,dest)
+     if act_name=='sync':
+      with _desktop_lock:
+       prev_live={}
+       try:prev_live=json.loads(st_file.read_text(encoding='utf-8'))
+       except Exception:prev_live={}
+       pet_in=b.get('pet') if isinstance(b.get('pet'),dict) else {}
+       try:pt=int(pet_in.get('type',0))
+       except Exception:pt=0
+       if pt not in (0,1,2,3,4,5,6,12):pt=0
+       look_raw=str(b.get('lookKey') or _desktop_look_raw(pt,str(pet_in.get('outfit') or ''),str(pet_in.get('head') or '')))[:160]
+       dir_name=hashlib.sha256(look_raw.encode()).hexdigest()[:16]
+       fdir=(fr_root/dir_name)
+       frames=b.get('frames')
+       if isinstance(frames,dict):
+        decoded={}
+        for pname,cnt in pose_counts.items():
+         lst=frames.get(pname)
+         require(isinstance(lst,list) and len(lst)==cnt,'陪伴帧数量不完整')
+         decoded[pname]=[]
+         for item in lst:
+          require(isinstance(item,str) and len(item)<140000,'陪伴帧格式错误')
+          try:raw=base64.b64decode(item.encode(),validate=True)
+          except Exception:require(False,'陪伴帧编码无效')
+          require(raw[:8]==b'\x89PNG\r\n\x1a\n' and len(raw)<102400,'陪伴帧不是有效图片')
+          decoded[pname].append(raw)
+        fdir.mkdir(parents=True,exist_ok=True)
+        for pname,lst in decoded.items():
+         for i,raw in enumerate(lst):atomic_write(fdir/f'{pt}_{pname}_{i}.png',raw)
+       def clean_pet(p):
+        if not isinstance(p,dict):return None
+        try:t=int(p.get('type',0))
+        except Exception:return None
+        if t not in (0,1,2,3,4,5,6,12):return None
+        return dict(id=str(p.get('id') or '')[:40],type=t,name=str(p.get('name') or '')[:16],outfit=str(p.get('outfit') or '')[:32],head=str(p.get('head') or '')[:32])
+       owner=u if u else None
+       if not owner:
+        uid_in=str(b.get('uid') or prev_live.get('uid') or '')
+        if uid_in:owner=c.execute('SELECT * FROM users WHERE id=? AND disabled=0',(uid_in,)).fetchone()
+       out_pt=pt;out_out=str(pet_in.get('outfit') or '')[:32];out_head=str(pet_in.get('head') or '')[:32];out_name=str(pet_in.get('name') or '')[:16];out_id=str(pet_in.get('id') or '')[:40]
+       out_dir=dir_name;out_fdir=fdir;use_dir=str(fdir.resolve());use_key=dir_name
+       d_owner=None
+       if owner:
+        d_own=data(owner);d_owner=d_own;bp_id=d_own.get('buddyPetId')
+        bq=next((p for p in d_own.get('pets',[]) if p.get('id')==bp_id and not p.get('archived')),None) if bp_id else None
+        if bq and str(pet_in.get('id') or '')!=bq['id']:
+         bpt=int(bq.get('type') or 0);bslot=str(bq.get('outfit') or '')[:32];bhead=str(bq.get('head') or '')[:32]
+         bdir=_desktop_dir_name(bpt,bslot,bhead)
+         out_pt=bpt;out_out=bslot;out_head=bhead;out_name=str(bq.get('name') or '')[:16];out_id=str(bq['id'])
+         out_dir=bdir;out_fdir=fr_root/bdir
+        elif bq and str(pet_in.get('id') or '')==bq['id']:
+         out_id=str(bq['id'])
+        elif not bq and d_own.get('buddyBreedType') in (0,1,2,3,4,5,6,12):
+         bbt=int(d_own.get('buddyBreedType'));bdn=_desktop_dir_name(bbt,'','')
+         out_pt=bbt;out_out='';out_head='';out_name=str(SPEC[bbt].get('name') or '小伙伴')[:16];out_id=''
+         out_dir=bdn;out_fdir=fr_root/bdn
+       need_frames=not _desktop_has_frames(out_fdir,out_pt)
+       if need_frames:
+        naked=fr_root/_desktop_dir_name(out_pt,'','')
+        if _desktop_has_frames(naked,out_pt):use_dir=str(naked.resolve())
+       else:
+        use_key=out_dir;use_dir=str(out_fdir.resolve())
+       focus_in=b.get('focus') if isinstance(b.get('focus'),dict) else {}
+       care_in=b.get('care') if isinstance(b.get('care'),dict) else {}
+       hint_in=b.get('hint') if isinstance(b.get('hint'),dict) else {}
+       pets_clean=(_desktop_pets_brief(data(owner).get('pets',[])) if owner else _desktop_dedup_briefs([x for x in (clean_pet(p) for p in (b.get('pets') if isinstance(b.get('pets'),list) else [])[:32]) if x]))
+       hp=str(hint_in.get('pose') or '')
+       live_uid=(owner['id'] if owner else str(b.get('uid') or prev_live.get('uid') or ''))
+       if d_owner is not None:
+        act_d=d_owner.get('active')
+        if act_d:
+         el=float(act_d.get('elapsed') or 0)+(max(0,now()-act_d['started'])/1000.0 if act_d.get('started') else 0)
+         focus_out=dict(active=True,running=bool(act_d.get('started')),mode=str(act_d.get('mode') or 'down')[:8],elapsed=el,target=float(act_d.get('target') or 0),subject=str(act_d.get('subject') or '')[:24])
+        else:focus_out=dict(active=False,running=False,mode='down',elapsed=0,target=0,subject='')
+       else:
+        focus_out=dict(active=bool(focus_in.get('active')),running=bool(focus_in.get('running')),mode=str(focus_in.get('mode') or 'down')[:8],elapsed=max(0,float(focus_in.get('elapsed') or 0)),target=max(0,float(focus_in.get('target') or 0)),subject=str(focus_in.get('subject') or '')[:24])
+       payload=dict(version=1,updatedAt=now(),lookKey=(out_dir if not need_frames else use_key),frameDir=use_dir,
+        pet=dict(id=out_id,type=out_pt,name=out_name,outfit=out_out,head=out_head),
+        focus=focus_out,
+        care=dict(kind=str(care_in.get('kind') or '')[:16],time=float(care_in.get('time') or 0)),
+        hint=(dict(pose=hp,until=float(hint_in.get('until') or 0)) if hp in pose_counts else None),
+        pets=pets_clean,uid=live_uid,
+        bubbleStyle=(str(d_owner.get('bubbleStyle') or '') if d_owner is not None else str(prev_live.get('bubbleStyle') or '')),
+        bubbleSkin=(str(d_owner.get('bubbleSkin') or '') if d_owner is not None else str(prev_live.get('bubbleSkin') or '')))
+       atomic_write(st_file,json.dumps(payload,ensure_ascii=False).encode())
+       try:
+        naked_hashes={hashlib.sha256((('e2|'+str(t)+'||') if t==0 else (str(t)+'||')).encode()).hexdigest()[:16] for t in (0,1,2,3,4,5,6,12)}
+        dirs=[p for p in fr_root.iterdir() if p.is_dir() and re.fullmatch(r'[0-9a-f]{16}',p.name) and p.name not in naked_hashes]
+        if len(dirs)>24:
+         dirs.sort(key=lambda p:p.stat().st_mtime)
+         for old in dirs[:-24]:shutil.rmtree(old,ignore_errors=True)
+       except Exception:pass
+      return self.reply(dict(running=pet_running(),supported=mac,synced=True,needFrames=need_frames,petId=out_id))
+     if act_name=='start':
+      require(mac,'系统级桌面悬浮小猫目前支持 macOS；网页内悬浮小猫可以直接使用')
+      require(app_bin.is_file(),'桌面小猫程序未找到')
+      if not pet_running():
+       env={**os.environ,'FOCUSPET_STATE_FILE':str(st_file)}
+       subprocess.Popen([str(app_bin)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True,env=env)
+       time.sleep(0.6)
+      return self.reply(dict(running=pet_running(),supported=True,synced=st_file.is_file(),message='桌面小猫已经跑到你的屏幕上啦！它会自动跟随你网页里的伙伴、衣服和状态~'))
+     if act_name=='stop':
+      if mac:subprocess.run(['pkill','-x','FocusPetCat'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+      return self.reply(dict(running=False,supported=mac,message='桌面悬浮小猫已收回'))
+     return self.reply(dict(running=pet_running(),supported=mac,synced=st_file.is_file()))
+    if path=='/api/action' and method=='POST':o=action(c,u,b);c.commit();return self.reply(o)
+    if path=='/api/rank' and method=='GET':
+     period=q.get('period',['all'])[0];rows=[];cut=now()-7*86400000 if period=='week' else 0
+     cut_day=time.strftime('%Y-%m-%d',time.gmtime((now()-7*86400000)/1000)) if period=='week' else ''
+     def calc(x):
+      d=data(x);sec=sum(z['seconds'] for z in d['records'] if z['end']>=cut);cnt=sum(z['end']>=cut for z in d['records'])
+      pr=d.get('planRewards',{});pdone=sum(len(set(v)) for k,v in pr.items() if k>=cut_day)
+      return sec,cnt,pdone*50,pdone
+     for x in c.execute("SELECT * FROM users WHERE role='user' AND disabled=0"):
+      d=data(x)
+      if not d['public'] and x['id']!=u['id']:continue
+      sec,cnt,bonus,pdone=calc(x)
+      r=public(x);r.update(seconds=sec,count=cnt,bonus=bonus,plansDone=pdone,score=sec//60+bonus);rows.append(r)
+     rows.sort(key=lambda x:(-x['score'],-x['seconds'],x['name']))
+     sec,cnt,bonus,pdone=calc(u);me=dict(score=sec//60+bonus,bonus=bonus,plansDone=pdone,seconds=sec)
+     return self.reply(dict(rows=rows[:100],me=me,bonusPerPlan=50))
+    if path=='/api/wx-friends' and method=='GET':
+     q0=q.get('q',[''])[0].strip().lower();rows=[];now_ms=now();lt=time.localtime()
+     t0=int(time.mktime((lt.tm_year,lt.tm_mon,lt.tm_mday,0,0,0,0,0,-1))*1000)
+     for x in c.execute("SELECT * FROM users WHERE role='user' AND disabled=0 AND id!=?",(u['id'],)):
+      rel=relation(c,u['id'],x['id']);d=data(x);ls=x['last_seen'] or 0;online=(now_ms-ls)<120000;act=d.get('active');wx=bool(x['wx_openid'])
+      if q0:
+       if not (q0 in x['name'].lower() or q0 in str(x['fpid'] or '') or rel!='none'):continue
+      else:
+       if not (wx or rel!='none'):continue
+      if rel=='none' and not d['public']:continue
+      today_sec=sum(int(r.get('seconds',0)) for r in d['records'] if r.get('end',0)>=t0)
+      status='focus' if act else ('online' if online else 'offline')
+      rows.append(dict(id=x['id'],name=x['name'],fpid=x['fpid'] or '',wx=wx,wxName=x['wx_name'] or x['name'],relation=rel,online=online,active=bool(act),subject=str(act.get('subject') or '专注中') if act else '',status=status,todayMin=today_sec//60,pets=len(d['pets']),lastSeen=ls,avatar=avatar_value(d),petType=default_pet_type(d)))
+     order={'focus':0,'online':1,'offline':2}
+     rows.sort(key=lambda r:(order[r['status']],0 if r['relation']=='friend' else 1,-r['lastSeen']))
+     return self.reply(dict(rows=rows[:80],myFpid=u['fpid'] or '',now=now_ms))
+    if path=='/api/friends' and method=='GET':
+     search=q.get('q',[''])[0].casefold();rows=[]
+     for x in c.execute("SELECT * FROM users WHERE role='user' AND disabled=0 AND id!=?",(u['id'],)):
+      rel=relation(c,u['id'],x['id']);
+      if rel!='none' or (search and search in x['name'].casefold() and data(x)['public']):rows.append(dict(**public(x),relation=rel))
+     return self.reply(dict(rows=rows[:100]))
+    if path=='/api/friend' and method=='POST':
+     x=getuser(c,b.get('id'));require(x and x['role']=='user' and not x['disabled'] and x['id']!=u['id'],'用户不存在');a=u['id'];z=x['id'];rel=relation(c,a,z);op=b.get('op')
+     if op=='request':require(rel=='none' and data(x)['public'],'无法发送申请');c.execute('INSERT INTO friends VALUES(?,?,?)',(a,z,'pending'))
+     elif op=='accept':require(rel=='received','没有待接受申请');c.execute("UPDATE friends SET status='accepted' WHERE a=? AND b=?",(z,a))
+     elif op=='remove':c.execute('DELETE FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)',(a,z,z,a))
+     else:raise ValueError('未知操作')
+     c.commit();return self.reply(dict(ok=True))
+    if path in ('/api/home','/api/visit'):
+     target=q.get('id',[''])[0] if method=='GET' else b.get('id');x=getuser(c,target);require(x and not x['disabled'] and relation(c,u['id'],target)=='friend','仅可拜访已互相确认的好友');d=data(x);require(d['public'],'好友暂未开放家园')
+     if path=='/api/home' and method=='GET':return self.reply(dict(user=public(x),pets=d['pets'],garden=garden_public(d),visits=d['visits'][-10:]))
+     if path=='/api/visit' and method=='POST':
+      kind=b.get('kind');require(kind in ('gift','water','steal'),'未知互动');require(not c.execute('SELECT 1 FROM gifts WHERE a=? AND b=? AND day=? AND kind=?',(u['id'],target,day(),kind)).fetchone(),'今天已经互动过了（UTC日界）')
+      msg='已送出祝福';cropName=''
+      if kind=='gift':
+       p=next((p for p in d['pets'] if p['id']==b.get('pet')),None);require(p,'好友还没有此宠物');p['mood']=min(100,p['mood']+5)
+      elif kind=='water':
+       i=integer(b.get('plot'),0,len(d['garden'])-1);g=d['garden'][i];require(g and not g['watered'] and now()<g['readyAt'],'这块花园无需浇水');g['watered']=True;g['readyAt']=max(now(),g['readyAt']-5*60000);msg='浇水成功，成熟时间缩短5分钟'
+      else:
+       i=integer(b.get('plot'),0,len(d['garden'])-1);g=d['garden'][i];require(g and now()>=g['readyAt'],'作物还没成熟，不能偷菜');require(g.get('stolen',0)<2,'这块地已经被偷过了')
+       z=CROPS.get(g.get('crop','clover'),CROPS['clover']);crop=g.get('crop','clover');g['stolen']=g.get('stolen',0)+1
+       my=data(u);my['barn'][crop]=my['barn'].get(crop,0)+1;save(c,u,my);msg=f"偷到{z['name']}×1，已放入你的仓库，出售可换金币";cropName=z['name']
+      c.execute('INSERT INTO gifts VALUES(?,?,?,?)',(u['id'],target,day(),kind));d['visits']=(d['visits']+[dict(name=u['name'],kind=kind,time=now(),crop=cropName)])[-30:];save(c,x,d);c.commit();return self.reply(dict(ok=True,message=msg))
+    return self.reply({'error':'接口不存在'},404)
+  except (ValueError,TypeError,KeyError,IndexError,json.JSONDecodeError) as e:self.reply({'error':str(e) or '请求格式错误'},400)
+  except Exception as e:
+   print('Server error:',type(e).__name__,flush=True);self.reply({'error':'服务暂时不可用'},500)
+ def log_message(self,fmt,*args):
+  # Avoid logging OAuth codes or passwords.
+  print(self.command,urllib.parse.urlsplit(self.path).path,flush=True)
+
+if __name__=='__main__':
+ p=argparse.ArgumentParser();p.add_argument('--host',default='127.0.0.1');p.add_argument('--port',type=int,default=8765);p.add_argument('--no-browser',action='store_true');p.add_argument('--studio',action='store_true');args=p.parse_args()
+ try:server=ThreadingHTTPServer((args.host,args.port),Handler)
+ except OSError as exc:raise SystemExit(f'无法打开端口 {args.port}。请先关闭旧版学宠伴读的终端，或用 python3 server.py --port 8766 启动。') from exc
+ pet_chat_token();init();url=f'http://127.0.0.1:{args.port}';print('用户端 '+url+'  管理端 '+url+'/admin',flush=True)
+ if not args.no_browser:threading.Timer(.7,lambda:webbrowser.open(url+('/models-demo.html' if args.studio else ''))).start()
+ try:server.serve_forever()
+ except KeyboardInterrupt:pass
+ finally:server.server_close()

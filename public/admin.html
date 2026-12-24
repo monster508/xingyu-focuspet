@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>学宠伴读 · 管理中心</title><link rel="stylesheet" href="pixel.css?v=091"></head><body>
+<div class="admin-shell">
+ <header class="admin-header"><div class="brand"><img class="logo app-icon" src="logo.png?v=070" alt=""><span>家园管理中心<small>FOCUS PET / ADMIN</small></span></div><a href="/index.html?from=admin">返回用户端 ↗</a></header>
+ <section id="login" class="panel admin-login"><div class="eyebrow">ADMIN ACCESS</div><h2>管理员登录</h2><p class="muted">使用管理员账号登录，可查看用户数据与软件内置图鉴。</p><form id="loginForm"><label>账号<input id="username" autocomplete="username" value="inspector" required></label><label>密码<input id="password" type="password" autocomplete="current-password" required></label><p id="loginError" class="admin-error"></p><button class="primary full">登录管理中心</button></form></section>
+ <section id="dashboard" hidden>
+  <div class="admin-header"><div><div class="eyebrow">OPERATIONS / PET & FARM INSPECTOR</div><h1>小镇数据巡检中心</h1></div><div class="admin-controls"><button id="changePassword" class="outline">修改密码</button><button id="refresh" class="outline">刷新</button><button id="logout" class="outline">退出</button></div></div>
+  <div class="tabs admin-tabs" id="adminTabs"><button data-admin-tab="users" class="selected">用户数据</button><button data-admin-tab="pets">宠物总览</button><button data-admin-tab="crops">作物总览</button></div>
+  <section id="usersView"><div class="metrics" id="metrics"></div><section class="panel"><div class="panel-head"><h3>用户与学习进度</h3><div class="admin-controls"><input id="search" placeholder="搜索用户昵称"><button id="export" class="soft">导出 CSV</button></div></div><p class="muted">这里才是用户拥有的数据；宠物总览和作物总览展示软件内置的全部内容。</p><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>用户</th><th>累计时长</th><th>学习次数</th><th>萌宠</th><th>农田 / 仓库</th><th>每日目标</th><th>状态</th><th>巡检</th><th>操作</th></tr></thead><tbody id="rows"></tbody></table></div></section></section>
+  <section id="petsView" hidden><div class="section-title"><div><div class="eyebrow">BUILT-IN PET CATALOG</div><h2>软件全部宠物</h2><p>当前可领养的 8 只像素伙伴，以及保留历史数据的旧版档案；与任何用户账号无关。</p></div></div><div id="petCatalog" class="admin-catalog"></div><div id="legacyCatalog"></div></section>
+  <section id="cropsView" hidden><div class="section-title"><div><div class="eyebrow">BUILT-IN CROP CATALOG</div><h2>软件全部作物</h2><p>十二种农作物及其种子、幼苗、生长、成熟阶段，与任何用户账号无关。</p></div></div><div id="cropCatalog" class="admin-crop-catalog"></div></section>
+  <p id="message" class="admin-error" role="status"></p>
+ </section>
+</div>
+<dialog id="detail" class="admin-detail"><div id="detailBody"></div><button id="close" class="outline">关闭</button></dialog>
+<script src="species.js?v=027"></script><script src="shop.js?v=069"></script><script src="petpix.js?v=084"></script><script src="cropart.js?v=022"></script><script src="admin.js?v=024"></script>
+</body></html>

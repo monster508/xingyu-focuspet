@@ -1,0 +1,2235 @@
+'use strict';
+const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const thresholds=[0,60,600,1800,3600,7200], stages=['萌宠蛋','破壳','幼崽','成长期','活力期','成熟期'];
+let user=null,userFpid='',userWx=false,userName='',wxQuery='',wxMode='login',d=null,page='focus',register=false,mode='down',minutes=25,subject='自主学习',choice='new:0',toastId, busy=false, serverOffset=0, rankPeriod='all',friendQuery='',visitId=null;
+let journalFilter='all',journalTag='',journalDayFilter='',journalMood='充实',journalTags=[],journalDraft='',journalDirty=false,journalHydrated=false,journalEditDay='',journalTodayDone=false,journalMeta=null,journalPosts=[],journalOffset=0,journalReqSeq=0,profileUid='',profileData=null,profileBack='journal',profileReqSeq=0;
+async function api(path,body){const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});const x=await r.json();if(!r.ok)throw Error(x.error||'请求失败');return x}
+async function act(action,value,extra={}){const x=await api('action',{action,value,...extra});d=x.data;serverOffset=x.serverNow-Date.now();applyBubbleSkin();toast(x.message);return x}
+async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){toast(e.message)}finally{busy=false}}
+async function loadMe(){const x=await api('me');if(x.role==='admin'){await api('logout',{});$('app').hidden=true;$('auth').hidden=false;$('authError').textContent='管理端与用户端已分开，请在这里登录普通用户账号。';return}setRegister(false);user=x.id;userFpid=x.fpid||'';userWx=!!x.wx;userName=x.name;shopPreview='';shopOwned=false;trial={};shopPet='';shopCategory='服装';d=x.data;serverOffset=x.serverNow-Date.now();$('auth').hidden=true;$('app').hidden=false;$('greeting').textContent=`你好，${x.name}！`;$('avatar').textContent=x.name[0];$('dateLabel').textContent=new Date().toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'});{const sp=new URLSearchParams(location.search),qp=sp.get('page');if(qp==='profile'&&sp.get('uid')){profileUid=sp.get('uid');page='profile'}else page=['tasks','journal'].includes(qp)?qp:'focus'}choice=d.active?.choice||d.pets[0]?.id||'new:0';render();tick();scheduleIntroAutoShow()}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9), dateKey=(t=Date.now())=>{const a=new Date(t);return `${a.getFullYear()}-${a.getMonth()+1}-${a.getDate()}`}, duration=s=>`${Math.floor(s/60)} 分 ${Math.floor(s%60)} 秒`, total=()=>d.records.reduce((a,r)=>a+r.seconds,0), today=()=>d.records.filter(r=>dateKey(r.end)===dateKey()).reduce((a,r)=>a+r.seconds,0), unlocked=i=>!species[i].legacy&&total()>=species[i].min*60&&d.records.length>=species[i].n;
+const stage=s=>thresholds.reduce((a,v,i)=>s>=v?i:a,0),  clock=s=>{s=Math.max(0,Math.floor(s));return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(x=>String(x).padStart(2,'0')).slice(s>=3600?0:1).join(':')};
+function toast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(toastId);toastId=setTimeout(()=>$('toast').classList.remove('show'),2400)}
+const approved=[0,1,2,3,4,5,6,12], angles=['正面','左侧','背面','右侧'];
+const level=p=>1+Math.floor(Math.sqrt(Math.max(0,p?.xp||0)/60));
+const plainTypes=approved;
+const outfitNames={0:'星月针织衫',1:'焦糖绅士马甲',2:'青海浪人袍',3:'森林魔法斗篷',4:'蓝色连帽衫',5:'金秋针织背心',6:'花语针织套装',12:'牧场背带裤'};
+function art(i=0,sec=0,room=false,pet=null){if(!approved.includes(i))return `<div class="legacy-art"><b>${esc(species[i]?.name||'旧版宠物')}</b><small>旧版宠物 · 成长记录保留</small></div>`;const bg=pet?.background||'default',valid=k=>shopItems.some(z=>z.id===k&&!z.archived&&(z.petType===undefined||z.petType===i));return `<div class="turn-view model3d theme-${esc(bg)}" data-pet3d="${i}" data-outfit="${esc(valid(pet?.outfit)?pet.outfit:'')}" data-head="${esc(valid(pet?.head)?pet.head:'')}" tabindex="0" aria-label="${esc(species[i].name)} 像素观赏"><div class="model-stage"><canvas class="model-canvas" aria-label="可拖动旋转的像素伙伴"></canvas><span class="model-status">伙伴正在赶来…</span></div><span class="turn-note">拖动旋转 · 轻点互动</span></div>`}
+function garmentArt(z){return `<div class="product-model" data-pet3d="${z.petType}" data-product="${esc(z.id)}"><canvas aria-label="${esc(z.name)} 商品像素模型"></canvas><span class="model-status">加载商品…</span></div>`}
+$('authArt').innerHTML=art(5,7200,true);document.querySelectorAll('[data-icon]').forEach(el=>{const img=el.tagName==='IMG'?el:Object.assign(document.createElement('img'),{className:'px nav-px',alt:''});img.src=FocusPet3D.icon(el.dataset.icon);if(el!==img)el.prepend(img)});
+const passHintEl=document.createElement('p');passHintEl.className='tiny muted pass-hint';$('password').insertAdjacentElement('afterend',passHintEl);
+function updatePassHint(){const p=$('password').value,ok=p.length>=6&&/[A-Za-z]/.test(p)&&/[0-9]/.test(p);if(register){$('password').placeholder='至少 6 位，需含字母和数字';$('password').autocomplete='new-password';passHintEl.textContent=ok?'✓ 密码强度达标（含字母与数字）':'密码规则：6–128 位，必须同时包含字母和数字';passHintEl.classList.toggle('ok',ok)}else{$('password').placeholder='输入你的登录密码';$('password').autocomplete='current-password';passHintEl.textContent='';passHintEl.classList.remove('ok')}}
+$('password').addEventListener('input',updatePassHint);
+function authMode(){register=!register;$('authTitle').textContent=register?'创建你的账号':'欢迎回来';$('authSub').textContent=register?'名字全站唯一，每位伙伴还有专属随机 ID。':'你的小伙伴正在等你。';$('authSubmit').textContent=register?'注册并进入':'登录';$('confirmWrap').hidden=!register;$('confirmPass').required=register;$('switchText').textContent=register?'已有账号？':'还没有账号？';$('switchAuth').textContent=register?'返回登录':'立即注册';$('authError').textContent='';updatePassHint()}
+updatePassHint();
+function setRegister(v){if(register!==v)authMode()}
+$('switchAuth').onclick=authMode;
+$('loginForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';try{const p=$('password').value;if(register&&(!p||p.length<6||!/[A-Za-z]/.test(p)||!/[0-9]/.test(p)))throw Error('密码需至少 6 位，且必须同时包含字母和数字');if(register&&p!==$('confirmPass').value)throw Error('两次密码不一致');await api(register?'register':'login',{name:$('username').value.trim(),password:p,remember:$('remember').checked});await loadMe()}catch(e){$('authError').textContent=e.message}};
+$('demo').onclick=()=>run(async()=>{await api('demo',{});await loadMe()});
+let wxOfficial=false;
+$('wechat').onclick=async()=>{try{const c=await api('config');if(c.wechat){location.href='/api/wechat/start';return}}catch{}openWxSetupModal()};
+function updateWxLoginHint(){const el=$('wxLoginHint');if(!el)return;el.textContent=wxOfficial?'已接入微信开放平台官方扫码':''}
+api('config').then(c=>{wxOfficial=!!c.wechat;updateWxLoginHint()}).catch(()=>{updateWxLoginHint()});
+$('logout').onclick=()=>run(async()=>{await api('logout',{});setRegister(false);user=null;d=null;$('app').hidden=true;$('auth').hidden=false;$('password').value='';$('confirmPass').value=''});
+function elapsed(a=d.active){return a?Math.max(0,Math.floor(a.elapsed+(a.started?(Date.now()+serverOffset-a.started)/1000:0))):0}
+function selected(){const c=d.active?.choice||choice;const pet=d.pets.find(p=>p.id===c);return pet||{type:Number(c.split(':')[1])||0,seconds:0,name:species[Number(c.split(':')[1])||0].name}}
+function header(){ $('coins').textContent=d.coins;$('energy').textContent=d.energy;$('food').textContent=d.food;$('petCount').textContent=d.pets.length;document.querySelectorAll('#nav [data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));const avEl=$('avatar'),avKey=(d.avatar||'')+'|'+(userName||'');if(avEl&&avEl.dataset.avKey!==avKey){avEl.dataset.avKey=avKey;const hasImg=isCustomAv(d.avatar),isPet=typeof d.avatar==='string'&&d.avatar.startsWith('pet:');avEl.classList.toggle('has-img',hasImg||isPet);avEl.innerHTML=(hasImg||isPet)?`<img class="${hasImg?'custom':''}" src="${hasImg?esc(d.avatar):avatarImgSrc(d.avatar)}" alt="">`:esc((userName||'萌')[0])}avEl&&(avEl.title='查看资料 · 更换头像 / 进入我的主页');const tw=$('topWardrobeAva');if(tw){const lk0=myFarmerLook(),lk=lk0.char+'|'+lk0.outfit+'|'+lk0.hat;if(tw.dataset.lk!==lk){tw.dataset.lk=lk;tw.innerHTML=farmerSvgHtml(lk0,26,37)}}applyBubbleSkin()}
+const resourceInfo={
+ energy:{name:'能量',icon:'bolt',unit:'点',target:'focus',targetName:'去学习赚能量',get:'每累计完成 2 分钟有效学习，获得 1 点能量（每小时约 30 点）。',use:'在宠物养护中选择「注入能量」，每 1 点能量增加 3 XP，帮助宠物升级。'},
+ food:{name:'食物',icon:'heart',unit:'份',target:'focus',targetName:'去学习赚食物',get:'每累计完成 10 分钟有效学习，获得 1 份食物（每小时约 6 份）。',use:'在宠物养护中选择「喂食」，每份食物增加 15 XP、恢复饱食度并提升亲密度。'},
+ coins:{name:'金币',icon:'coin',unit:'枚',target:'shop',targetName:'去商店逛逛',get:'每完成 1 分钟有效学习获得 1 枚金币；在农场出售已收获的农产品也能获得金币。',use:'在萌宠百货商店购买服装、饰品、背景和农作物种子。金币只能通过学习和经营农场获得，无充值。'}
+};
+let checkQueue=Promise.resolve();
+function queueCheck(fn){checkQueue=checkQueue.then(fn).catch(e=>toast(e.message));return checkQueue}
+$('modal').addEventListener('click',e=>{if(e.target===$('modal')){const r=$('modal').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('modal').close()}});
+function showResource(kind){
+ const r=resourceInfo[kind];if(!r)return;const dlg=$('modal');dlg.classList.remove('care-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
+ $('modalContent').innerHTML=`<div class="dialog-hero resource-hero"><div><div class="eyebrow">TOWN SATCHEL / 小镇行囊</div><h2>${r.name}手册</h2><p>每一份收获，都记录在小伙伴的成长旅程里。</p></div><button class="dialog-close" data-action="close" aria-label="关闭">×</button></div><div class="resource-balance"><span class="resource-emblem">${FocusPet3D.iconImg(r.icon,'px big')}</span><div><small>CURRENT BALANCE · 当前拥有</small><div class="resource-number"><strong>${d[kind]}</strong><b>${r.unit}${r.name}</b></div></div><i>已装入行囊</i></div><div class="resource-guide"><section class="resource-rule"><span>01</span><div><small>EARN / 获得方式</small><h3>怎样收集${r.name}？</h3><p>${r.get}</p></div></section><section class="resource-rule"><span>02</span><div><small>USE / 成长用途</small><h3>${r.name}能做什么？</h3><p>${r.use}</p></div></section></div><div class="dialog-footer"><span>努力学习，也是在认真照顾小伙伴。</span><button class="primary" data-action="resourceGo" data-value="${r.target}">${r.targetName} →</button></div>`;
+ if(!dlg.open)dlg.showModal();
+}
+async function copyText(t){
+ try{await navigator.clipboard.writeText(t)}catch{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch{}ta.remove()}
+ toast('已复制专属 ID：'+t);
+}
+const WX_CFG_TPL='{"wechat":{\n  "appid":"你的AppID",\n  "secret":"你的AppSecret",\n  "redirect_uri":"https://你的备案域名/api/wechat/callback"\n}}';
+function closeWxLayer(){const l=$('wxLayer');if(l)l.hidden=true}
+function mountWxLayer(html){
+ let layer=$('wxLayer');if(!layer){layer=document.createElement('div');layer.id='wxLayer';layer.className='wx-layer';layer.hidden=true;document.body.appendChild(layer)}
+ layer.innerHTML=html;layer.hidden=false;
+ layer.querySelectorAll('[data-wx-close]').forEach(b=>b.onclick=closeWxLayer);
+ if(!layer.dataset.bound){layer.dataset.bound='1';layer.addEventListener('mousedown',e=>{if(e.target===layer)closeWxLayer()});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeWxLayer()})}
+ return layer;
+}
+function openWxSetupModal(){
+ mountWxLayer(`<div class="wx-setup-card" role="dialog" aria-modal="true" aria-label="开通真实微信扫码登录">
+  <div class="wx-setup-head"><h3>开通真实微信扫码登录</h3><button type="button" class="wx-setup-close" data-wx-close aria-label="关闭">×</button></div>
+  <div class="wx-body wx-setup-body">
+   <p class="wx-setup-lead">之前弹窗里的图案只是本地画的示意图案，不是微信官方二维码，所以手机扫了没有反应。现在已彻底移除假二维码和模拟登录；服务端的真实微信官方 OAuth 接口已经写好，但还差微信官方要求的外部资质和域名才能跑通。</p>
+   <ol class="wx-setup-list">
+    <li><b>微信开放平台「网站应用」</b>：在 <a href="https://open.weixin.qq.com" target="_blank" rel="noopener">open.weixin.qq.com</a> 用<b>企业/组织等非个人主体</b>完成开发者资质认证（个人主体不能注册网站应用），创建「网站应用」审核通过后拿到 <b>AppID / AppSecret</b>，并开通 <code>snsapi_login</code>（网页扫码）权限。</li>
+    <li><b>ICP 备案域名 + HTTPS</b>：准备一个已备案（备案主体与开放平台主体一致）并支持 HTTPS 的域名，填进应用「授权回调域」，并让该域名指向本服务。微信官方不允许填 <code>127.0.0.1</code>、IP 或带端口的地址。</li>
+    <li><b>写入配置并重启服务</b>：在项目根目录新建 <code>config.json</code>（路径与「授权回调域」须保持一致），保存后重启 <code>server.py</code>。</li>
+   </ol>
+   <pre class="wx-cfg-pre">${esc(WX_CFG_TPL)}</pre>
+   <p class="wx-setup-note">配好后，点「微信扫码登录」会直接跳转到微信官方 <code>open.weixin.qq.com/connect/qrconnect</code> 真二维码页面，手机扫码确认即登录。注意：扫码成功后浏览器落在该备案域名上，之后请用 <b>https://你的域名</b> 访问网站（不要用 127.0.0.1），否则带不上登录 Cookie。若域名指向别的公网服务器，还需做端口转发/反向代理把请求转回本服务。</p>
+   <p class="wx-setup-note">提示：微信官方扫码只能获取你的 openid 与昵称，拿不到微信好友列表。你可以把已有的 AppID、AppSecret 和备案域名发给我，我直接帮你写好配置并重启验证。</p>
+   <div class="wx-setup-actions"><button type="button" class="primary" id="wxCopyCfg">复制配置模板</button><a class="outline wx-link-btn" href="https://open.weixin.qq.com" target="_blank" rel="noopener">打开微信开放平台</a><button type="button" class="soft" data-wx-close>知道了</button></div>
+  </div></div>`);
+ $('wxCopyCfg').onclick=async()=>{try{await navigator.clipboard.writeText(WX_CFG_TPL)}catch{const ta=document.createElement('textarea');ta.value=WX_CFG_TPL;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}toast('已复制 config.json 配置模板')};
+}
+async function openWxBindModal(){
+ if(wxOfficial){toast('已接入官方微信扫码：用微信扫码登录即自动关联微信身份，无需本地绑定');return}
+ let layer=null;
+ layer=mountWxLayer(`<div class="wx-setup-card" role="dialog" aria-modal="true" aria-label="绑定微信标识">
+  <div class="wx-setup-head"><h3>绑定本地微信标识</h3><button type="button" class="wx-setup-close" data-wx-close aria-label="关闭">×</button></div>
+  <div class="wx-body wx-setup-body">
+   <p class="wx-setup-note" style="margin:0 0 12px">当前未配置微信官方 AppID，此操作不会连接腾讯服务器，只是给本账号绑定一个本机标识，用于站内「微信好友在用」状态展示。填昵称即可，不会画假二维码让你扫。</p>
+   <label class="auth-field">微信昵称<input id="wxBindNick" maxlength="24" placeholder="输入昵称"></label>
+   <div id="wxBindErr" class="error"></div>
+   <div class="wx-setup-actions"><button type="button" class="primary" id="wxBindGo">确认绑定</button></div>
+  </div></div>`);
+ $('wxBindNick').value=userName||localStorage.getItem('fpWxNick')||'';
+ $('wxBindGo').onclick=async()=>{const btn=$('wxBindGo');btn.disabled=true;$('wxBindErr').textContent='';try{
+  let wxKey=localStorage.getItem('fpWxKey');if(!wxKey||wxKey.length<8){wxKey=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('fpWxKey',wxKey)}
+  const nickname=$('wxBindNick').value.trim();if(nickname)localStorage.setItem('fpWxNick',nickname);
+  const t=await api('wechat/ticket',{});
+  const res=await api('wechat/confirm',{ticket:t.ticket,wxKey,nickname,bind:true});
+  closeWxLayer();toast(res.message||'绑定成功');userWx=true;render();
+ }catch(e){$('wxBindErr').textContent=e.message;btn.disabled=false}};
+}
+function wxStatusHtml(r){
+ if(r.active)return `<span class="wx-badge focus">● 专注中 · ${esc(r.subject)}</span>`;
+ if(r.online)return `<span class="wx-badge online">● 在线中</span>`;
+ const mins=Math.max(1,Math.floor((Date.now()-(r.lastSeen||0))/60000));
+ return `<span class="wx-badge offline">${mins>=60?Math.floor(mins/60)+' 小时前':mins+' 分钟前'}活跃</span>`;
+}
+function socialAvatarHtml(r,cls=''){
+ const pt=r&&Number.isInteger(r.petType)?r.petType:0,av=r&&r.avatar?r.avatar:'pet:'+pt,custom=isCustomAv(av);
+ return `<span class="social-avatar has-img${custom?' custom':''} ${cls}"><img src="${avatarImgSrc(av,pt)}" alt=""></span>`;
+}
+const FR_SEARCH_SVG='<svg viewBox="0 0 16 16" width="15" height="15" shape-rendering="crispEdges" aria-hidden="true"><path fill="#6b6f8f" d="M5 1h5v1H5zm0 1H4v1H3v4h1v1h1v1h5V8h1V7h1V3h-1V2h-1V1zm0 2h4v3H5zM10 10h1v1h1v1h1v1h1v1h-2v-1h-1v-1h-1z"/></svg>';
+function wxActionHtml(r){
+ const rel=r.relation;
+ return `<div class="actions fr-card-actions">${rel==='friend'?`<button type="button" class="fr-btn fr-btn-visit" data-action="visit" data-value="${r.id}">拜访家园 →</button>`:rel==='received'?`<button type="button" class="fr-btn fr-btn-accept" data-action="friendAccept" data-value="${r.id}">接受申请</button>`:rel==='none'?`<button type="button" class="fr-btn fr-btn-add" data-action="friendAdd" data-value="${r.id}">+ 加好友</button>`:''}${rel!=='none'?`<button type="button" class="fr-btn-ghost" data-action="friendRemove" data-value="${r.id}" title="${rel==='friend'?'解除好友关系':'取消好友申请'}">${rel==='friend'?'解除':'取消'}</button>`:''}</div>`;
+}
+async function loadWxSocial(){
+ const el=$('wxSocialBody');if(!el||page!=='friends')return;
+ try{
+  const x=await api('wx-friends?q='+encodeURIComponent(wxQuery));if(page!=='friends'||!el.isConnected)return;
+  if(x.myFpid){userFpid=x.myFpid;const b=$('myFpidText');if(b)b.textContent=x.myFpid}
+  const meta=x.rows.length?`<div class="fr-list-meta"><span>共找到 <b>${x.rows.length}</b> 位伙伴</span><span class="fr-legend"><i class="lg focus"></i>专注中 <i class="lg online"></i>在线 <i class="lg off"></i>离线</span></div><div class="fr-wx-grid">`:'';
+  el.innerHTML=x.rows.length?meta+x.rows.map(r=>{
+   const stLabel=r.status==='focus'?'专注中':r.status==='online'?'在线中':'休息中';
+   const relTag=r.relation==='friend'?'<span class="fr-rel-tag">已是好友</span>':r.relation==='sent'?'<span class="fr-rel-tag sent">申请已发</span>':r.relation==='received'?'<span class="fr-rel-tag req">待你通过</span>':'';
+   return `<div class="fr-wx-card st-${esc(r.status)}">
+    <div class="fr-wx-card-top"><span class="fr-st-badge ${esc(r.status)}"><i></i>${stLabel}</span>${r.wx?'<span class="fr-wx-tag">微信伙伴</span>':''}</div>
+    <div class="fr-card-main">
+     <div class="fr-ava-wrap">${socialAvatarHtml(r)}</div>
+     <div class="fr-info"><b class="fr-name">${esc(r.name)}</b><div class="fr-id-row"><span class="id-chip">ID ${esc(r.fpid)}</span>${relTag}</div></div>
+    </div>
+    <div class="fr-wx-statusline">${wxStatusHtml(r)}</div>
+    <div class="fr-mini-stats"><span><b>${r.todayMin}</b> 分钟<small>今日专注</small></span><i></i><span><b>${r.pets}</b> 只<small>萌宠伙伴</small></span></div>
+    ${wxActionHtml(r)}
+   </div>`}).join('')+`</div>`:`<div class="fr-empty"><img src="${FocusPet3D.portrait(0)}" alt=""><b>${wxQuery?'没有找到匹配的伙伴':'这里还很安静，去发现伙伴吧'}</b><p>${wxQuery?'没有找到匹配「'+esc(wxQuery)+'」的微信伙伴或好友，试试 8 位专属 ID':'点上方「绑定我的微信」，或搜索昵称添加第一位好友，互相串门加油。'}</p></div>`;
+ }catch(e){if(el.isConnected)el.textContent=e.message}
+}
+function showProfile(){
+ const dlg=$('modal');dlg.classList.remove('care-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
+ const av=d.avatar||(d.pets[0]?'pet:'+d.pets[0].type:'pet:0');
+ const mins=Math.floor(total()/60),tMin=Math.floor(today()/60),goalPct=Math.min(100,Math.round(tMin/(d.goal||60)*100));
+ const bioTxt=d.bio?String(d.bio):'认真学习，也别忘了照料自己的小小家园。';
+ const petBtns=[0,1,2,3,4,5,6,12].map(t=>`<button type="button" class="pass-pet-pick ${!isCustomAv(av)&&av==='pet:'+t?'on':''}" data-action="avatarPreset" data-value="${t}" title="${esc(species[t].name)}" aria-label="换为${esc(species[t].name)}头像"><img src="${FocusPet3D.portrait(t)}" alt=""></button>`).join('');
+ $('modalContent').innerHTML=`<div class="pass-wrap">
+ <div class="dialog-hero pass-hero"><div><div class="eyebrow">MY TOWN PASS · 小镇居民证</div><h2>${esc(userName)}</h2><p>FocusPet 学宠伴读 · 专属学习居民身份卡</p></div><button class="dialog-close" data-action="close" aria-label="关闭">×</button></div>
+ <div class="pass-body">
+  <section class="pass-idcard">
+   <span class="pass-stamp" aria-hidden="true">FOCUS<br>PET</span>
+   <div class="pass-ava-col"><span class="avatar profile-avatar has-img"><img class="${isCustomAv(av)?'custom':''}" src="${avatarImgSrc(av)}" alt="我的头像"></span><button type="button" class="pass-ava-mini" data-action="avatarUploadBtn" title="上传本地图片更换头像">点击换头像</button></div>
+   <div class="pass-idinfo"><small class="pass-kicker">FOCUS PET RESIDENT · 小镇认证居民</small><h3>${esc(userName)}</h3><p class="pass-bio" title="${esc(bioTxt)}">${esc(bioTxt)}</p><div class="pass-idline"><span class="pass-idnum">ID ${esc(userFpid)}</span><button type="button" class="pass-chip-btn" data-action="copyFpid">复制</button><button type="button" class="pass-chip-btn ${userWx?'wx-ok':''}" data-action="bindWx">${userWx?'已绑微信 · 重绑':'绑定微信'}</button></div></div>
+  </section>
+  <div class="pass-stats"><div><b>${mins}<em>分钟</em></b><small>累计专注时长</small></div><div><b>${d.records.length}<em>次</em></b><small>完成专注次数</small></div><div><b>${d.pets.length}<em>只</em></b><small>我的学习伙伴</small></div></div>
+  <section class="pass-avatar-box">
+   <div class="pass-box-head"><div><b>头像设置</b><small>${isCustomAv(av)?'当前使用自定义图片头像':'当前使用像素伙伴头像'} · 社区帖子与评论自动同步</small></div><div class="pass-btn-row"><button type="button" class="primary" data-action="avatarUploadBtn">上传图片 ↥</button>${isCustomAv(av)?'<button type="button" class="pass-text-btn" data-action="avatarDefault" title="清除上传的图片，恢复伙伴头像">恢复默认</button>':''}</div></div>
+   <div class="pass-pet-row">${petBtns}<span class="pass-row-tip">点选伙伴<br>直接换头像</span></div>
+  </section>
+  <div class="pass-links"><button type="button" class="pass-link-card" data-action="resourceGo" data-value="stats"><span class="pass-link-ico">${FocusPet3D.iconImg('chart','px')}</span><span class="pass-link-txt"><b>学习记录与趋势</b><small>学习足迹 · 近一周统计</small></span><i>→</i></button><button type="button" class="pass-link-card" data-action="resourceGo" data-value="settings"><span class="pass-link-ico">${FocusPet3D.iconImg('gear','px')}</span><span class="pass-link-txt"><b>家园设置与隐私</b><small>每日目标 · 隐私与备份</small></span><i>→</i></button></div>
+  <div class="dialog-footer pass-footer"><div class="pass-today"><span>今日专注 <b>${tMin}</b> / ${d.goal} 分钟</span><div class="pass-bar"><i style="width:${goalPct}%"></i></div></div><button type="button" class="primary" data-action="goMyProfile">进入我的个人主页 →</button></div>
+ </div></div>`;
+ if(!dlg.open)dlg.showModal();
+}
+function options(){const owned=d.pets.filter(p=>!p.archived),ownedTypes=new Set(owned.map(p=>p.type)),cs=String(choice);let cur=choice;if(cs.startsWith('new:')&&ownedTypes.has(Number(cs.split(':')[1])))cur=owned.find(p=>p.type===Number(cs.split(':')[1])).id;else if(!owned.some(p=>p.id===choice)&&!String(choice).startsWith('new:'))cur=owned[0]?.id||choice;if(cur!==choice)choice=cur;return owned.map(p=>`<option value="${esc(p.id)}" ${choice===p.id?'selected':''}>继续 · ${esc(p.name)}</option>`).join('')+species.map((p,i)=>unlocked(i)&&!ownedTypes.has(i)?`<option value="new:${i}" ${choice===`new:${i}`?'selected':''}>领养新伙伴 · ${p.name}</option>`:'').join('')}
+function metric(icon,n,label){const map={"◷":"clock","✦":"star","♡":"heart"};return `<div class="metric"><span class="symbol">${FocusPet3D.iconImg(map[icon]||"star","px big")}</span><div><b>${n}</b><small>${label}</small></div></div>`}
+function bars(){let a=[];for(let j=6;j>=0;j--){let t=new Date();t.setDate(t.getDate()-j);let n=d.records.filter(r=>dateKey(r.end)===dateKey(t)).reduce((a,r)=>a+r.seconds,0);a.push({n,label:j===0?'今天':`${t.getMonth()+1}/${t.getDate()}`})}const m=Math.max(60,...a.map(v=>v.n));return `<div class="bars">${a.map((v,i)=>`<div class="bar-day"><small>${Math.round(v.n/60)}m</small><div class="bar ${i===6?'today':''}" style="height:${Math.max(4,v.n/m*90)}px"></div><small>${v.label}</small></div>`).join('')}</div>`}
+function legacyFocus(){const a=d.active,p=selected();return `<div class="metrics">${metric('◷',Math.floor(today()/60)+'m','今日学习')}${metric('✦',d.records.length,'累计专注次数')}${metric('♡',d.pets.length,'学习伙伴')}</div><div class="focus-layout"><div class="panel timer"><div class="panel-head"><h3>专注时光</h3><span class="tag" id="timerStatus">${a?'学习记录中':'准备开始'}</span></div><div class="tabs"><button data-action="mode" data-value="down" class="${(a?.mode||mode)==='down'?'selected':''}" ${a?'disabled':''}>倒计时</button><button data-action="mode" data-value="up" class="${(a?.mode||mode)==='up'?'selected':''}" ${a?'disabled':''}>自由计时</button></div><div class="clock-wrap"><svg viewBox="0 0 240 240"><circle cx="120" cy="120" r="110" fill="none" stroke="#edf0e7" stroke-width="9"/><circle id="ring" cx="120" cy="120" r="110" fill="none" stroke="#87ac8a" stroke-width="9" stroke-linecap="round" stroke-dasharray="691.15" stroke-dashoffset="691.15"/></svg><div class="clock-inner"><div class="clock" id="clock">${clock(a?elapsed():mode==='down'?minutes*60:0)}</div><small id="clockHint">每一秒，都在成长</small></div></div><div class="timer-form"><input id="minutes" type="number" min="1" max="720" value="${a?a.target/60:minutes}" aria-label="学习分钟" ${a||mode==='up'?'disabled':''}><input id="subject" style="width:130px" maxlength="40" value="${esc(a?.subject||subject)}" aria-label="学习科目" placeholder="学习科目" ${a?'disabled':''}></div><div class="actions">${a?`<button class="primary" data-action="pause">${a.started?'暂停':'继续学习'}</button><button class="outline" data-action="finish">结束并保存</button><button class="danger" data-action="cancel">放弃</button>`:'<button class="primary" data-action="start">开始专注</button>'}</div><p class="timer-tip">每分钟 1 金币，每 2 分钟 1 点能量、每 10 分钟 1 份食物。喂食或注入能量提升等级。</p></div><div class="panel companion"><div class="panel-head"><h3>学习伙伴</h3><span class="tag" id="petStage">${`Lv.${level(p)}`}</span></div><div class="scene" id="focusArt">${art(p.type,p.seconds,false,p)}<div class="pet-bubble">今天也一起加油！ ♡</div></div><h3>${esc(p.name)}</h3><p class="muted" id="growthText">今天也一起加油吧！</p><div class="progress-row"><span>成长进度</span><span id="growthLabel"></span></div><div class="progress"><i id="growthBar" style="width:0%"></i></div><select class="outline" id="petChoice" ${a?'disabled':''} aria-label="选择学习伙伴">${options()}</select></div></div><div class="bottom-grid"><div class="panel"><div class="panel-head"><h3>最近 7 天</h3><span class="tag">学习分钟</span></div>${bars()}</div><div class="panel"><h3>今日学习目标</h3><div class="goal-line"><span>已完成 ${Math.floor(today()/60)} / ${d.goal} 分钟</span><b>${Math.min(100,Math.floor(today()/60/d.goal*100))}%</b></div><div class="progress"><i style="width:${Math.min(100,today()/60/d.goal*100)}%"></i></div><p class="timer-tip">按自己的节奏学习，记得适时休息。</p><button class="link" data-page="settings">调整目标</button></div></div>`}
+let ciCache=null,ciPromise=null,ciFetchedAt=0,ciMonth='',ciPreviewDate='';
+function ciKey(y,m,d){return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`}
+function ciStreak(ck){const today=isoDayKey();let cur=new Date(today+'T12:00:00');if(!ck[isoDayKey(cur)])cur.setDate(cur.getDate()-1);let s=0;while(ck[isoDayKey(cur)]){s++;cur.setDate(cur.getDate()-1)}return s}
+function fetchCheckin(force=false){
+ if(!force&&ciCache&&ciCache.date===isoDayKey()&&Date.now()-ciFetchedAt<30000)return Promise.resolve(ciCache);
+ if(ciPromise)return ciPromise;
+ ciPromise=api('checkin').then(x=>{ciCache=x;ciFetchedAt=Date.now();return x}).catch(()=>null).finally(()=>{ciPromise=null});
+ return ciPromise;
+}
+function ciPrefetch(){fetchCheckin(false).then(x=>{if(!x||!x.todayPoem)return;const t=$('ciTodayPoemTitle');if(t)t.textContent=`《${x.todayPoem.title}》`;const a=$('ciAuthorLine');if(a)a.textContent=[x.todayPoem.dynasty,x.todayPoem.author].filter(Boolean).join(' · ');const l=$('ciPoemLine');if(l&&x.todayPoem.lines&&x.todayPoem.lines[0])l.textContent=x.todayPoem.lines[0]})}
+let ciMode='read',ciReciteFull=false,ciReciteOpen=new Set(),ciDictPeek=false,ciDictHint=false,ciDictErr='',ciDictDraft=null,ciPracticing=false;
+const POEM_DICT_REWARD=30;
+function poemDictRec(dateStr=isoDayKey()){
+ const pd=d&&d.poemDict;
+ return pd&&typeof pd==='object'&&pd[dateStr]&&typeof pd[dateStr]==='object'?pd[dateStr]:null;
+}
+function poemDictCoinsTotal(){
+ const pd=d&&d.poemDict;if(!pd||typeof pd!=='object')return 0;
+ return Object.values(pd).reduce((sum,x)=>sum+(x&&typeof x==='object'?(Number(x.coins)||0):0),0);
+}
+function normPoemLine(str){return String(str||'').replace(/[\s\p{P}\p{S}]/gu,'').toLowerCase()}
+function firstHanOf(str){const m=String(str||'').replace(/\s/g,'').match(/[\p{L}\p{N}]/u);return m?m[0]:'？'}
+function dictDraftKey(){return 'fpDictDraft_'+(user||'')+'_'+isoDayKey()}
+function getDictDraft(poem){
+ const today=isoDayKey();
+ if(!ciDictDraft||ciDictDraft.date!==today||ciDictDraft.poemId!==poem.id){
+  let saved=null;try{saved=JSON.parse(localStorage.getItem(dictDraftKey())||'null')}catch{}
+  if(saved&&saved.poemId===poem.id&&Array.isArray(saved.answers)){
+   const len=poem.lines.length;
+   ciDictDraft={date:today,poemId:poem.id,idx:Math.max(0,Math.min(len-1,Number(saved.idx)||0)),answers:saved.answers.slice(0,len)};
+  }else ciDictDraft={date:today,poemId:poem.id,idx:0,answers:[]};
+ }
+ return ciDictDraft;
+}
+function resetDictSession(mode){
+ ciMode=mode;ciDictErr='';ciDictHint=false;ciDictPeek=false;
+}
+function refreshCiDialog(focusInput=false,shake=false){
+ const dlg=$('modal');if(!dlg||!dlg.open||!dlg.classList.contains('checkin-dialog'))return;
+ renderCheckinDialog();
+ const doneList=$('modalContent')?.querySelector('.dq-done-list');
+ if(doneList)doneList.scrollTop=doneList.scrollHeight;
+ if(focusInput){
+  const inp=$('poemDictInput');
+  if(inp){inp.focus();if(shake){const c=inp.closest('.dq-card');if(c){c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake')}}}
+ }
+}
+async function submitDictLine(){
+ if(busy||!ciCache||!ciCache.todayPoem)return;
+ const poem=ciCache.todayPoem,dr=getDictDraft(poem),inp=$('poemDictInput');
+ if(!inp)return;
+ const val=inp.value.trim();
+ if(!val){ciDictErr='先写下你记住的诗句再提交哦';refreshCiDialog(true,true);return}
+ const target=poem.lines[dr.idx]||'';
+ if(normPoemLine(val)!==normPoemLine(target)){
+  dr.answers[dr.idx]=val;
+  const want=normPoemLine(target).length,got=normPoemLine(val).length;
+  ciDictErr=got<want?`还差一点点：这句有 ${want} 个字，你只写了 ${got} 个字左右，再想想～`:`字数不太对：这句应有 ${want} 个字，你写了 ${got} 个字左右，检查后再试～`;
+  refreshCiDialog(true,true);return;
+ }
+ ciDictErr='';ciDictHint=false;ciDictPeek=false;
+ dr.answers[dr.idx]=val;
+ if(dr.idx<poem.lines.length-1){
+  dr.idx++;
+  try{localStorage.setItem(dictDraftKey(),JSON.stringify({poemId:dr.poemId,idx:dr.idx,answers:dr.answers}))}catch{}
+  refreshCiDialog(true);
+  return;
+ }
+ const allLines=poem.lines.map((_,i)=>i===dr.idx?val:String(dr.answers[i]??''));
+ await run(async()=>{
+  await act('poemDictation',null,{lines:allLines});
+  ciDictDraft=null;ciPracticing=false;ciDictHint=false;ciDictPeek=false;ciDictErr='';
+  try{localStorage.removeItem(dictDraftKey())}catch{}
+  ciCache=null;ciPreviewDate='';
+  if(page==='focus')render();
+  if($('modal')?.open&&$('modal').classList.contains('checkin-dialog')){await fetchCheckin(true);renderCheckinDialog()}
+ });
+}
+function checkinCard(){
+ const ck=d.checkins||{},today=isoDayKey(),done=!!ck[today],streak=ciStreak(ck),total=Object.keys(ck).length;
+ const poem=ciCache&&ciCache.date===today&&ciCache.todayPoem?ciCache.todayPoem:null;
+ const poemTxt=poem?`《${esc(poem.title)}》`:(done?'今日小诗已入诗囊':'今日诗签 · 待开启');
+ const authorTxt=poem?esc([poem.dynasty,poem.author].filter(Boolean).join(' · ')):(done?'点开诗签温习今日小诗':'每天一首小诗 · 打卡领金币');
+ const previewLine=poem&&poem.lines&&poem.lines[0]?esc(poem.lines[0]):(done?'点开诗签，查看今日诗句与作者':'签到后解锁今日专属小诗');
+ const dictRec=poemDictRec(today),dictCoins=poemDictCoinsTotal();
+ const steps=`<div class="ci-steps"><div class="ci-step ${done?'done':'now'}"><i>${done?'✓':'1'}</i><span>领诗</span></div><em class="${done?'on':''}"></em><div class="ci-step ${dictRec?'done':done?'now':''}"><i>${dictRec?'✓':'2'}</i><span>背诵</span></div><em class="${dictRec?'on':''}"></em><div class="ci-step ${dictRec?'done':done?'now':''}"><i>${dictRec?'✓':'3'}</i><span>默写</span></div></div>`;
+ const dictLine=`${steps}<div class="ci-dict-strip ${dictRec?'ok':done?'wait':'tip'}">${dictRec?'✓ 今日默写已通过，30 金币已入账':done?'今晚 24:00 前默写全对，再赚 +'+POEM_DICT_REWARD+' 金币':'今晚 24:00 前完成默写，再得 +'+POEM_DICT_REWARD+' 金币'}</div>`;
+ const btns=done?(dictRec?`<button type="button" class="ci-main-btn ci-btn-soft" data-action="checkinDialog"><span>诗签与日历</span><b>→</b></button>`:`<button type="button" class="ci-main-btn ci-cta-primary" data-action="poemQuizOpen"><span>背诵小诗 · 默写赚币</span><b>→</b></button><button type="button" class="ci-sub-btn ci-btn-ghost" data-action="checkinDialog">查看诗签与日历</button>`):`<button type="button" class="ci-main-btn ci-cta-primary" data-action="checkinDialog"><span>每日签到 · 领 20 币</span><b>→</b></button>`;
+ return `<section class="panel ci-card ${done?'done':'ready'}"><span class="ci-corner-star" aria-hidden="true">✦</span><div class="ci-banner"><span>DAILY POEM · 每日一诗</span><em class="ci-pill ${done?'ok':'hot'}">${done?'今日已签':'签到 +20 金币'}</em></div><div class="ci-title-row"><span class="ci-seal">诗</span><div><h3>每日签到</h3><p>领诗后背诵，今晚默写再赚币</p></div></div><div class="ci-stats"><div class="c1"><b>${streak}</b><small>连续天数</small></div><div class="c2"><b>${total}</b><small>累计签到</small></div><div class="c3"><b>${dictCoins}</b><small>默写金币</small></div></div><div class="ci-poem-slip"><span class="ci-slip-tag">诗签</span><div class="ci-slip-body"><b id="ciTodayPoemTitle">${poemTxt}</b><small id="ciAuthorLine">${authorTxt}</small><i id="ciPoemLine">${previewLine}</i></div></div>${dictLine}<div class="ci-btn-group">${btns}</div></section>`;
+}
+function ciCalendarHtml(){
+ const x=ciCache,today=isoDayKey(),curM=ciMonth||today.slice(0,7),[y,m]=curM.split('-').map(Number),doneSet=new Set((x.history||[]).map(h=>h.date));
+ Object.keys(d.checkins||{}).forEach(k=>doneSet.add(k));
+ const first=(new Date(y,m-1,1).getDay()+6)%7,count=new Date(y,m,0).getDate(),prevM=new Date(y,m-1,1).getDate(),curMonth=today.slice(0,7);
+ let cells=['一','二','三','四','五','六','日'].map(t=>`<span class="ci-wd">${t}</span>`).join('');
+ for(let i=0;i<first;i++)cells+=`<span class="ci-day blank"></span>`;
+ for(let dnum=1;dnum<=count;dnum++){
+  const ds=ciKey(y,m,dnum),isDone=doneSet.has(ds),isToday=ds===today;
+  cells+=`<button type="button" class="ci-day${isDone?' done':''}${isToday?' today':''}${ciPreviewDate===ds?' sel':''}" ${isDone?`data-action="checkinDay" data-value="${ds}"`:'disabled'} title="${isDone?'点击查看当日小诗':isToday?'今日待签到':ds}">${dnum}${isDone?'<i>✓</i>':''}</button>`;
+ }
+ const prevLabel=(()=>{const dt=new Date(y,m-2,1);return dt.getMonth()+1+'月'})(),nextLabel=(()=>{const dt=new Date(y,m,1);return dt.getMonth()+1+'月'})();
+ return `<div class="ci-cal"><div class="ci-cal-head"><button type="button" class="ci-nav" data-action="checkinMonth" data-value="-1" aria-label="上个月">‹ ${prevLabel}</button><b>${y} 年 ${m} 月</b><button type="button" class="ci-nav" data-action="checkinMonth" data-value="1" ${curM>=curMonth?'disabled':''} aria-label="下个月">${nextLabel} ›</button></div><div class="ci-cal-grid">${cells}</div></div>`;
+}
+function ciReciteCardHtml(poem){
+ const kindLabel=poem.kind==='classic'?'经典古诗':'现代诗',authorLine=(poem.dynasty?`${poem.dynasty} · `:'')+poem.author;
+ const rows=poem.lines.map((line,idx)=>{
+  const open=ciReciteFull||ciReciteOpen.has(idx),plain=normPoemLine(line);
+  return `<button type="button" class="rc-line ${open?'open':''}" data-action="recitePeekLine" data-value="${idx}" title="${open?'点击重新遮住':'点击偷看这一句'}"><i>${idx+1}</i>${open?`<span class="rc-full">${esc(line)}</span>`:`<span class="rc-hint"><b>${esc(firstHanOf(line))}</b>${'<em>·</em>'.repeat(Math.max(2,Math.min(18,plain.length-1)))}</span>`}</button>`;
+ }).join('');
+ return `<div class="ci-ticket ci-recite-card"><div class="ci-ticket-inner"><div class="ci-ticket-top"><span class="ci-kind ${poem.kind==='classic'?'classic':'modern'}">背诵模式</span><span class="ci-date-tag">点击诗句可偷看</span></div><div class="ci-poem-head"><h3>《${esc(poem.title)}》</h3><p class="ci-author">—— ${esc(authorLine)} · ${kindLabel}</p></div><div class="ci-recite-bar"><button type="button" class="outline" data-action="reciteToggleAll">${ciReciteFull?'全部遮住':'显示全文对照'}</button><small>看着首字把整句背出来</small></div><div class="ci-lines ci-recite-lines ${poem.lines.length>12?'long':''}">${rows}</div><div class="ci-ticket-foot"><span class="ci-done-note">背熟后就进入默写挑战，赢取今晚金币</span><button type="button" class="primary" data-action="ciMode" data-value="dict">我背熟了 · 开始默写 →</button></div></div></div>`;
+}
+function ciDictCardHtml(poem){
+ const rec=poemDictRec();
+ if(rec&&!ciPracticing){
+  return `<div class="ci-ticket ci-dict-pass"><div class="ci-ticket-inner"><div class="dq-pass-badge">✓</div><h3>今日默写已通过！</h3><p class="dq-pass-sub">《${esc(poem.title)}》全部写对，<b>+${rec.coins||POEM_DICT_REWARD} 金币</b>已入账</p><p class="dq-pass-meta">${poem.lines.length} 句全部默对 · 完成于 ${new Date(rec.doneAt||Date.now()).toTimeString().slice(0,5)}</p><div class="dq-pass-actions"><button type="button" class="outline" data-action="dictPractice">再默写练习一遍</button><button type="button" class="outline" data-action="ciMode" data-value="read">回看今日诗签</button></div><small class="ci-hint">每天可领 1 次默写金币，明天签到后会有新的小诗</small></div></div>`;
+ }
+ const dr=getDictDraft(poem),totalN=poem.lines.length,curIdx=Math.min(dr.idx,totalN-1),line=poem.lines[curIdx],want=normPoemLine(line).length;
+ const doneRows=poem.lines.slice(0,curIdx).map((l,i)=>`<div class="dq-done-item"><b>✓</b><span>${esc(l)}</span></div>`).join('');
+ return `<div class="ci-ticket ci-dict-card"><div class="ci-ticket-inner"><div class="ci-ticket-top"><span class="ci-kind modern">默写挑战 · 《${esc(poem.title)}》</span><span class="ci-date-tag dq-reward-tag">全对 +${rec?0:POEM_DICT_REWARD} 金币</span></div><div class="dq-progress-head"><b>第 ${curIdx+1} / ${totalN} 句</b><span>今晚 24:00 前完成有效 · 忽略标点空格</span></div><div class="dq-bar"><i style="width:${Math.round(curIdx/totalN*100)}%"></i></div>${doneRows?`<div class="dq-done-list">${doneRows}</div>`:''}<form id="poemDictForm" class="dq-card" autocomplete="off"><label for="poemDictInput">默写第 ${curIdx+1} 句（共 ${want} 字）</label>${ciDictPeek?`<p class="dq-peek-line">原句参考：${esc(line)}</p>`:''}<input id="poemDictInput" type="text" maxlength="80" autocomplete="off" placeholder="凭记忆写出这一句诗句…" value="${esc(dr.answers[curIdx]||'')}" aria-label="默写第 ${curIdx+1} 句">${ciDictErr?`<p class="dq-err">${esc(ciDictErr)}</p>`:''}<div class="dq-main-btns"><button type="submit" class="primary">${curIdx===totalN-1?'提交整首 · 领金币':'确认这句 · Enter'}</button></div></form><div class="dq-helper-btns">${curIdx>0?'<button type="button" class="outline" data-action="dictPrevLine">← 上一句</button>':''}<button type="button" class="outline" data-action="dictHintLine">${ciDictHint?`首字：${esc(firstHanOf(line))}`:'给我首字提示'}</button><button type="button" class="outline" data-action="dictPeekLine">${ciDictPeek?'收起原句':'看一眼原句'}</button></div><small class="ci-hint">${ciPracticing?'练习模式：今日奖励已领过，这次默写不会再发金币':'每句写对自动跳下一句，中途关掉今晚接着写也可以'}</small></div></div>`;
+}
+function ciPoemCardHtml(){
+ const x=ciCache,today=isoDayKey(),checked=!!(x&&x.checked),previewDate=ciPreviewDate||today,isToday=previewDate===today;
+ let poem=null,stampDate=today;
+ if(isToday){if(checked)poem=x.todayPoem}
+ else{const h=(x.history||[]).find(z=>z.date===previewDate);if(h){poem=h.poem;stampDate=previewDate}}
+ const backBtn=!isToday?`<button type="button" class="outline ci-back-btn" data-action="checkinTodayPoem">返回今日小诗</button>`:'';
+ if(!poem){
+  if(isToday&&!checked){
+   return `<div class="ci-ticket ci-sealed"><div class="ci-ticket-inner"><span class="ci-kind">DAILY POEM · 今日诗签</span><div class="ci-seal-icon">✦</div><h3>今日小诗待开启</h3><p class="ci-sealed-desc">签到领 <b>20 金币</b> 和今日小诗，随后背诵、今晚前默写成功还能再赚 <b>+${POEM_DICT_REWARD} 金币</b>。</p><div class="ci-tags"><span>汪国真</span><span>舒婷</span><span>海子</span><span>食指</span><span>经典古诗</span></div><button type="button" class="primary ci-sign-btn" data-action="checkin">立即签到 · 领金币与小诗</button><small class="ci-hint">每日签到 1 次 · 精选 100 首不重复</small></div></div>`;
+  }
+  return `<div class="ci-ticket"><div class="ci-ticket-inner"><p class="muted">这首诗没有找到，点击「返回今日小诗」查看。</p>${backBtn}</div></div>`;
+ }
+ if(isToday&&checked&&ciMode==='recite')return ciReciteCardHtml(poem);
+ if(isToday&&checked&&ciMode==='dict')return ciDictCardHtml(poem);
+ const kindLabel=poem.kind==='classic'?'经典古诗':'现代诗',authorLine=(poem.dynasty?`${poem.dynasty} · `:'')+poem.author;
+ const footExtra=isToday&&checked?`<div class="ci-foot-actions"><button type="button" class="primary" data-action="ciMode" data-value="recite">${poemDictRec()?'去背诵复习':'背诵 → 默写赚金币'}</button></div>`:'';
+ return `<div class="ci-ticket ${isToday?'':'history'}"><div class="ci-ticket-inner"><div class="ci-ticket-top"><span class="ci-kind ${poem.kind==='classic'?'classic':'modern'}">${kindLabel}</span><span class="ci-date-tag">${isToday?'今日诗签':esc(stampDate)}</span></div><div class="ci-poem-head"><h3>《${esc(poem.title)}》</h3><p class="ci-author">—— ${esc(authorLine)}</p></div><div class="ci-lines ${poem.lines.length>12?'long':''}">${poem.lines.map(l=>`<p>${esc(l)}</p>`).join('')}</div><div class="ci-stamp" aria-label="已签到"><b>已签到</b><small>${esc(stampDate.slice(5).replace('-','.'))}</small></div><div class="ci-ticket-foot">${backBtn||`<span class="ci-done-note">✓ 今日已领 20 金币${poemDictRec()?' · 默写奖励也已到账':''}</span>`}${footExtra}</div></div></div>`;
+}
+function renderCheckinDialog(){
+ if(!ciCache)return;
+ const x=ciCache,streak=x.streak||0,total=x.total||0,checked=!!x.checked,isTodayView=(ciPreviewDate||isoDayKey())===isoDayKey();
+ const tabs=checked&&isTodayView?`<div class="ci-mode-tabs"><button type="button" class="${ciMode==='read'?'active':''}" data-action="ciMode" data-value="read">诗签原文</button><button type="button" class="${ciMode==='recite'?'active':''}" data-action="ciMode" data-value="recite">背诵</button><button type="button" class="${ciMode==='dict'?'active':''}" data-action="ciMode" data-value="dict">默写挑战</button></div>`:'';
+ const tip=!checked?`<p class="ci-right-tip">今天还未签到 · 点击上方「立即签到」领取 20 金币与今日小诗</p>`:poemDictRec()?`<p class="ci-right-tip ok">今日签到与默写挑战均已完成 ✓ 明天再来一首新的小诗吧</p>`:`<p class="ci-right-tip ok">今日已领小诗 · 今晚 24:00 前默写成功再得 +${POEM_DICT_REWARD} 金币</p>`;
+ $('modalContent').innerHTML=`<div class="dialog-hero resource-hero"><div><div class="eyebrow">DAILY POEM &amp; CHECK-IN / 每日一诗</div><h2>每日签到 · 诗签与默写</h2><p>签到领 20 金币与一首小诗，背诵后今晚 24:00 前默写全对再赚 ${POEM_DICT_REWARD} 金币。</p></div><button type="button" class="dialog-close" data-action="close" aria-label="关闭">×</button></div><div class="ci-dialog-body"><section class="ci-left"><div class="ci-summary"><div class="ci-sum-box gold"><b>${streak}</b><small>连续签到（天）</small></div><div class="ci-sum-box mint"><b>${total}</b><small>累计签到（天）</small></div><div class="ci-sum-box blue"><b>${poemDictCoinsTotal()}</b><small>默写赚币</small></div></div>${ciCalendarHtml()}<div class="ci-bag"><div class="ci-bag-head"><h4>✦ 诗囊回顾（${(x.history||[]).length} 首）</h4><small>点击已打卡日期或下方记录重温小诗</small></div><div class="ci-bag-list">${(x.history||[]).map(h=>`<button type="button" class="ci-bag-item ${ciPreviewDate===h.date?'sel':''}" data-action="checkinHistory" data-value="${h.date}"><span class="ci-bag-date">${h.date.slice(5)}</span><b>《${esc(h.poem.title)}》</b><small>${esc(h.poem.author)}</small></button>`).join('')||'<p class="ci-empty">还没有领取过小诗，今天签到开启第一首吧～</p>'}</div></div></section><section class="ci-right">${tabs}${ciPoemCardHtml()}${tip}</section></div>`;
+ const form=$('poemDictForm');
+ if(form)form.onsubmit=e=>{e.preventDefault();submitDictLine()};
+ if(ciMode==='dict'&&!$('poemDictInput')?.value){const inp=$('poemDictInput');if(inp&&ciDictErr)inp.focus()}
+}
+async function showCheckinDialog(initialMode=''){
+ if(initialMode){ciMode=initialMode;ciDictErr=''}
+ const dlg=$('modal');dlg.classList.remove('care-dialog');dlg.classList.add('checkin-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
+ if(!dlg.open)dlg.showModal();
+ const x=await fetchCheckin(true);
+ if(!x){toast('签到信息加载失败，请稍后重试');if(!dlg.open)return;dlg.close();return}
+ if(!ciMonth)ciMonth=(x.date||isoDayKey()).slice(0,7);
+ if($('modal')!==dlg||!dlg.open)return;
+ renderCheckinDialog();
+ if(!dlg.dataset.ciCloseBound){dlg.dataset.ciCloseBound='1';dlg.addEventListener('close',()=>{dlg.classList.remove('checkin-dialog');ciMonth='';ciPreviewDate='';ciMode='read';ciDictDraft=null;ciPracticing=false;ciDictErr='';ciDictHint=false;ciDictPeek=false;ciReciteOpen=new Set();ciReciteFull=false})}
+}
+function shiftCiMonth(delta){
+ const base=ciMonth||isoDayKey().slice(0,7),[y,m]=base.split('-').map(Number),dt=new Date(y,m-1+delta,1);
+ ciMonth=`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}`;ciPreviewDate='';
+}
+function focus(){
+ const a=d.active,p=selected(),tmp=document.createElement('template');tmp.innerHTML=legacyFocus();
+ const timer=tmp.content.querySelector('.timer').outerHTML;
+ const collection=`<section class="panel collection6"><div class="panel-head"><h3>我的宠物图鉴 <small>${species.filter((_,i)=>unlocked(i)).length}/${approved.length}</small></h3><button class="link" data-page="dex">查看全部 →</button></div><div class="mini-dex">${[0,1,2,3,4,5,6,12].map(i=>`<button data-preview="${i}" class="mini-pet ${p.type===i?'chosen':''}"><img loading="lazy" src="${FocusPet3D.portrait(i)}" alt=""><b>${esc(species[i].name)}</b><small>${unlocked(i)?'已解锁':'未解锁'}</small></button>`).join('')}</div></section>`;
+ let own=d.pets.find(x=>x.id===p.id);
+ let gp=Math.min(100,Math.floor(today()/60/d.goal*100));
+ let inter=own?`<button class="outline" data-action="feed" data-value="${esc(own.id)}">喂食 (1份)</button><button class="outline" data-action="train" data-value="${esc(own.id)}">注入能量</button><button class="outline" data-action="play" data-value="${esc(own.id)}">玩耍</button><button class="outline" data-action="touch" data-value="${esc(own.id)}">摸摸</button><button class="outline" data-action="pet" data-value="${esc(own.id)}">更多</button>`:`<button class="outline" data-page="room">我的宠物小屋 ↗</button><small class="muted">首次学习后解锁互动</small>`;
+ return `<div class="dashboard6"><div class="dash-left"><section class="panel profile6"><span class="avatar profile-icon${(isCustomAv(d.avatar)||String(d.avatar||'').startsWith('pet:'))?' has-img':''}">${(isCustomAv(d.avatar)||String(d.avatar||'').startsWith('pet:'))?`<img class="${isCustomAv(d.avatar)?'custom':''}" src="${avatarImgSrc(d.avatar)}" alt="">`:esc((userName||'萌')[0])}</span><div><b>${esc($('greeting').textContent.replace('你好，','').replace('！',''))}</b><small>每一分钟都是成长</small></div></section>${focusGoalCardHtml(gp)}${checkinCard()}${collection}</div><div class="dash-center"><section class="panel companion hero6"><div class="hero-top"><div><small class="eyebrow">YOUR STUDY COMPANION</small><h3>我的学习伙伴</h3></div><span class="tag" id="petStage">${`Lv.${level(p)}`}</span></div><div class="hero-scene"><div class="scene" id="focusArt">${art(p.type,p.seconds,false,p)}</div><div class="hero-message"><button type="button" class="bubble-wardrobe-btn" data-action="bubbleStudio" title="打开气泡衣橱换皮肤">${FocusPet3D.iconImg('bubble','px')} 换气泡</button>${a?`<button class="primary hero-start" data-action="pause">${a.started?'暂停学习':'继续学习'}</button>`:`<button class="primary hero-start" data-action="start">▶ 开始学习</button>`}</div></div><div class="growth6"><div class="growth-title"><div><h3>${esc(p.name)}</h3><small class="muted" id="growthText">一起成长</small></div><span id="growthLabel"></span></div><div class="progress"><i id="growthBar" style="width:0%"></i></div><select id="petChoice" ${a?'disabled':''} aria-label="选择学习伙伴">${options()}</select><div class="interaction6">${inter}</div></div></section>${timer}</div><div class="dash-right"><section class="panel mini-rank-panel"><div class="panel-head"><h3>学习排行</h3><button class="link" data-page="rank">更多 →</button></div><div id="dashboardRank" aria-live="polite">正在读取…</div></section><section class="panel visit6 journal-entry6 visit-journal"><div class="home-icon">${FocusPet3D.iconImg('task')}</div><div><h3>每日心得</h3><p class="muted" id="focusJournalBrief">写下今天的学习心得</p></div><button class="soft" data-page="journal" aria-label="进入每日心得社区">→</button></section><section class="panel visit6 visit-friends"><div class="home-icon">${FocusPet3D.iconImg('friends')}</div><div><h3>拜访好友家园</h3><p class="muted">去看看朋友的小伙伴吧</p></div><button class="soft" data-page="friends">→</button></section><section class="panel week-bars-panel"><div class="panel-head"><h3>近期学习进度</h3><button class="link" data-page="stats">详情 →</button></div><span class="wb-tag">最近 7 天 · 专注分钟</span>${bars()}</section>${todayDataCardHtml()}</div></div>`;
+}
+function todayDataCardHtml(){
+ const a=d.active,todayMin=Math.floor(today()/60),goalMin=Math.max(1,Math.round(Number(d.goal)||60)),gp=Math.min(100,Math.floor(todayMin/goalMin*100)),done=todayMin>=goalMin,remain=Math.max(0,goalMin-todayMin);
+ const plan=activePlan(),marks=d.planChecks?.[isoDayKey()]||[],pTotal=plan?plan.items.length:0,pDone=plan?plan.items.filter(t=>marks.includes(t.id)).length:0;
+ const cntToday=d.records.filter(r=>dateKey(r.end)===dateKey()).length,totalMin=Math.floor(total()/60),totH=Math.floor(totalMin/60),totM=totalMin%60;
+ let weekSec=0;for(let j=0;j<7;j++){const t=new Date();t.setDate(t.getDate()-j);const k=dateKey(t);for(const r of d.records)if(dateKey(r.end)===k)weekSec+=(r.seconds||0)}
+ const wH=Math.floor(weekSec/3600),wM=Math.floor(weekSec%3600/60),now=new Date(),dateStr=`${now.getMonth()+1}月${now.getDate()}日 · 周${'日一二三四五六'[now.getDay()]}`;
+ const stateHtml=done?'<span class="data6-state ok">已达标 ✓</span>':a?'<span class="data6-state live">专注中</span>':'<span class="data6-state">进行中</span>';
+ const tip=done?`太棒啦！已完成今日 ${goalMin} 分钟专注目标`:remain<=30?`再专注 ${remain} 分钟，就达成今日目标啦！`:`距离今日 ${goalMin} 分钟目标还差 ${remain} 分钟`;
+ return `<section class="panel data6"><div class="data6-head"><span class="d6-ico">${FocusPet3D.iconImg('chart')}</span><div><h3>今日学习数据</h3><small>${dateStr} · 实时记录</small></div>${stateHtml}</div><div class="data6-hero${done?' done':''}"><div class="d6-hero-top"><span>今日专注目标进度</span><b>${gp}%</b></div><div class="d6-big-num">${todayMin}<small>分钟</small></div><div class="d6-hero-bar"><i style="width:${gp}%"></i></div><p>${tip}</p></div><div class="data6-grid"><div class="d6-tile t-gold"><div class="d6-t-lab">${FocusPet3D.iconImg('clock')}今日专注</div><b>${todayMin}<em> 分钟</em></b></div><div class="d6-tile t-blue"><div class="d6-t-lab">${FocusPet3D.iconImg('task')}今日计划</div><b>${pDone}<em> / ${pTotal||0} 项</em></b></div><div class="d6-tile t-pink"><div class="d6-t-lab">${FocusPet3D.iconImg('heart')}专注次数</div><b>${cntToday}<em> 次</em></b></div><div class="d6-tile t-green"><div class="d6-t-lab">${FocusPet3D.iconImg('sprout')}累计专注</div><b>${totH}<em> 小时 </em>${totM}<em> 分</em></b></div></div><div class="data6-week"><div class="d6-w-row"><span>${FocusPet3D.iconImg('sunflower')}近 7 天累计专注</span><b>${wH>0?`${wH} 小时 `:''}${wM} 分钟</b></div><button type="button" class="data6-more" data-page="stats">查看详细统计报表 →</button></div></section>`;
+}
+async function dashJournalBrief(){const el=$('focusJournalBrief');if(!el)return;try{const x=await api('journal?brief=1');if(el.isConnected)el.textContent=x.todayDone?`今日已写 · 广场 ${x.todayCount} 篇`:`写今日心得 · 已有 ${x.todayCount} 篇`}catch{if(el.isConnected)el.textContent='写下今天的学习心得'}}
+async function dashRank(){const el=$('dashboardRank');if(!el)return;try{const x=await api('rank?period=week');if(!el.isConnected)return;el.innerHTML=x.rows.slice(0,5).map((r,i)=>`<div class="mini-rank"><span class="mr-no mr-${i+1}">${i+1}</span>${socialAvatarHtml(r,'mr-av')}<b>${esc(r.name)}${r.id===user?'<em class="mr-me">我</em>':''}</b><small>${Math.floor(r.seconds/60)} 分钟</small></div>`).join('')||'<p class="muted">暂无学习记录</p>'}catch{if(el.isConnected)el.textContent='暂时无法读取排行榜'}}
+function petCard(p){return `<article class="panel pet-card owned-card"><div class="scene">${art(p.type,p.seconds,true,p)}</div><div class="pet-card-head"><h3>${esc(p.name)}</h3><button class="pet-open link" data-action="pet" data-value="${esc(p.id)}" aria-label="打开${esc(p.name)}养护">打开养护 ↗</button></div><p>${`Lv.${level(p)}`} · ${duration(p.seconds)}</p><div class="progress-row"><span>亲密度</span><span>${p.mood}/100</span></div><div class="progress"><i style="width:${p.mood}%"></i></div><div class="care-mini">饱食 ${p.hunger??80} · 清洁 ${p.cleanliness??90} · 活力 ${p.rest??85}</div><div class="actions"><button class="soft" data-action="continue" data-value="${esc(p.id)}">继续学习</button><button class="outline" data-action="pet" data-value="${esc(p.id)}">进入养护 →</button></div></article>`}
+let roomHeroPetId='';
+function roomHeroBgSvg(){
+ return `<svg class="rhh-bg" viewBox="0 0 700 280" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" aria-hidden="true"><defs><linearGradient id="rhhSkyG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bfe6ff"/><stop offset="1" stop-color="#eefaff"/></linearGradient></defs><rect width="700" height="280" fill="url(#rhhSkyG)"/>
+ <g fill="#ffd86b"><rect x="594" y="26" width="32" height="32"/><rect x="598" y="22" width="24" height="40"/><rect x="590" y="30" width="40" height="24"/></g><rect x="600" y="32" width="20" height="20" fill="#fff0a8"/><g fill="#ffe89a"><rect x="606" y="12" width="8" height="6"/><rect x="606" y="66" width="8" height="6"/><rect x="580" y="38" width="6" height="8"/><rect x="634" y="38" width="6" height="8"/></g>
+ <g fill="#ffffff"><path d="M56 44h72v10H56zM68 34h48v12H68zM82 28h24v8H82zM350 30h64v10h-64zM360 22h42v10h-42zM470 68h56v8h-56zM480 60h34v10h-34zM250 66h48v8h-48zM260 58h28v10h-28z"/></g><g fill="#d9eefb"><rect x="56" y="52" width="72" height="4"/><rect x="350" y="38" width="64" height="4"/><rect x="470" y="74" width="56" height="3"/><rect x="250" y="72" width="48" height="3"/></g>
+ <path d="M0 198H48V188H104V180H164V190H224V200H284V186H348V178H412V188H478V198H540V186H610V180H670V190H720V280H0z" fill="#bce59f"/>
+ <path d="M0 232H72V222H152V230H236V220H320V228H410V218H492V228H576V220H660V228H720V280H0z" fill="#92d179"/>
+ <path d="M0 242H90V236H180V244H280V236H390V244H490V236H600V244H700V280H0z" fill="#7ec165"/>
+ <g transform="translate(538 138)"><rect x="20" y="40" width="64" height="52" fill="#fff6df"/><rect x="20" y="86" width="64" height="6" fill="#e8d7b4"/><path d="M10 42h84v-8h-8v-8h-8v-8h-8v-8h-44v8h-8v8h-8z" fill="#d95f49"/><path d="M18 34h68v-8h-52v8z" fill="#ef7d63"/><rect x="62" y="12" width="12" height="14" fill="#8c5a3b"/><rect x="44" y="62" width="18" height="30" fill="#8c5a3b"/><rect x="58" y="76" width="3" height="3" fill="#ffd86b"/><rect x="26" y="56" width="14" height="14" fill="#8ec9f5"/><rect x="26" y="56" width="14" height="2" fill="#ffffff"/><rect x="32" y="56" width="2" height="14" fill="#ffffff"/><rect x="66" y="56" width="12" height="12" fill="#8ec9f5"/><rect x="71" y="56" width="2" height="12" fill="#ffffff"/><rect x="40" y="2" width="2" height="16" fill="#6b4a32"/><path d="M42 2h14v8H42z" fill="#ff7fa8"/></g>
+ <g transform="translate(654 154)"><rect x="14" y="46" width="10" height="32" fill="#8a5a36"/><rect x="4" y="16" width="30" height="32" fill="#56924f"/><rect x="0" y="26" width="38" height="20" fill="#56924f"/><rect x="8" y="6" width="22" height="16" fill="#6db562"/><rect x="6" y="22" width="12" height="8" fill="#85c66e"/></g>
+ <g fill="#fffaf0" stroke="#d8c69a" stroke-width="0"><path d="M500 218h8v20h-8zM514 218h8v20h-8zM528 218h8v20h-8zM542 218h8v20h-8zM556 218h8v20h-8zM570 218h8v20h-8zM498 222h82v4h-82zM498 230h82v3h-82z" fill="#fffaf0"/></g>
+ <g><rect x="62" y="248" width="6" height="10" fill="#4f9445"/><rect x="60" y="244" width="10" height="6" fill="#ff8fb3"/><rect x="164" y="256" width="6" height="10" fill="#4f9445"/><rect x="162" y="252" width="10" height="6" fill="#ffd45c"/><rect x="470" y="252" width="6" height="10" fill="#4f9445"/><rect x="468" y="248" width="10" height="6" fill="#ffffff"/><rect x="626" y="246" width="6" height="10" fill="#4f9445"/><rect x="624" y="242" width="10" height="6" fill="#ff8fb3"/></g></svg>`;
+}
+function roomHeroStageHtml(){
+ const list=d.pets.filter(x=>!x.archived);
+ if(!list.length)return `<div class="rhh-empty"><i>${FocusPet3D.iconImg('paw')}</i><b>小屋还很安静</b><p>完成一段专注学习，就能领养第一只像素伙伴。</p><button type="button" class="primary" data-page="dex">去伙伴图鉴看看</button></div>`;
+ const cur=list.find(x=>x.id===roomHeroPetId)||list.find(x=>x.id===choice)||list[0];
+ return `<div class="rhh-stage-head"><span class="rhh-live-dot"></span><span>正在陪伴</span><b>${esc(cur.name)}</b><span class="rhh-lv">Lv.${level(cur)}</span>${list.length>1?`<button type="button" class="outline rhh-next" data-action="roomHeroNext" title="换一只伙伴展示">换一只 ↻</button>`:''}</div>
+ <div class="scene rhh-pet-scene">${art(cur.type,cur.seconds,true,cur)}</div>
+ <div class="rhh-stage-foot"><button type="button" class="soft" data-action="continue" data-value="${esc(cur.id)}">带它去学习</button><button type="button" class="outline" data-action="pet" data-value="${esc(cur.id)}">打开养护 →</button></div>`;
+}
+function roomHeroHtml(){
+ const owned=d.pets.filter(x=>!x.archived),totalSec=owned.reduce((s2,p)=>s2+(p.seconds||0),0),types=new Set(owned.map(p=>p.type)).size;
+ const durTxt=totalSec>=3600?(totalSec/3600).toFixed(1).replace(/\.0$/,'')+' 小时':Math.round(totalSec/60)+' 分钟';
+ return `<div class="panel room-banner room-home-hero"><div class="rhh-left">${roomHeroBgSvg()}<div class="rhh-copy"><span class="rhh-eyebrow">MY LITTLE HOME · 萌宠小屋</span><h2>我的萌宠小屋</h2><p class="rhh-sub">专注时光留下的每一份陪伴，都在这里慢慢发芽。</p><div class="rhh-stats"><div class="rhh-stat"><i>${FocusPet3D.iconImg('paw')}</i><b>${owned.length} 只</b><small>我的伙伴</small></div><div class="rhh-stat"><i>${FocusPet3D.iconImg('clock')}</i><b>${durTxt}</b><small>累计专注陪伴</small></div><div class="rhh-stat"><i>${FocusPet3D.iconImg('heart')}</i><b>${types}/8</b><small>图鉴品种解锁</small></div></div><div class="rhh-actions"><button type="button" class="primary" data-page="farm">去农场散步 →</button><button type="button" class="soft" data-page="shop">去商店换新装</button></div></div></div><div class="rhh-stage" id="roomHeroStage">${roomHeroStageHtml()}</div></div>`;
+}
+function room(){const rest=`<div class="section-title"><h3>我的宠物 · ${d.pets.length}</h3><p>点击任意已领养宠物，进入独立养护空间，或带它继续学习。</p></div><div class="cards">${d.pets.length?d.pets.map(petCard).join(''):'<div class="panel empty">小屋还空着，完成首次学习领养第一只宠物吧。</div>'}</div>${farmTeaser()}${visitLogPanelHtml(d.visits)}`;return roomHeroHtml()+rest}
+function dexHeroBgSvg(){
+ return `<svg class="dhx-bg" viewBox="0 0 1200 260" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" aria-hidden="true">
+ <g fill="#ffffff" opacity=".85"><path d="M60 34h64v10H60zM72 24h40v12H72zM86 18h20v8H86z"/><path d="M380 30h76v10H380zM394 20h48v12H394zM408 14h24v8H408z"/><path d="M1010 30h84v10h-84zM1026 18h52v14h-52zM1042 12h20v8h-20z"/><path d="M880 206h70v9h-70zM894 197h44v10h-44z"/></g>
+ <g fill="#ffd86b" opacity=".9"><path d="M300 22h6v6h-6zM303 19h0zM294 24h4v4h-4zM306 24h4v4h-4zM300 14h6v6h-6z"/><rect x="244" y="190" width="8" height="8"/><rect x="522" y="34" width="8" height="8"/><rect x="1146" y="176" width="8" height="8"/></g>
+ <g fill="#ff9bb3" opacity=".85"><rect x="206" y="52" width="8" height="8"/><rect x="454" y="214" width="8" height="8"/><rect x="1094" y="66" width="8" height="8"/></g></svg>`;
+}
+function dexHeroBgSvg(){
+ return `<svg class="dhx-bg" viewBox="0 0 1200 260" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" aria-hidden="true">
+ <g fill="#ffffff" opacity=".85"><path d="M60 34h64v10H60zM72 24h40v12H72zM86 18h20v8H86z"/><path d="M380 30h76v10H380zM394 20h48v12H394zM408 14h24v8H408z"/><path d="M1010 30h84v10h-84zM1026 18h52v14h-52zM1042 12h20v8h-20z"/><path d="M880 206h70v9h-70zM894 197h44v10h-44z"/></g>
+ <g fill="#ffd86b" opacity=".9"><path d="M300 22h6v6h-6zM303 19h0zM294 24h4v4h-4zM306 24h4v4h-4zM300 14h6v6h-6z"/><rect x="244" y="190" width="8" height="8"/><rect x="522" y="34" width="8" height="8"/><rect x="1146" y="176" width="8" height="8"/></g>
+ <g fill="#ff9bb3" opacity=".85"><rect x="206" y="52" width="8" height="8"/><rect x="454" y="214" width="8" height="8"/><rect x="1094" y="66" width="8" height="8"/></g></svg>`;
+}
+function dexHeroBgSvg(){
+ return `<svg class="dhx-bg" viewBox="0 0 1200 260" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" aria-hidden="true">
+ <g fill="#ffffff" opacity=".85"><path d="M60 34h64v10H60zM72 24h40v12H72zM86 18h20v8H86z"/><path d="M380 30h76v10H380zM394 20h48v12H394zM408 14h24v8H408z"/><path d="M1010 30h84v10h-84zM1026 18h52v14h-52zM1042 12h20v8h-20z"/><path d="M880 206h70v9h-70zM894 197h44v10h-44z"/></g>
+ <g fill="#ffd86b" opacity=".9"><path d="M300 22h6v6h-6zM303 19h0zM294 24h4v4h-4zM306 24h4v4h-4zM300 14h6v6h-6z"/><rect x="244" y="190" width="8" height="8"/><rect x="522" y="34" width="8" height="8"/><rect x="1146" y="176" width="8" height="8"/></g>
+ <g fill="#ff9bb3" opacity=".85"><rect x="206" y="52" width="8" height="8"/><rect x="454" y="214" width="8" height="8"/><rect x="1094" y="66" width="8" height="8"/></g></svg>`;
+}
+function dex(){
+ const list=approved,unCnt=list.filter(i=>unlocked(i)).length,unPct=Math.round(unCnt/Math.max(1,list.length)*100),ownedCnt=d.pets.filter(x=>!x.archived).length,totMin=Math.floor(total()/60);
+ const showIds=[0,1,2,3];
+ const hero=`<div class="panel dex-hero dex-hero-v2">${dexHeroBgSvg()}<div class="dhx-left"><div class="dhx-badge">${FocusPet3D.iconImg('paw')}PET CLUB · 像素伙伴图鉴</div><h2>萌宠图鉴</h2><p class="dhx-desc">八位伙伴均为手绘像素造型，带呼吸、眨眼与耳朵抖动的小动作。轻点即可互动，拖动可以转动视角；专注时长与学习次数同时达标，即可解锁新伙伴。</p><div class="dhx-chips"><span><i style="background:#7dd598"></i>呼吸眨眼小动作</span><span><i style="background:#7db8ff"></i>360° 拖动旋转</span><span><i style="background:#ffd86b"></i>轻点互动回应</span></div><div class="dhx-stats"><div class="dhx-stat"><b>${unCnt}<em> / ${list.length}</em></b><small>已解锁图鉴</small><div class="dhx-pbar"><i style="width:${unPct}%"></i></div></div><div class="dhx-stat"><b>${ownedCnt}<em> 只</em></b><small>我的萌宠伙伴</small></div><div class="dhx-stat"><b>${Math.floor(totMin/60)}<em> 小时</em>${totMin%60?`<em> ${totMin%60}分</em>`:''}</b><small>累计学习时长</small></div></div></div><div class="dhx-showcase"><div class="dhx-show-head">人气伙伴展示<span>PIXEL TEAM</span></div><div class="dhx-pet-grid">${showIds.map(i=>`<div class="dhx-pet"><div class="dhx-ava"><img src="${FocusPet3D.portrait(i)}" alt="${esc(species[i].name)}"></div><span>${esc(species[i].name)}</span></div>`).join('')}</div><div class="dhx-stage-grass"></div></div></div>`;
+ const tools=`<div class="dex-tools dex-tools-v2"><div class="dex-search-box">${FR_SEARCH_SVG}<input id="dexSearch" placeholder="搜索萌宠名称或称号" aria-label="搜索萌宠"></div><div class="dex-select-wrap"><label for="dexRarity">稀有度</label><select id="dexRarity" aria-label="萌宠稀有度"><option value="">全部稀有度</option>${[...new Set(species.filter(p=>!p.legacy).map(p=>p.rarity))].map(r=>`<option>${r}</option>`).join('')}</select></div><span class="dex-count-pill">已收集 ${unCnt} / ${list.length} 位伙伴</span></div>`;
+ const cards=species.map((p,i)=>{
+  if(p.legacy)return '';
+  const un=unlocked(i),pctTxt=i===0?100:Math.min(100,Math.floor(Math.min(total()/60/p.min,d.records.length/p.n)*100)),pctW=i===0?100:Math.min(100,Math.min(total()/60/p.min,d.records.length/p.n)*100),ownPet=d.pets.find(x=>x.type===i);
+  const flag=un?`<span class="dex-ok-flag">✓ 已解锁</span>`:`<span class="dex-lock-flag">${FocusPet3D.iconImg('lock')}未解锁</span>`;
+  const cond=i===0?`<span>${FocusPet3D.iconImg('star')}初始伙伴 · 登录即拥有</span>`:`<span>${FocusPet3D.iconImg('clock')}累计 ${p.min} 分钟</span><span>${FocusPet3D.iconImg('star')}学习 ${p.n} 次</span>`;
+  return `<article data-dex-index="${i}" class="panel pet-card dex-card ${un?'is-unlocked':'locked'}"><div class="dex-stage"><div class="scene">${art(i,7200)}</div>${flag}</div><div class="dex-card-body"><div class="dex-name-row"><h3>${esc(p.name)}</h3><span class="dex-rar rb-${esc(p.rarity)}">${esc(p.rarity)}</span></div><div><span class="dex-title-chip">${esc(p.title)}</span></div><div class="dex-cond">${cond}</div><div class="dex-progress-box"><div class="dex-p-row"><span>解锁进度</span><b>${pctTxt}%</b></div><div class="dex-pbar"><i style="width:${pctW}%"></i></div></div><div class="actions dex-btn-row ${ownPet?'n3':'n2'}"><button class="soft" data-action="new" data-value="${i}" ${un?'':'disabled'}>${ownPet?'带它学习':'领养学习'}</button><button class="outline" data-preview="${i}">全屏观览</button>${ownPet?`<button class="outline" data-action="pet" data-value="${esc(ownPet.id)}">养护</button>`:''}</div></div></article>`;
+ }).join('');
+ return hero+tools+`<div class="cards dex-grid" id="dexCards">${cards}</div>`;
+}
+let statsFilter='all',statsExpanded=false;
+function fmtRecDur(sec){const s=Math.max(0,Math.floor(Number(sec)||0)),h=Math.floor(s/3600),m=Math.floor(s%3600/60),ss=s%60;if(h>0)return m?`${h} 小时 ${m} 分`:`${h} 小时整`;return `${m} 分 ${String(ss).padStart(2,'0')} 秒`}
+function recPetType(r){const own=(d.pets||[]).find(p=>p.name===r.pet);if(own&&approved.includes(own.type))return own.type;let h=0;const s=String(r.pet||r.subject||'p');for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return approved[h%approved.length]}
+function statsTrendChart(){
+ const days=[];for(let j=6;j>=0;j--){const t=new Date();t.setDate(t.getDate()-j);const sec=d.records.filter(r=>dateKey(r.end)===dateKey(t)).reduce((s,r)=>s+r.seconds,0);days.push({sec,min:Math.round(sec/60),label:`${t.getMonth()+1}/${t.getDate()}`,wd:'日一二三四五六'[t.getDay()],today:j===0})}
+ const max=Math.max(60,...days.map(v=>v.sec)),totalMin=days.reduce((s,v)=>s+v.min,0),avgMin=Math.round(totalMin/7),best=days.reduce((b,v)=>v.sec>b.sec?v:b,days[0]);
+ return `<div class="st-chart-layout"><div class="st-bars-box"><div class="st-cols">${days.map(v=>`<div class="st-col ${v.today?'today':''}"><small class="st-val">${v.min?v.min+'m':''}</small><div class="st-col-track"><i style="height:${v.sec?Math.max(6,Math.round(v.sec/max*118)):3}px"></i></div><div class="st-col-label"><b>${v.today?'今天':'周'+v.wd}</b><small>${v.label}</small></div></div>`).join('')}</div></div><div class="st-week-side"><div class="st-ws-total"><small>近 7 天累计专注</small><b>${Math.floor(totalMin/60)>0?Math.floor(totalMin/60)+'<em>小时</em>':''}${totalMin%60}<em>分钟</em></b></div><div class="st-ws-row"><span>日均专注</span><b>${avgMin} 分钟</b></div><div class="st-ws-row"><span>最投入的一天</span><b>${best.min?best.min+' 分钟':'还未开始'}</b></div><div class="st-ws-tip">每一格高度，都是认真留下的痕迹 ✦</div></div></div>`;
+}
+function stats(){
+ const all=[...d.records].sort((x,y)=>y.end-x.end),t0=new Date();t0.setHours(0,0,0,0);const dayStart=t0.getTime(),wkCut=dayStart-6*86400000;
+ const filtered=all.filter(r=>statsFilter==='today'?r.end>=dayStart:statsFilter==='week'?r.end>=wkCut:true),shown=statsExpanded?filtered:filtered.slice(0,12);
+ const groups=[],gmap=new Map();
+ for(const r of shown){const k=dateKey(r.end);if(!gmap.has(k)){const dt0=new Date(r.end),lbl=`${dt0.getMonth()+1}月${dt0.getDate()}日 · 周${'日一二三四五六'[dt0.getDay()]}`;const g={key:k,label:lbl,items:[]};gmap.set(k,g);groups.push(g)}gmap.get(k).items.push(r)}
+ const totalSec=d.records.reduce((s,r)=>s+r.seconds,0),activeDays=new Set(d.records.map(r=>dateKey(r.end))).size;
+ const metrics=`<div class="st-metrics"><div class="st-metric m-clock"><span class="st-m-ico">${FocusPet3D.iconImg('clock','px big')}</span><div><b>${Math.floor(totalSec/3600)}<em>h</em> ${Math.floor(totalSec%3600/60)}<em>m</em></b><small>总学习时长</small></div></div><div class="st-metric m-star"><span class="st-m-ico">${FocusPet3D.iconImg('star','px big')}</span><div><b>${d.records.length}<em>次</em></b><small>完成专注次数 · 坚持 ${activeDays} 天</small></div></div><div class="st-metric m-heart"><span class="st-m-ico">${FocusPet3D.iconImg('heart','px big')}</span><div><b>${d.pets.length}<em>只</em></b><small>陪伴我的萌宠伙伴</small></div></div></div>`;
+ const body=groups.length?groups.map(g=>{const gsec=g.items.reduce((s,r)=>s+r.seconds,0),dt=new Date(g.items[0].end),rel=dateKey(dt.getTime())===dateKey()?'<em class="st-day-tag today">今天</em>':dateKey(dt.getTime())===dateKey(Date.now()-86400000)?'<em class="st-day-tag yest">昨天</em>':'';
+  return `<div class="st-day-group"><div class="st-day-head"><span><b>${g.label.split(' · ')[0]}</b><small>${g.label.split(' · ')[1]||''}</small>${rel}</span><i>本页显示 ${g.items.length} 段 · 合计 ${fmtRecDur(gsec)}</i></div>${g.items.map(r=>{const dt2=new Date(r.end),hm=`${String(dt2.getHours()).padStart(2,'0')}:${String(dt2.getMinutes()).padStart(2,'0')}`;return `<div class="record st-rec-row"><div class="st-rec-pet"><img src="${FocusPet3D.portrait(recPetType(r))}" alt=""></div><div class="st-rec-info"><b>${esc(r.subject)}</b><div class="st-rec-meta"><span class="st-time-chip">${hm}</span><span class="st-pet-chip">伙伴 · ${esc(r.pet)}</span><small>${dt2.getMonth()+1}月${dt2.getDate()}日</small></div></div><div class="st-rec-dur"><strong>${fmtRecDur(r.seconds)}</strong><small>已存入学习足迹</small></div></div>`}).join('')}</div>`}).join(''):`<div class="fr-empty"><img src="${FocusPet3D.portrait(4)}" alt=""><b>${d.records.length?'这个筛选条件下还没有记录':'还没有学习记录'}</b><p>${d.records.length?'切换到「全部记录」看看更早的专注时光吧。':'开始第一段专注时光，记录会出现在这里。'}</p></div>`;
+ const more=filtered.length>12?`<button type="button" class="st-more-btn" data-action="statsToggleMore">${statsExpanded?`收起列表（只显示最近 12 条）`:`展开全部记录（共 ${filtered.length} 条，还有 ${filtered.length-12} 条）`}</button>`:'';
+ return `<div class="stats-page"><div class="section-title section-title-group"><div><div class="eyebrow">STUDY FOOTPRINTS</div><h2>学习统计</h2></div><p>每一段专注时光，都值得被认真收藏。</p></div>${metrics}<div class="panel st-trend-panel"><div class="panel-head st-panel-head"><div class="st-head-l"><span class="st-head-ico">✦</span><div><h3>近 7 天学习趋势</h3><small>按天统计已完成专注时长</small></div></div><span class="tag">单位：分钟</span></div>${statsTrendChart()}</div><div class="panel st-rec-panel"><div class="panel-head st-panel-head"><div class="st-head-l"><span class="st-head-ico gold">✎</span><div><h3>历史记录 <span class="st-count-pill">${d.records.length}</span></h3><small>按日期分组，点击右上角导出备份</small></div></div><button class="outline" data-action="csv">导出 CSV</button></div><div class="st-filter-tabs"><button type="button" class="${statsFilter==='all'?'on':''}" data-action="statsFilter" data-value="all">全部记录</button><button type="button" class="${statsFilter==='today'?'on':''}" data-action="statsFilter" data-value="today">今天</button><button type="button" class="${statsFilter==='week'?'on':''}" data-action="statsFilter" data-value="week">近 7 天</button></div>${body}${more}</div></div>`;
+}
+const isoDayKey=(value=new Date())=>{const a=value instanceof Date?value:new Date(value),y=a.getFullYear(),m=String(a.getMonth()+1).padStart(2,'0'),day=String(a.getDate()).padStart(2,'0');return `${y}-${m}-${day}`};
+let planDate=isoDayKey();
+const planKinds={
+ sleep:{name:'夜间睡眠',short:'眠',icon:'☾'},nap:{name:'午睡',short:'午',icon:'☁'},meal:{name:'吃饭、洗漱',short:'餐',icon:'♨'},study:{name:'学习',short:'学',icon:'▤'},play:{name:'娱乐',short:'玩',icon:'♪'},break:{name:'休息与缓冲',short:'歇',icon:'☕'},life:{name:'生活与运动',short:'活',icon:'✦'},task:{name:'日常任务',short:'事',icon:'✓'}
+};
+const planSampleText=`# 高效学习一日规划\n\n| 时间 | 任务 |\n| --- | --- |\n| 07:30-08:00 | 起床、洗漱、早餐 |\n| 08:00-09:00 | 英语晨读：核心词汇与课文朗读 |\n| 09:00-10:30 | 学习时段 A：数学重点难点与错题复盘 |\n| 10:30-10:45 | 休息、远眺 |\n| 10:45-12:15 | 学习时段 B：专业课理解与例题练习 |\n| 12:15-13:15 | 午饭、散步、自由活动 |\n| 13:15-14:15 | 午睡 |\n| 14:30-16:00 | 学习时段 C：第二科目专项练习 |\n| 16:00-16:30 | 休息、零食 |\n| 16:30-17:30 | 学习时段 D：英语阅读与长难句 |\n| 17:30-19:00 | 晚饭、运动、洗漱 |\n| 19:00-20:30 | 学习时段 E：巩固与错题整理 |\n| 20:30-21:30 | 自由娱乐：听音乐或轻松游戏 |\n| 23:00-07:30 | 夜间睡眠 |`;
+function planInputTime(m){m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
+function planTimeText(m){const next=m>=1440,h=(m%1440),hh=String(Math.floor(h/60)).padStart(2,'0'),mm=String(h%60).padStart(2,'0');return `${next?'次日':''}${hh}:${mm}`}
+function planHourText(minutes){return `${(minutes/60).toFixed(1).replace('.0','')}h`}
+function activePlan(){return (d.plans||[]).find(p=>p.id===d.activePlan)||null}
+function planItemWindow(it){let st=Number(it.start)||0,e=Number(it.end)||0;while(e<=st)e+=1440;return[st,e]}
+function planItemStatus(it,nowMin=new Date().getHours()*60+new Date().getMinutes()){
+ const[st,e]=planItemWindow(it);
+ if((nowMin>=st&&nowMin<e)||(nowMin+1440>=st&&nowMin+1440<e))return'now';
+ return st>=nowMin?'next':'past';
+}
+function planNowSplit(items,nowMin=new Date().getHours()*60+new Date().getMinutes()){
+ const cur=items.filter(t=>planItemStatus(t,nowMin)==='now');
+ const next=items.filter(t=>!cur.includes(t)).map(t=>({it:t,dly:(t.start-nowMin+1440)%1440})).sort((a,b)=>a.dly-b.dly||a.it.start-b.it.start).map(x=>x.it);
+ return{cur,next};
+}
+function planSlotProgress(it,nowMin){
+ const[st,e]=planItemWindow(it);let rel=nowMin;if(rel<st&&rel+1440<e)rel+=1440;
+ return Math.max(0,Math.min(100,Math.round((rel-st)/Math.max(1,e-st)*100)));
+}
+function planCheckMiniHtml(it,dateStr,isNow=false){
+ const done=(d.planChecks?.[dateStr]||[]).includes(it.id),meta=planKinds[it.kind]||planKinds.task;
+ return `<label class="fg-task-item kind-${esc(it.kind)} ${done?'done':''} ${isNow?'is-now':''}"><input type="checkbox" data-plan-check="${esc(it.id)}" data-plan-date="${dateStr}" ${done?'checked':''} aria-label="完成${esc(it.title)}"><span class="fg-kind">${meta.icon}</span><span class="fg-task-txt"><b title="${esc(it.title)}">${esc(it.title)}</b><small>${planTimeText(it.start)} – ${planTimeText(it.end)}${done?' · 已打卡':''}</small></span></label>`;
+}
+function fgNowBoxHtml(){
+ const plan=activePlan(),todayKey=isoDayKey(),now=new Date(),hm=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+ if(!plan)return `<div class="fg-now-empty"><p class="muted">还没有学习计划，去导入一份或新增安排吧。</p><button type="button" class="soft fg-go-plan" data-page="tasks">去制定今日计划 →</button></div>`;
+ const{cur,next}=planNowSplit(plan.items),marks=d.planChecks?.[todayKey]||[],nextRows=next.filter(t=>!marks.includes(t.id)).slice(0,2);
+ const nextOne=next[0],upTxt=nextOne?`下一项 ${planTimeText(nextOne.start)} · ${esc(nextOne.title)}`:'今天稍后暂无其他安排';
+ return `<div class="fg-now-top"><span class="fg-clock-lab"><i class="pnp-dot"></i>${hm} 当前时刻</span><small title="${upTxt}">${upTxt}</small></div>
+ ${cur.length?`<div class="fg-sec-label">正在进行的计划</div>${cur.slice(0,2).map(it=>planCheckMiniHtml(it,todayKey,true)).join('')}`:`<div class="fg-now-idle">当前时段没有排程任务${nextOne?'，下一项在 '+planTimeText(nextOne.start):''}</div>`}
+ ${nextRows.length?`<div class="fg-sec-label muted-label">接下来</div>${nextRows.map(it=>planCheckMiniHtml(it,todayKey,false)).join('')}`:''}`;
+}
+function focusPlanDone(){const plan=activePlan(),marks=d.planChecks?.[isoDayKey()]||[];return plan?`${plan.items.filter(t=>marks.includes(t.id)).length} / ${plan.items.length}`:'0 / 0'}
+function focusGoalCardHtml(gp){
+ const plan=activePlan(),marks=d.planChecks?.[isoDayKey()]||[],total=plan?plan.items.length:0,done=plan?plan.items.filter(t=>marks.includes(t.id)).length:0,pp=total?Math.round(done/total*100):0,todayMin=Math.floor(today()/60);
+ return `<section class="panel goal-plan-card"><div class="panel-head"><h3>◎ 今日目标</h3><button class="link" data-action="editGoal">编辑</button></div><div class="goal-line"><span>专注学习 ${d.goal} 分钟</span><b>${gp}%</b></div><div class="progress"><i style="width:${gp}%"></i></div><small class="goal-sub">今日已专注 ${todayMin} / ${d.goal} 分钟</small><div class="fg-plan-line"><span>今日计划完成</span><b>${total?`${done} / ${total}`:'未制定'}</b></div><div class="progress fg-plan-bar"><i style="width:${pp}%"></i></div><div id="fgNowBox" class="fg-now-box">${fgNowBoxHtml()}</div><button class="link fg-more-link" data-page="tasks">查看学习计划 →</button></section>`;
+}
+let lastPlanClockMin=Math.floor(Date.now()/60000);
+function refreshPlanTimeViews(){
+ const m=Math.floor(Date.now()/60000);if(m===lastPlanClockMin)return;lastPlanClockMin=m;
+ if(!d||typeof busy!=='undefined'&&busy||$('modal')?.open)return;
+ if(page==='focus'){const box=$('fgNowBox');if(box)box.innerHTML=fgNowBoxHtml()}
+ else if(page==='tasks'){const board=document.querySelector('.plan-board'),plan=activePlan();if(board&&plan){const tmp=document.createElement('template');tmp.innerHTML=planBoardHtml(plan);board.replaceWith(tmp.firstElementChild)}}
+}
+function showGoalEditor(){
+ const dlg=$('modal');dlg.classList.remove('care-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
+ $('modalContent').innerHTML=`<form id="goalEditForm" class="plan-editor goal-editor"><div class="dialog-hero"><div><div class="eyebrow">DAILY FOCUS GOAL</div><h2>编辑今日专注目标</h2><p>专注目标按当天学习时长自动统计，计划打卡进度来自你的「学习计划」。</p></div><button type="button" class="dialog-close" data-action="close" aria-label="关闭">×</button></div><div class="plan-editor-body"><label>每日专注目标（分钟）<input id="goalEditInput" name="goal" type="number" min="1" max="1440" required value="${d.goal}"></label><div class="goal-presets"><span>快捷选择：</span><button type="button" data-goal-preset="30">30 分</button><button type="button" data-goal-preset="60">60 分</button><button type="button" data-goal-preset="90">90 分</button><button type="button" data-goal-preset="120">120 分</button></div></div><div class="dialog-footer"><button type="button" class="outline" data-action="close">取消</button><button type="submit" class="primary">保存目标</button></div></form>`;
+ $('goalEditForm').querySelectorAll('[data-goal-preset]').forEach(b=>b.onclick=()=>{$('goalEditInput').value=b.dataset.goalPreset});
+ $('goalEditForm').onsubmit=ev=>{ev.preventDefault();const val=Math.max(1,Math.min(1440,Math.round(Number(new FormData(ev.currentTarget).get('goal'))||60)));run(async()=>{await act('goal',val);dlg.close();render()})};
+ if(!dlg.open)dlg.showModal();
+}
+function shiftPlanDate(delta){const dt=new Date(planDate+'T12:00:00');dt.setDate(dt.getDate()+delta);planDate=isoDayKey(dt)}
+function showPlanCelebration(){
+ document.getElementById('planCelebration')?.remove();const layer=document.createElement('div');layer.id='planCelebration';layer.className='plan-celebration';layer.setAttribute('role','dialog');layer.setAttribute('aria-modal','true');layer.setAttribute('aria-label','今日计划全部完成');
+ const colors=['#e85c78','#f6c84b','#6dbb9c','#6b9ee8','#b58add','#f29ab2'],confetti=Array.from({length:46},(_,i)=>`<i class="plan-confetti" style="--x:${(i*37)%101}%;--delay:${(i%13)*.13}s;--c:${colors[i%colors.length]};--r:${i*29%180}deg"></i>`).join('');
+ const paw='<svg viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="20" rx="8" ry="6"/><circle cx="7" cy="13" r="3"/><circle cx="13" cy="8" r="3"/><circle cx="20" cy="8" r="3"/><circle cx="25" cy="13" r="3"/></svg>',falls=Array.from({length:14},(_,i)=>`<b class="plan-cat-drop" style="--x:${(i*61+5)%97}%;--delay:${(i%7)*.27}s;--c:${colors[i%colors.length]}">${paw}</b>`).join('');
+ const ownedPets=(d.pets||[]).filter(p=>p&&!p.archived),cur0=selected(),cur=ownedPets.find(p=>p.id===cur0?.id)||cur0||ownedPets[0];
+ const candidates=[cur,...ownedPets.filter(p=>p&&p.id!==cur?.id)].filter(Boolean);
+ for(const t of [0,1,6,5,2,3,4,12])if(species[t])candidates.push({type:t,name:species[t].name,outfit:'',head:''});
+ const trio=[];
+ for(const c of candidates){if(trio.length>=3)break;if(!trio.some(x=>Number(x.type)===Number(c.type)))trio.push(c)}
+ while(trio.length<3)trio.push({type:[0,1,6][trio.length],name:species[[0,1,6][trio.length]].name});
+ const ordered=[trio[1],trio[0],trio[2]],positions=['side pc-left','main pc-center','side pc-right'];
+ const heart=(c)=>'<svg viewBox="0 0 11 9" shape-rendering="crispEdges" aria-hidden="true">'+[[1,0,3,1],[7,0,3,1],[0,1,5,1],[6,1,5,1],[0,2,11,2],[1,4,9,1],[2,5,7,1],[3,6,5,1],[4,7,3,1],[5,8,1,1]].map(r=>'<rect x="'+r[0]+'" y="'+r[1]+'" width="'+r[2]+'" height="'+r[3]+'" fill="'+c+'"/>').join('')+'<rect x="1" y="2" width="2" height="1" fill="#ffe1ea"/></svg>';
+ const flagColors=['#f7a4bc','#f8d062','#7ec7a6','#8bb9f2','#c6a3ec','#ffbe85'];
+ let flags='<path d="M0 3 Q120 19 240 11 T480 3" fill="none" stroke="#4a3f63" stroke-width="2"/>';
+ for(let i=0;i<16;i++){const x=i*30+8,y=4+Math.round(Math.sin(i/15*Math.PI)*8);flags+=`<polygon points="${x},${y} ${x+16},${y} ${x+8},${y+13}" fill="${flagColors[i%flagColors.length]}"/>`}
+ const bunting=`<svg class="pc-bunting" viewBox="0 0 480 30" shape-rendering="crispEdges" aria-hidden="true">${flags}</svg>`;
+ const framesList=[],slotHtml=(p,cls,idx)=>{
+  const fr=farmGetFrames({type:p.type,outfit:p.outfit||'',head:p.head||''}),dance=fr?.urls?.dance||[],idle=fr?.urls?.idle||[];
+  const seq=dance.length?dance:idle;framesList.push(seq);
+  const src=seq.length?seq[idx%seq.length]:'';
+  const badge=idx===1
+   ? '<svg viewBox="0 0 24 24" shape-rendering="crispEdges" aria-hidden="true"><path fill="#f2b32b" stroke="#b97a16" stroke-width="1.2" d="M12 1.5l3.1 6.4 7 .9-5.1 4.8 1.3 6.9L12 17.2l-6.3 3.3 1.3-6.9L1.9 8.8l7-.9z"/></svg>'
+   : '<svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true"><g fill="'+(idx===0?'#e56b92':'#5b87d6')+'"><ellipse cx="16" cy="21" rx="8" ry="6"/><circle cx="7" cy="13" r="3"/><circle cx="13" cy="8" r="3"/><circle cx="20" cy="8" r="3"/><circle cx="25" cy="13" r="3"/></g></svg>';
+  return `<div class="pc-slot ${cls}"><div class="pc-avatar-box">${idx===1?'<i class="pc-spotlight" aria-hidden="true"></i>':''}<img src="${src}" alt="${esc(p.name)}" draggable="false">${heart(idx===1?'#ef6b8b':'#f29bb5').replace('<svg ','<svg class="pc-float-heart pc-fh-'+idx+' ')}</div><div class="pc-podium"><div class="pc-podium-cap"></div><div class="pc-podium-body"><span class="pc-podium-badge">${badge}</span></div><span class="pc-name">${idx===1?'<i class="pc-crown">★</i>':''}${esc(p.name)}</span></div></div>`;
+ };
+ const names=ordered.map(p=>esc(p.name)).join('、');
+ layer.innerHTML=`<div class="plan-celebration-bg">${confetti}${falls}</div><div class="plan-celebration-card pc-card"><button type="button" class="pc-close" data-action="closePlanCelebration" aria-label="关闭庆祝">×</button><div class="pc-ribbon">DAILY PLAN COMPLETE · 计划全勤达成</div><h2>今天的计划全部完成啦！</h2><p class="pc-lead">一件件小事都被你认真完成了，小猫们专程来为你庆功！</p><div class="pc-stage" aria-label="${names}为你庆祝">${bunting}<div class="pc-ground"></div><div class="pc-trio">${ordered.map((p,i)=>slotHtml(p,positions[i],i)).join('')}</div></div><p class="pc-cheer-line"><b>${names}</b> 把这份好运送给你！</p><div class="pc-stamp">全勤打卡 · 小猫为你鼓掌</div><button type="button" class="primary pc-btn" data-action="closePlanCelebration">收下伙伴鼓励 ♥</button></div>`;
+ document.body.appendChild(layer);layer.querySelector('.pc-btn').focus();
+ let tick=1;const timer=setInterval(()=>{if(!layer.isConnected){clearInterval(timer);return}layer.querySelectorAll('.pc-avatar-box img').forEach((im,i)=>{const seq=framesList[i];if(seq&&seq.length)im.src=seq[tick%seq.length]});tick++},380);
+}
+async function importPlanFile(file){
+ if(!file)return;const ext=(file.name.split('.').pop()||'').toLowerCase();if(!['md','markdown','txt','docx'].includes(ext))return toast('请选择 .md、.markdown、.txt 或 .docx 文件');if(file.size>4194304)return toast('文件不能超过 4 MB');
+ await run(async()=>{
+  let text='',docxBase64='';
+  if(ext==='docx'){const dataUrl=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('读取文件失败'));r.readAsDataURL(file)});docxBase64=String(dataUrl).split(',')[1]||''}
+  else text=await file.text();
+  await act('planImport',null,{fileName:file.name,text,docxBase64,date:planDate});render();
+ });
+}
+function showPlanItemEditor(itemId=''){
+ const plan=activePlan();if(!plan)return;const item=plan.items.find(t=>t.id===itemId),dlg=$('modal');dlg.classList.remove('care-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
+ const start=item?planInputTime(item.start):'20:00',end=item?planInputTime(item.end):'21:00';
+ $('modalContent').innerHTML=`<form id="planItemEditor" class="plan-editor"><div class="dialog-hero"><div><div class="eyebrow">${item?'EDIT DAILY ITEM':'NEW DAILY ITEM'}</div><h2>${item?'修改这项安排':'新增每日安排'}</h2><p>设置每天的时间、任务名称和具体要完成的内容。</p></div><button type="button" class="dialog-close" data-action="close" aria-label="关闭">×</button></div><div class="plan-editor-body"><div class="plan-editor-times"><label>开始时间<input name="start" type="time" value="${start}" required></label><label>结束时间<input name="end" type="time" value="${end}" required></label></div><label>任务名称<input name="title" maxlength="80" required value="${esc(item?.title||'')}" placeholder="例如：数学错题复盘"></label><label>具体做什么<input name="detail" maxlength="120" value="${esc(item?.detail||'')}" placeholder="例如：完成第三章错题并整理原因"></label><label>日程类型<select name="kind">${Object.entries(planKinds).map(([k,v])=>`<option value="${k}" ${(item?.kind||'study')===k?'selected':''}>${v.name}</option>`).join('')}</select></label><p class="plan-editor-note">结束时间早于开始时间时会按次日计算（例如 23:00–07:30）。修改的是每日规划模板，对所有打卡日期生效。</p></div><div class="dialog-footer"><button type="button" class="outline" data-action="close">取消</button><button type="submit" class="primary">${item?'保存修改':'添加安排'}</button></div></form>`;
+ $('planItemEditor').onsubmit=ev=>{ev.preventDefault();const f=new FormData(ev.currentTarget),extra={title:f.get('title'),detail:f.get('detail'),start:f.get('start'),end:f.get('end'),kind:f.get('kind')};run(async()=>{await act(item?'planItemUpdate':'planItemAdd',item?.id||null,extra);dlg.close();render()})};if(!dlg.open)dlg.showModal();
+}
+function showPlanTitleEditor(){
+ const plan=activePlan();if(!plan)return;const dlg=$('modal');dlg.classList.remove('care-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
+ $('modalContent').innerHTML=`<form id="planTitleEditor" class="plan-editor"><div class="dialog-hero"><div><div class="eyebrow">PLAN NAME</div><h2>修改规划名称</h2></div><button type="button" class="dialog-close" data-action="close" aria-label="关闭">×</button></div><div class="plan-editor-body"><label>规划名称<input name="title" maxlength="60" required value="${esc(plan.title)}"></label><p class="plan-editor-note">系统示例和自己导入的规划都可以自由改名。</p></div><div class="dialog-footer"><button type="button" class="outline" data-action="close">取消</button><button type="submit" class="primary">保存名称</button></div></form>`;
+ $('planTitleEditor').onsubmit=ev=>{ev.preventDefault();const title=new FormData(ev.currentTarget).get('title');run(async()=>{await act('planTitleUpdate',plan.id,{title});dlg.close();render()})};if(!dlg.open)dlg.showModal();
+}
+let planViewFilter='now';
+function planTimelineRowHtml(t,marks,isToday,nowMin){
+ const done=marks.includes(t.id),meta=planKinds[t.kind]||planKinds.task,duration=t.end-t.start,isNow=isToday&&planItemStatus(t,nowMin)==='now';
+ return `<div class="plan-timeline-row kind-${esc(t.kind)} ${done?'done':''} ${isNow?'is-now':''}"><time>${planTimeText(t.start)}<small>至 ${planTimeText(t.end)}</small>${isNow?'<em class="plan-now-tag">现在</em>':''}</time><div class="plan-task-card"><span class="plan-kind-icon">${meta.icon}</span><label class="plan-task-copy" for="planCheck-${esc(t.id)}"><b>${esc(t.title)}</b><small>${esc(t.detail)||'点击右侧勾选打卡'}</small></label><span class="plan-duration">${duration} 分钟</span><div class="plan-item-actions"><button type="button" data-action="planEditItem" data-value="${esc(t.id)}" aria-label="修改${esc(t.title)}">修改</button><button type="button" class="plan-item-delete" data-action="planDeleteItem" data-value="${esc(t.id)}" aria-label="删除${esc(t.title)}">删除</button></div><label class="plan-check-label" for="planCheck-${esc(t.id)}"><span class="plan-check-text">${done?'已打卡':'待打卡'}</span><input id="planCheck-${esc(t.id)}" type="checkbox" data-plan-check="${esc(t.id)}" data-plan-date="${planDate}" ${done?'checked':''} aria-label="完成${esc(t.title)}"></label></div></div>`;
+}
+function planNowPanelHtml(plan,isToday,nowMin){
+ const hm=String(Math.floor(nowMin/60)).padStart(2,'0')+':'+String(nowMin%60).padStart(2,'0'),{cur,next}=planNowSplit(plan.items,nowMin),nextOne=next[0];
+ const card=(t,isCur)=>{
+  const done=(d.planChecks?.[planDate]||[]).includes(t.id),meta=planKinds[t.kind]||planKinds.task,prog=isCur?planSlotProgress(t,nowMin):0;
+  return `<div class="pnp-card kind-${esc(t.kind)} ${done?'done':''}"><label class="pnp-card-check"><input type="checkbox" data-plan-check="${esc(t.id)}" data-plan-date="${planDate}" ${done?'checked':''} aria-label="完成${esc(t.title)}"></label><div class="pnp-card-body"><div class="pnp-card-title"><span class="pnp-kind-tag">${meta.icon} ${meta.short}</span><b>${esc(t.title)}</b></div><small>${planTimeText(t.start)} – ${planTimeText(t.end)}${t.detail?' · '+esc(t.detail):''}</small>${isCur?`<div class="pnp-slot-bar" title="当前时段已进行 ${prog}%"><i style="width:${prog}%"></i></div>`:''}</div></div>`;
+ };
+ return `<div class="plan-now-panel" id="planNowPanel"><div class="pnp-clock"><small>现在时刻</small><b>${hm}</b><span>${isToday?'今日实时':'按当前时间参考'}</span></div><div class="pnp-main">${cur.length?`<div class="pnp-head-line"><i class="pnp-dot"></i><b>正在进行的安排 · ${cur.length} 项</b><span>${nextOne?`下一项 ${planTimeText(nextOne.start)} · ${esc(nextOne.title)}`:'当前时段结束后今天暂无后续排程'}</span></div><div class="pnp-cards">${cur.slice(0,2).map(t=>card(t,true)).join('')}</div>`:`<div class="pnp-head-line idle"><i class="pnp-dot idle"></i><b>当前时刻没有排程任务</b><span>${nextOne?`接下来是 ${planTimeText(nextOne.start)} 的「${esc(nextOne.title)}」`:'这份规划今天的后续时段都已排完'}</span></div>${nextOne?`<div class="pnp-cards">${card(nextOne,false)}</div>`:''}`}</div></div>`;
+}
+function planBoardHtml(plan){
+ const marks=d.planChecks?.[planDate]||[],doneCount=plan.items.filter(t=>marks.includes(t.id)).length,total=plan.items.length,percent=total?Math.round(doneCount/total*100):0,allDone=total>0&&doneCount===total;
+ const sum=k=>plan.items.filter(t=>t.kind===k).reduce((n,t)=>n+Math.max(1,t.end-t.start),0),kinds=Object.keys(planKinds).filter(k=>sum(k)>0);
+ const todayKey=isoDayKey(),isToday=planDate===todayKey,nowMin=new Date().getHours()*60+new Date().getMinutes();
+ const{cur,next}=planNowSplit(plan.items,nowMin);
+ let rows=plan.items,emptyTitle='这份规划暂时没有日程',emptySub='点击上方“新增安排”，添加第一项任务。';
+ if(planViewFilter==='todo'){rows=plan.items.filter(t=>!marks.includes(t.id));emptyTitle='今日安排全部打卡完成 ♥';emptySub='所有任务都已勾选，可切换「全部时间轴」查看或修改。'}
+ else if(planViewFilter==='now'){
+  const seen=new Set(),picked=[];
+  for(const t of [...cur,...next.filter(t=>!marks.includes(t.id)).slice(0,5)])if(!seen.has(t.id)){seen.add(t.id);picked.push(t)}
+  rows=picked;emptyTitle='当前时段后暂无更多未打卡安排';emptySub='点击上方「全部时间轴」可查看完整的一天规划。';
+ }
+ return `<section class="plan-board panel"><div class="plan-board-head"><div><div class="eyebrow">DAILY RHYTHM / 每日规划图</div><div class="plan-board-title"><h2>${esc(plan.title)}</h2><button class="plan-title-edit" data-action="planTitleEdit">修改名称</button></div><p>来源：${esc(plan.source||'导入计划')} · 修改会应用到每天，打卡进度按日期独立记录</p></div><div class="plan-completion"><b>${doneCount} / ${total}</b><small>${allDone?'今日全部完成 ♥':`今日完成 ${percent}%`}</small></div></div>
+ <div class="plan-stats"><div class="plan-stat study"><small>有效学习</small><b>${planHourText(sum('study'))}</b><span>专注时段合计</span></div><div class="plan-stat sleep"><small>夜间睡眠</small><b>${planHourText(sum('sleep'))}</b><span>夜间睡眠安排</span></div><div class="plan-stat play"><small>自由娱乐</small><b>${planHourText(sum('play'))}</b><span>放松娱乐时间</span></div><div class="plan-stat completion"><small>今日打卡进度</small><b>${percent}%</b><span>${allDone?'小猫彩蛋已解锁':'完成全部任务触发彩蛋'}</span></div></div>
+ <div class="plan-distribution" aria-label="日程时间分布">${kinds.map(k=>`<span class="kind-${k}" style="flex:${sum(k)}" title="${planKinds[k].name} ${planHourText(sum(k))}"></span>`).join('')}</div>
+ <div class="plan-legend">${kinds.map(k=>`<span><i class="kind-${k}"></i>${planKinds[k].name}<b>${planHourText(sum(k))}</b></span>`).join('')}</div>
+ <div class="plan-progress-line"><div class="progress"><i style="width:${percent}%"></i></div><small>${allDone?'太棒了，今天没有剩下未打卡的任务！':total?`再完成 ${total-doneCount} 项，即可获得小猫卖萌彩蛋`:'先新增一项安排，再开始每日打卡吧'}</small></div>
+ ${planNowPanelHtml(plan,isToday,nowMin)}
+ <div class="plan-view-bar"><div class="plan-view-tabs" role="tablist" aria-label="计划显示范围"><button type="button" role="tab" aria-selected="${planViewFilter==='now'}" class="${planViewFilter==='now'?'active':''}" data-action="planViewFilter" data-value="now">当前与接下来</button><button type="button" role="tab" aria-selected="${planViewFilter==='all'}" class="${planViewFilter==='all'?'active':''}" data-action="planViewFilter" data-value="all">全部时间轴 <span>${total}</span></button><button type="button" role="tab" aria-selected="${planViewFilter==='todo'}" class="${planViewFilter==='todo'?'active':''}" data-action="planViewFilter" data-value="todo">未打卡 <span>${total-doneCount}</span></button></div><small class="plan-view-hint">${planViewFilter==='now'?'已按当前时间收起其他时段，避免计划太多找不到重点':planViewFilter==='todo'?'只显示今天还没打卡的项':'点击任意勾选框即可打卡'}</small></div>
+ <div class="plan-timeline">${rows.length?rows.map(t=>planTimelineRowHtml(t,marks,isToday,nowMin)).join(''):`<div class="plan-board-empty"><b>${emptyTitle}</b><span>${emptySub}</span></div>`}</div></section>`;
+}
+
+function tasks(){
+ const plan=activePlan(),plans=d.plans||[],dateLabel=new Date(planDate+'T12:00:00').toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
+ return `<div class="section-title plan-page-title"><div><div class="eyebrow">PLAN IMPORT & DAILY MAP</div><h2>学习计划</h2><p>导入或载入示例规划，按当前时间自动定位正在进行的任务，逐项打卡。</p></div><div class="plan-date-nav"><button class="outline" data-action="planDateShift" data-value="-1" aria-label="前一天">‹</button><input type="date" id="planDateInput" value="${planDate}" aria-label="打卡日期"><button class="outline" data-action="planDateShift" data-value="1" aria-label="后一天">›</button><button class="soft" data-action="planDateToday">今天</button></div></div>
+ <section class="panel plan-import-panel" id="planDropZone"><div class="plan-import-copy"><div class="eyebrow">IMPORT FROM OUTSIDE</div><h3>把外部计划变成今天的行动地图</h3><p>支持 Markdown（.md / .markdown）、文本（.txt）和 Word（.docx）。会自动识别表格、时间和列表，并提取“具体做什么”。</p><div class="actions"><button class="primary" data-action="choosePlanFile">选择文档导入</button><input type="file" id="planFile" accept=".md,.markdown,.txt,.docx" hidden><button class="outline" data-action="planTemplate">下载导入模板</button><button class="soft" data-action="planSample">载入示例规划</button></div><p class="plan-file-note">也可以把文件直接拖到这里 · 单文件不超过 4 MB · 导入新规划不会删除旧规划</p></div><form id="planPasteForm" class="plan-paste-form"><label for="planPasteText">或直接粘贴计划文字</label><textarea id="planPasteText" rows="5" placeholder="例如：\n# 我的学习计划\n09:00-10:30 数学：复习函数与导数\n10:30-10:45 休息\n- [ ] 背诵英语单词 30 个"></textarea><button class="primary full">整理成规划图</button></form></section>
+ <div class="plan-toolbar"><div class="plan-date-caption"><small>当前打卡日期</small><b>${esc(dateLabel)}</b></div><div class="plan-toolbar-actions">${plan?`<button class="primary" data-action="planAddItem">＋ 新增安排</button>`:''}${plans.length?`<label>切换规划<select id="planSelect">${plans.map(p=>`<option value="${esc(p.id)}" ${p.id===plan?.id?'selected':''}>${esc(p.title)}（${p.items.length}项）</option>`).join('')}</select></label><button class="link" data-action="planDelete" data-value="${esc(plan.id)}">删除这份规划</button>`:''}</div></div>
+ ${plan?planBoardHtml(plan):`<div class="panel plan-empty"><div class="plan-empty-map"><span>08:00</span><i></i><b>导入后，这里会出现完整时间轴</b></div><div class="plan-empty-map"><span>09:00</span><i></i><b>每一行都有具体任务、时长与勾选框</b></div><div class="plan-empty-map"><span>20:00</span><i></i><b>当天全部完成后弹出小猫卖萌鼓励彩蛋</b></div><p>还没有导入规划。可以先点击“载入示例规划”看看效果。</p></div>`}`;
+}
+function settings(){const todayMin=Math.floor(today()/60),goalPct=Math.max(0,Math.min(100,Math.round(todayMin/Math.max(1,d.goal)*100)));return `<div class="settings-page"><section class="settings-hero"><div class="sh-main"><span class="eyebrow">MY COZY HOME · 家园管理</span><h2>设置与数据</h2><p>你的家园，由你掌管。调整学习节奏、隐私与备份，萌宠陪你按舒服的节奏进步。</p><div class="sh-tags"><span>0 广告</span><span>无充值</span><span>自动云端保存</span></div></div><div class="sh-goal"><div class="sh-goal-head"><span>今日目标进度</span><b>${todayMin} / ${d.goal} 分钟</b></div><div class="sh-bar"><i style="width:${goalPct}%"></i></div><small>${goalPct>=100?'今日目标已达成，给自己点个赞！':'已完成 '+goalPct+'%，再专注 '+Math.max(0,d.goal-todayMin)+' 分钟即可达成'}</small></div></section><div class="settings-grid">
+<div class="panel set-card set-goal"><div class="set-head"><span class="set-badge sb-mint">${FocusPet3D.iconImg('clock')}</span><div><h3>每日目标</h3><small>设定舒服的学习节奏</small></div></div><p class="set-desc">每天累计专注达到目标，学习每 15 分钟还会掉落农场种子。</p><div class="goal-row"><label class="goal-input" for="goal"><input id="goal" type="number" min="1" max="1440" value="${d.goal}"><span>分钟</span></label><button class="primary goal-btn" data-action="goal">保存目标</button></div><div class="goal-presets"><span>快捷填入：</span><button type="button" onclick="document.getElementById('goal').value=30">30 分</button><button type="button" onclick="document.getElementById('goal').value=60">60 分</button><button type="button" onclick="document.getElementById('goal').value=90">90 分</button><button type="button" onclick="document.getElementById('goal').value=120">120 分</button></div></div>
+<div class="panel set-card set-privacy"><div class="set-head"><span class="set-badge sb-lav">${FocusPet3D.iconImg('lock')}</span><div><h3>隐私与社交</h3><small>决定谁可以看到你</small></div><em class="set-state ${d.public?'on':'off'}">${d.public?'公开中':'私密中'}</em></div><p class="set-desc">关闭后，其他用户的排行和搜索不再展示你，好友也不能拜访。管理员仍可查看学习进度。</p><label class="privacy-switch" for="visibility"><span><b>公开排行及好友拜访</b><small>${d.public?'好友现在可以来你的农场浇水互动':'仅自己与管理员可见学习数据'}</small></span><span class="sw-track"><input id="visibility" type="checkbox" ${d.public?'checked':''}><i></i></span></label></div>
+<div class="panel set-card set-backup"><div class="set-head"><span class="set-badge sb-peach">${FocusPet3D.iconImg('chart')}</span><div><h3>数据导出</h3><small>把学习成果带在身边</small></div></div><p class="set-desc">数据保存在服务器的 SQLite 数据库，会自动记录。个人备份仅用于留存，不可直接导入排行榜。</p><div class="export-list"><button type="button" class="export-btn" data-action="backup"><span class="ex-ic">JSON</span><span class="ex-txt"><b>导出个人数据</b><small>完整个人备份文件 · 留存纪念</small></span><span class="ex-arrow">↓</span></button><button type="button" class="export-btn" data-action="csv"><span class="ex-ic">CSV</span><span class="ex-txt"><b>学习记录 CSV</b><small>可用 Excel / 表格软件打开</small></span><span class="ex-arrow">↓</span></button></div></div>
+<div class="panel set-card set-bubble"><div class="set-head"><span class="set-badge sb-mint">${FocusPet3D.iconImg('bubble')}</span><div><h3>飘屏气泡设置</h3><small>调节心灵鸡汤的飘过范围与密度</small></div></div><p class="set-desc">调整鸡汤气泡在屏幕上的分布区域和同屏数量，选择会自动保存到账号，刷新后依然生效。</p>${bubbleRangePickerHtml('settings')}${bubbleDensityPickerHtml('settings')}<div class="set-bubble-actions"><button type="button" class="outline" data-action="bubbleStudio">${FocusPet3D.iconImg('bubble','px')} 打开气泡衣橱换皮肤</button></div></div>
+<div class="panel set-card set-about"><div class="set-head"><img src="logo.png?v=070" alt="" class="about-logo"><div><h3>学宠伴读 · 萌宠生活馆</h3><small>V0.15 像素版 · ${wxOfficial?'已接入微信官方扫码登录':'微信官方扫码未配置'}</small></div></div><p class="set-desc">学习、养成、农场与好友拜访，把每一次专注变成陪伴萌宠的快乐时光。</p><div class="about-id"><span>我的专属 ID</span><b>${esc(userFpid||'—')}</b><em>${userWx?'已绑微信':'支持微信登录'}</em></div><div class="about-actions"><button type="button" class="soft" data-action="copyFpid">复制 ID</button><button type="button" class="outline" data-action="bindWx">${userWx?'微信已绑定':'绑定微信'}</button><a class="outline studio-link" href="/models-demo.html" target="_blank" rel="noopener">试衣间 ↗</a></div></div>
+</div></div>`}
+const CROPS={clover:{name:'幸运草',seeds:0,minutes:15,coins:3,sell:4},carrot:{name:'胡萝卜',seeds:1,minutes:20,coins:5,sell:8},sunflower:{name:'向日葵',seeds:1,minutes:30,coins:8,sell:11},blueberry:{name:'蓝莓',seeds:2,minutes:40,coins:9,sell:15},tomato:{name:'番茄',seeds:2,minutes:45,coins:12,sell:17},corn:{name:'甜玉米',seeds:2,minutes:50,coins:13,sell:19},strawberry:{name:'草莓',seeds:2,minutes:60,coins:16,sell:25},peach:{name:'水蜜桃',seeds:3,minutes:75,coins:20,sell:31},grape:{name:'紫葡萄',seeds:3,minutes:90,coins:23,sell:36},watermelon:{name:'大西瓜',seeds:4,minutes:105,coins:28,sell:43},pumpkin:{name:'金南瓜',seeds:3,minutes:120,coins:34,sell:52},dragonfruit:{name:'火龙果',seeds:4,minutes:150,coins:40,sell:62}};
+const cropPrice=k=>CROPS[k].sell;
+const cropNotes={clover:'嫩绿的小小幸运，适合第一次照料田地。',carrot:'甜脆的橙色根茎，藏在松软的土壤里。',sunflower:'迎着阳光长大的花盘，是田野里的好心情。',blueberry:'一丛蓝紫色的小宝石，颗颗饱满带着清甜果香。',tomato:'从青绿到鲜红，一藤收获饱满果实。',corn:'金黄玉米粒排得整整齐齐，煮着吃最香甜。',strawberry:'白花之后会结出红果，需要多一点耐心。',peach:'粉扑扑的水蜜桃挂满枝头，软糯又多汁。',grape:'藤蔓下垂着沉甸甸的紫葡萄，晶莹又透亮。',watermelon:'圆滚滚的绿皮大西瓜，一刀切下满是清爽。',pumpkin:'沉甸甸的金色南瓜，是秋天最温暖的收成。',dragonfruit:'火红的外衣藏着清甜果肉，是农场里的稀罕宝贝。'};
+function showCrop(key){
+ const c=CROPS[key];if(!c)return;const item=shopItems.find(z=>z.kind==='seed'&&z.crop===key),owned=d.seedBag?.[key]||0,dlg=$('modal');dlg.classList.remove('care-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
+ $('modalContent').innerHTML=`<div class="dialog-hero crop-hero"><div><div class="eyebrow">CROP FIELD GUIDE / 作物图鉴</div><h2>${c.name}</h2><p>${cropNotes[key]}</p></div><button class="dialog-close" data-action="close" aria-label="关闭">×</button></div><div class="crop-detail-body"><div class="crop-detail-main"><div class="crop-detail-art"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-label="成熟的${c.name}">${cropArt(key,3)}</svg><span>成熟形态</span></div><div class="crop-facts"><div><small>生长时间</small><b>${c.minutes} 分钟</b></div><div><small>普通播种</small><b>${c.seeds?c.seeds+' 粒通用种子':'免费播种'}</b></div><div><small>预计收获</small><b>2 份 · 卖 ${cropPrice(key)*2} 金币</b></div><div><small>仓库售价</small><b>${cropPrice(key)} 金币 / 份</b></div></div></div><div class="crop-stage-title"><b>从一粒种子到成熟</b><small>播种 · 发芽 · 生长 · 收获</small></div><div class="crop-detail-stages">${['种子入土','幼苗破土','努力生长','成熟收获'].map((name,i)=>`<div><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(key,i)}</svg><b>${name}</b><small>${i===0?'刚刚开始':i===3?c.minutes+' 分钟后':i===1?'约 20%':'约 50%'}</small></div>`).join('')}</div><div class="crop-owned">${FocusPet3D.iconImg('seed','px')} 专属种子袋 <b>${owned} 份</b><span>通用种子 ${d.seeds||0} 粒</span></div></div><div class="dialog-footer"><span>${item?`种子买价 ${item.price} 金币 · 2份全卖 ${cropPrice(key)*2} 金币（净赚 ${cropPrice(key)*2-item.price}）`:'专属种子可播种 1 次'}</span><div class="actions"><button class="outline" data-action="resourceGo" data-value="farm">去农场</button>${item?`<button class="primary" data-action="buy" data-value="${item.id}" ${d.coins<item.price?'disabled':''}>${item.price} 金币 · 买1份</button>`:''}</div></div>`;
+ if(!dlg.open)dlg.showModal();
+}
+let farmPlot=null;
+function farmMapArt(){
+ const nowMs=Date.now()+serverOffset,plots=Array.isArray(d?.garden)?d.garden:[],n=Math.max(1,plots.length||6);
+ const R=(x,y,w,h,c,op)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"${op!=null?` opacity="${op}"`:''}/>`;
+ const flower=(x,y,c)=>`${R(x+3,y,4,4,c)}${R(x,y+3,10,4,c)}${R(x+3,y+6,4,4,c)}${R(x+3,y+3,4,4,'#ffe36b')}`;
+ const flowersPos=[[34,206,'#ff8fb3'],[62,236,'#ffffff'],[96,202,'#ffd54a'],[40,278,'#ffd54a'],[86,326,'#ff8fb3'],[44,362,'#ffffff'],[96,392,'#ff8fb3'],[36,472,'#ffffff'],[820,186,'#ff8fb3'],[882,196,'#ffd54a'],[846,238,'#ffffff'],[896,252,'#ff8fb3'],[852,316,'#ffd54a'],[900,338,'#ffffff'],[878,364,'#ff8fb3'],[208,468,'#ffd54a'],[234,488,'#ff8fb3'],[420,452,'#ffffff'],[452,478,'#ffd54a'],[676,462,'#ff8fb3'],[706,484,'#ffffff']];
+ const treeDef=`<g id="fmTree2"><rect x="26" y="58" width="12" height="26" fill="#7a5135"/><rect x="30" y="58" width="4" height="26" fill="#9a6a46"/><rect x="14" y="26" width="40" height="38" fill="#3e6d41"/><rect x="4" y="36" width="60" height="26" fill="#3e6d41"/><rect x="18" y="14" width="32" height="50" fill="#56924f"/><rect x="10" y="30" width="48" height="24" fill="#56924f"/><rect x="12" y="28" width="20" height="14" fill="#78b964"/><rect x="34" y="20" width="18" height="16" fill="#85c66e"/><rect x="22" y="16" width="14" height="8" fill="#a2da7d"/></g>`;
+ let out=`<svg class="farm-map-art" viewBox="0 0 960 540" shape-rendering="crispEdges" aria-hidden="true"><defs><pattern id="fmGrass2" width="48" height="48" patternUnits="userSpaceOnUse">${R(0,0,48,48,'#a4cf76')}${R(7,10,4,8,'#91bf61')}${R(11,6,4,8,'#bce18a')}${R(34,32,4,8,'#8ab95c')}${R(38,28,4,8,'#bce18a')}${R(22,24,3,3,'#cbeba0')}</pattern>${treeDef}</defs>`;
+ out+=`<rect width="960" height="540" fill="url(#fmGrass2)"/>`;
+ out+=`<rect x="180" y="174" width="664" height="220" rx="14" fill="#6f9649" opacity=".32"/>`;
+ // roads & stepping stones
+ out+=`<path d="M0 132H960V162H0zM124 154h34v386h-34z" fill="#d7b77c"/><path d="M0 138H960V156H0zM129 160h24v380h-24z" fill="#ecd39c"/>`;
+ for(let x=32;x<940;x+=58)out+=R(x,147,12,5,'#f8e8bc')+R(x+22,143,7,4,'#caa46e');
+ for(let y=182;y<520;y+=42)out+=R(138,y,8,4,'#caa46e');
+ // perimeter fence
+ out+=R(16,10,928,5,'#9a6b43')+R(16,22,928,4,'#c48f56')+R(16,508,928,5,'#9a6b43')+R(16,520,928,4,'#c48f56')+R(8,24,6,486,'#9a6b43')+R(946,24,6,86,'#9a6b43')+R(946,186,6,322,'#9a6b43');
+ for(let x=16;x<944;x+=56){out+=R(x,6,14,28,'#9b6a40')+R(x+3,6,8,24,'#d7a468')+R(x-2,4,18,5,'#e7bb82');if(x<116||x>170)out+=R(x,504,14,28,'#9b6a40')+R(x+3,504,8,24,'#d7a468')}
+ for(const y of [44,100,196,252,308,364,420,464])out+=R(4,y,20,8,'#d7a468');
+ for(const y of [192,248,304,360,416,472])out+=R(940,y,20,8,'#d7a468');
+ // barn top-left
+ out+=`<g transform="translate(26 32)">${R(4,34,92,66,'#d9584b')}${R(10,40,80,56,'#e86a58')}<polygon points="-4,38 50,2 104,38" fill="#8f3b33"/><polygon points="6,36 50,10 94,36" fill="#b14c40"/>${R(42,0,14,12,'#6d2d28')}${R(30,58,40,42,'#7a3a2d')}${R(35,62,30,38,'#f7efe0')}${R(38,65,24,35,'#5a2e24')}${R(48,74,4,22,'#5a2e24')}${R(48,42,20,14,'#fff3d4')}${R(52,46,12,6,'#8ab8d8')}${R(18,50,8,12,'#f7efe0')}${R(74,50,8,12,'#f7efe0')}</g>`;
+ // hay bales & crates near barn
+ out+=`${R(96,110,18,18,'#b07a47')}${R(100,114,10,4,'#d39c60')}${R(74,484,28,19,'#e4bd55')}${R(79,484,4,19,'#c2953b')}${R(92,484,4,19,'#c2953b')}${R(78,468,24,16,'#f0cc68')}`;
+ // windmill top-right
+ out+=`<g><polygon points="852,124 902,124 890,54 864,54" fill="#efe4cc"/><polygon points="858,124 896,124 886,54 868,54" fill="#fbf3df"/><polygon points="856,54 878,32 898,54" fill="#c95949"/><rect x="872" y="96" width="12" height="28" fill="#7b5034"/><rect x="872" y="68" width="12" height="12" fill="#6aa4c9"/><g class="fm-windmill"><rect x="874" y="22" width="8" height="88" fill="#9b6b43"/><rect x="834" y="62" width="88" height="8" fill="#9b6b43"/><rect x="868" y="20" width="20" height="12" fill="#e8c98e"/><rect x="868" y="98" width="20" height="12" fill="#e8c98e"/><rect x="834" y="56" width="12" height="20" fill="#e8c98e"/><rect x="910" y="56" width="12" height="20" fill="#e8c98e"/></g><rect x="875" y="63" width="6" height="6" fill="#5b3d2b"/></g>`;
+ // trees
+ for(const [tx,ty] of [[44,192],[884,404],[212,52]])out+=`<use href="#fmTree2" transform="translate(${tx} ${ty})"/>`;
+ // farmland frame & real beds
+ out+=R(196,182,632,202,'#7fa65b')+R(196,182,632,5,'#94bf6b');
+ const cols=n<=8?3:n<=12?4:6,rows=Math.ceil(n/cols),cellW=616/cols,cellH=188/rows,fx0=204,fy0=189;
+ for(let i=0;i<n;i++){
+  const c=i%cols,r=Math.floor(i/cols),bx=fx0+c*cellW+4,by=fy0+r*cellH+3,bw=cellW-8,bh=cellH-6,g=plots[i];
+  out+=R(bx+2,by+3,bw,bh,'#5b7a40',.35)+R(bx,by,bw,bh,'#b47c4c')+`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="none" stroke="#6e472c" stroke-width="3" rx="6"/>`;
+  out+=R(bx+4,by+Math.round(bh*0.28),bw-8,2,'#8e5a34')+R(bx+4,by+Math.round(bh*0.56),bw-8,2,'#8e5a34')+R(bx+4,by+Math.round(bh*0.82),bw-8,2,'#8e5a34');
+  if(g){
+   const ready=g.readyAt<=nowMs,prog=Math.max(0,Math.min(1,(nowMs-g.plantedAt)/Math.max(1,(g.readyAt||g.plantedAt+1)-g.plantedAt)));
+   const st=ready?3:prog<.16?0:prog<.42?1:prog<.78?2:3;
+   if(ready)out+=`<rect x="${bx+2}" y="${by+2}" width="${bw-4}" height="${bh-4}" fill="#ffe27a" opacity=".28" rx="4"/>`;
+   const clusters=bw>128?3:2,size=Math.max(18,Math.min(42,Math.floor(bh*0.86)));
+   for(let k=0;k<clusters;k++){
+    const cx=Math.round(bx+bw*(k+1)/(clusters+1)-size/2),cy=Math.round(by+bh-size-2);
+    out+=`<svg x="${cx}" y="${cy}" width="${size}" height="${size}" viewBox="0 0 32 32">${cropArt(g.crop||'clover',st)}</svg>`;
+   }
+   if(ready)out+=R(bx+bw-10,by+4,5,5,'#fff6b8');
+  }else{
+   for(let k=0;k<3;k++)out+=R(Math.round(bx+bw*(k+1)/4),Math.round(by+bh/2),5,3,'#7b4d2d');
+  }
+ }
+ // next expansion dashed slot when fits in grid
+ if(plots.length<FARM_MAX_PLOTS&&plots.length%cols!==0){
+  const i=plots.length,c=i%cols,r=Math.floor(i/cols),bx=fx0+c*cellW+6,by=fy0+r*cellH+5,bw=cellW-12,bh=cellH-10;
+  out+=`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#8ab85f" opacity=".5" stroke="#e8f2c8" stroke-width="2" stroke-dasharray="6 4" rx="6"/><text x="${bx+bw/2}" y="${by+bh/2+5}" text-anchor="middle" font-size="18" font-weight="800" fill="#f6ffd9">＋</text>`;
+ }
+ // scarecrow in strip beside field
+ out+=`<g transform="translate(168 190)">${R(12,8,4,48,'#8a5a36')}${R(0,18,28,5,'#8a5a36')}${R(5,20,18,20,'#5b8bd0')}${R(0,15,5,8,'#f3d27a')}${R(23,15,5,8,'#f3d27a')}<rect x="7" y="5" width="14" height="13" fill="#f3d59b"/><rect x="10" y="10" width="2" height="2" fill="#3b2b1d"/><rect x="16" y="10" width="2" height="2" fill="#3b2b1d"/><rect x="2" y="3" width="24" height="4" fill="#d9a548"/><rect x="6" y="-3" width="16" height="6" fill="#ecc05e"/></g>`;
+ // pumpkins bottom-left
+ for(const [px,py] of [[36,440],[64,456],[34,476]])out+=`${R(px+10,py-4,4,6,'#5d8a3c')}${R(px,py,24,16,'#e8892e')}${R(px+3,py+2,6,12,'#f7ab4f')}${R(px+15,py+2,5,12,'#c86d20')}`;
+ // wooden sign bottom meadow
+ out+=`<g transform="translate(286 448)">${R(8,34,6,26,'#8a5a36')}${R(82,34,6,26,'#8a5a36')}${R(0,0,96,38,'#a97143')}<rect x="4" y="4" width="88" height="30" fill="#f4dfb4"/><text x="48" y="25" text-anchor="middle" font-size="17" font-weight="800" fill="#6b4328">学习农场</text></g>`;
+ // pond bottom-right with lilies, duck & reeds
+ out+=`<g><rect x="748" y="392" width="168" height="96" rx="22" fill="#d7c394"/><rect x="754" y="398" width="156" height="84" rx="18" fill="#6cb6de"/><rect x="762" y="404" width="140" height="70" rx="14" fill="#82c8ec"/><rect class="fm-ripple" x="774" y="418" width="26" height="3" fill="#e5f7ff"/><rect class="fm-ripple r2" x="850" y="456" width="34" height="3" fill="#e5f7ff"/>${R(790,444,20,12,'#5ba856')}${R(796,440,10,6,'#6cc267')}${R(796,438,6,6,'#ff8fb3')}${R(864,420,22,12,'#5ba856')}${R(870,416,10,6,'#6cc267')}${R(792,426,16,11,'#ffd84d')}${R(802,422,9,8,'#ffd84d')}${R(810,425,6,3,'#f28c28')}${R(804,424,2,2,'#2c2a2a')}${R(746,406,4,20,'#4e8c46')}${R(740,410,4,18,'#4e8c46')}${R(914,430,4,20,'#4e8c46')}</g>`;
+ // flowers
+ for(const [fx,fy,c] of flowersPos)out+=flower(fx,fy,c);
+ // mushrooms near trees
+ for(const [mx,my] of [[96,256],[830,120]])out+=`${R(mx+4,my+8,6,8,'#f8eed6')}${R(mx,my,14,8,'#e05347')}${R(mx+3,my+2,3,3,'#ffffff')}${R(mx+9,my+3,2,2,'#ffffff')}`;
+ // farmer + pets sprites on paths/meadow
+ out+=R(128,360,28,7,'#4f703a',.3);
+ out+=`<svg x="125" y="306" width="34" height="52" viewBox="0 0 24 34">${farmerSvgHtml(myFarmerLook(),24,34).replace(/^<svg[^>]*>|<\/svg>$/g,'')}</svg>`;
+ const spots=[[314,136],[436,446],[644,438]];
+ const livePets=(d?.pets||[]).filter(p=>!p.archived).slice(0,3);
+ livePets.forEach((p,idx)=>{
+  const fr=farmGetFrames({type:p.type,outfit:p.outfit||'',head:p.head||''}),url=fr?.urls?.idle?.[0];
+  if(!url)return;
+  const [px,py]=spots[idx%spots.length];
+  out+=`<ellipse cx="${px}" cy="${py}" rx="22" ry="6" fill="#4f703a" opacity=".28"/><image class="fm-pet-bob" href="${url}" x="${px-26}" y="${py-50}" width="52" height="52" preserveAspectRatio="xMidYMid meet"/>`;
+ });
+ out+='</svg>';
+ return out;
+}
+function farmTeaser(){const ready=d.garden.filter(g=>g&&g.readyAt<=Date.now()+serverOffset).length;return `<section class="farm-teaser"><div class="farm-teaser-art">${farmMapArt()}<div class="farm-map-badge">${FocusPet3D.iconImg('sunflower')} 阳光田野 · 慢生活</div></div><div class="farm-teaser-copy"><span class="farm-eyebrow">SUNNY ACRES · 像素田野</span><h2>我的学习农场</h2><p>穿过鹅卵石小路，照看今天发芽的作物，领养的萌宠会在田野里自由散步。开垦新地还能把农场越扩越大！</p><div class="farm-teaser-stats"><span class="fts-tile"><i class="fts-ic">${FocusPet3D.iconImg('sprout')}</i><b>${d.garden.length}</b><small>块田地</small></span><span class="fts-tile"><i class="fts-ic">${FocusPet3D.iconImg('seed')}</i><b>${d.seeds||0}</b><small>粒种子</small></span><span class="fts-tile ${ready?'has-ripe':''}"><i class="fts-ic">${FocusPet3D.iconImg('sunflower')}</i><b>${ready}</b><small>可收获</small></span></div><button class="primary farm-enter" data-page="farm"><span>进入我的农场</span><b>→</b></button></div></section>`}
+const FARM_MAX_PLOTS=24,farmPlotCost=n=>50+Math.max(0,n-3)*25;
+function farmPage(){const owned=d.garden.length,cost=farmPlotCost(owned),max=owned>=FARM_MAX_PLOTS;return `<section class="farm-page-banner"><div class="farm-page-banner-main"><div class="farm-banner-top"><button class="farm-back" data-page="room">← 返回萌宠小屋</button><div class="farm-eyebrow">SUNNY ACRES · 学习农场</div></div><h2>风吹过小径，作物正在长大</h2><p>按住小人或小猫可以直接拖到农田土壤或草地上摆放；点草地/小路让分身走过去，按住空白处拖动漫游农场。轻点分身互动换装，轻点小猫查看养护。</p></div><div class="farm-banner-side"><div class="farm-weather"><span class="fw-icon">☀</span><div><b>晴朗微风</b><small>现有 ${owned} 块地 · 萌宠自由放养中</small></div></div><div class="farm-banner-btns">${max?`<div class="farm-expand-full">土地已全部开垦（${FARM_MAX_PLOTS} 块）</div>`:`<button type="button" class="primary farm-expand-btn" data-action="expandFarm">＋ 开垦新地 · ${cost} 金币</button>`}<button type="button" class="outline farm-my-avatar-btn" data-action="openFarmerWardrobe">${farmerSvgHtml(myFarmerLook(),22,31)} 我的分身 · 换装</button></div></div></section>${garden(d.garden,false,d.pets)}`}
+function barn(){const items=Object.keys(CROPS).filter(k=>(d.barn||{})[k]>0);return `<div class="panel barn"><div class="panel-head"><h3>农产品仓库</h3><button class="outline" data-page="shop">去商店买衣服 →</button></div>${items.length?`<div class="barn-list">${items.map(k=>`<div class="barn-item"><svg viewBox="0 0 32 32" class="barn-art" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><div class="barn-name"><b>${CROPS[k].name} ×${d.barn[k]}</b><small>单价 ${cropPrice(k)} 金币</small></div><button class="soft" data-action="sell" data-value="${k}" data-amount="1">卖1个</button><button class="primary" data-action="sell" data-value="${k}" data-amount="all">全卖 +${cropPrice(k)*d.barn[k]}</button></div>`).join('')}</div>`:'<p class="muted">仓库还空着。作物成熟后点击果实收获，再在这里出售换金币。</p>'}<p class="barn-tip">${FocusPet3D.iconImg('coin','px')} 现有金币 <b>${d.coins}</b> · 金币可开垦新地或给萌宠换新衣</p></div>`}
+let farmSvgSeq=0;
+const FARM_BARN_INNER=`<g transform="translate(-16 0)"><rect x="104" y="22" width="18" height="34" fill="#8d5a44"/><rect x="100" y="18" width="26" height="7" fill="#6f4635"/><rect x="110" y="6" width="12" height="8" fill="#f5f1e8" opacity=".85"/><rect x="120" y="0" width="9" height="7" fill="#ffffff" opacity=".65"/><path d="M22 70 L78 26 L134 70 Z" fill="#b95040"/><rect x="30" y="60" width="96" height="6" fill="#cf6752"/><rect x="38" y="51" width="80" height="6" fill="#cf6752"/><rect x="48" y="42" width="60" height="6" fill="#cf6752"/><rect x="16" y="66" width="124" height="8" fill="#e07a62"/><rect x="16" y="72" width="124" height="4" fill="#8f3c31"/><rect x="70" y="44" width="16" height="14" fill="#f8e6bd"/><rect x="74" y="47" width="8" height="8" fill="#79bdd4"/><rect x="30" y="76" width="96" height="62" fill="#faedc9"/><rect x="30" y="76" width="96" height="4" fill="#d9c396"/><rect x="30" y="102" width="96" height="4" fill="#9b6a44"/><rect x="30" y="76" width="5" height="62" fill="#9b6a44"/><rect x="121" y="76" width="5" height="62" fill="#9b6a44"/><rect x="64" y="96" width="28" height="42" fill="#7c4f33"/><rect x="68" y="100" width="20" height="38" fill="#a56f47"/><rect x="74" y="104" width="8" height="8" fill="#ffeaa8"/><rect x="84" y="118" width="3" height="4" fill="#f4c84f"/><rect x="58" y="136" width="40" height="6" fill="#b8ab94"/><rect x="62" y="138" width="32" height="3" fill="#d8ccb6"/><rect x="38" y="86" width="20" height="20" fill="#fff6dc"/><rect x="41" y="89" width="14" height="14" fill="#82c6e0"/><rect x="48" y="89" width="2" height="14" fill="#fff6dc"/><rect x="41" y="95" width="14" height="2" fill="#fff6dc"/><rect x="96" y="86" width="20" height="20" fill="#fff6dc"/><rect x="99" y="89" width="14" height="14" fill="#82c6e0"/><rect x="106" y="89" width="2" height="14" fill="#fff6dc"/><rect x="99" y="95" width="14" height="2" fill="#fff6dc"/><rect x="36" y="106" width="24" height="7" fill="#9b623b"/><rect x="39" y="103" width="5" height="4" fill="#f28ca8"/><rect x="46" y="102" width="5" height="5" fill="#ffd45c"/><rect x="53" y="103" width="5" height="4" fill="#f28ca8"/><rect x="94" y="106" width="24" height="7" fill="#9b623b"/><rect x="97" y="103" width="5" height="4" fill="#ffd45c"/><rect x="104" y="102" width="5" height="5" fill="#f28ca8"/><rect x="111" y="103" width="5" height="4" fill="#ffd45c"/><rect x="28" y="134" width="102" height="6" fill="#b5a78f"/></g>`;
+const FARM_POND_INNER=`<g transform="translate(-734 -354)"><path d="M770 382h118v12h26v20h12v58h-12v18h-22v14H766v-10h-22v-22h-10v-56h10v-22h26z" fill="#e6d39c"/><path d="M776 390h110v10h22v18h10v52h-10v16h-20v12H770v-8h-20v-20h-8v-48h8v-20h26z" fill="#cbb37b"/><path d="M780 394h104v10h22v16h8v48h-8v14h-20v10H772v-8h-16v-18h-8v-44h8v-18h24z" fill="#4f97bd"/><path d="M786 402h94v8h20v14h8v36h-8v14h-18v8H776v-6h-14v-16h-6v-32h6v-14h24z" fill="#6fb7d6"/><rect x="800" y="412" width="38" height="5" fill="#bfeaf0"/><rect x="854" y="452" width="30" height="5" fill="#bfeaf0"/><rect x="792" y="462" width="26" height="4" fill="#dff8f8"/><rect x="842" y="428" width="22" height="4" fill="#dff8f8"/><g transform="translate(818 438)"><rect x="0" y="4" width="26" height="12" fill="#58a85c"/><rect x="4" y="0" width="18" height="20" fill="#58a85c"/><rect x="16" y="6" width="10" height="5" fill="#6fb7d6"/><rect x="8" y="-5" width="9" height="8" fill="#f49ab8"/><rect x="11" y="-3" width="3" height="4" fill="#ffe6ef"/></g><g transform="translate(866 468) scale(.85)"><rect x="0" y="4" width="26" height="12" fill="#58a85c"/><rect x="4" y="0" width="18" height="20" fill="#58a85c"/><rect x="16" y="6" width="10" height="5" fill="#6fb7d6"/></g><g fill="#5d9446"><rect x="900" y="366" width="4" height="24"/><rect x="908" y="360" width="4" height="30"/><rect x="916" y="370" width="4" height="20"/></g><g fill="#7a4e2c"><rect x="908" y="354" width="5" height="12"/><rect x="900" y="360" width="5" height="10"/></g></g>`;
+const FARM_HAY_INNER=`<g transform="translate(-74 -428)"><rect x="74" y="450" width="46" height="30" fill="#e7b94f"/><rect x="78" y="454" width="38" height="8" fill="#f8da7c"/><rect x="84" y="450" width="4" height="30" fill="#c99737"/><rect x="106" y="450" width="4" height="30" fill="#c99737"/><rect x="82" y="428" width="34" height="24" fill="#f2c862"/><rect x="86" y="432" width="26" height="6" fill="#ffe496"/><rect x="96" y="428" width="4" height="24" fill="#c99737"/><rect x="120" y="462" width="26" height="34" fill="#9e683e"/><rect x="116" y="466" width="34" height="4" fill="#5f5448"/><rect x="116" y="486" width="34" height="4" fill="#5f5448"/><rect x="120" y="496" width="26" height="4" fill="#7c4e2c"/></g>`;
+const FARM_SIGN_INNER=`<rect x="22" y="66" width="14" height="22" fill="#7c5235"/><rect x="212" y="66" width="14" height="22" fill="#7c5235"/><rect x="6" y="18" width="236" height="52" fill="#8a5a38"/><rect x="12" y="24" width="224" height="40" fill="#f6e2ae"/><rect x="16" y="28" width="216" height="32" fill="#fbeec8"/><path d="M-2 18 H254 L244 4 H8 Z" fill="#c98f52"/><path d="M8 4 H244 V10 H8 Z" fill="#e3b072"/><rect x="-2" y="18" width="256" height="4" fill="#8a5a38"/><text x="124" y="54" text-anchor="middle" font-size="23" font-family="'PingFang SC','Hiragino Sans GB',sans-serif" font-weight="bold" fill="#5d4128">学习农场</text>`;
+const farmFlower=(x,y,c)=>`<g transform="translate(${x} ${y})"><rect x="2" y="10" width="3" height="10" fill="#4f8a41"/><rect x="10" y="6" width="3" height="12" fill="#4f8a41"/><rect x="18" y="11" width="3" height="10" fill="#4f8a41"/><rect x="-1" y="4" width="8" height="7" fill="${c}"/><rect x="1" y="6" width="4" height="3" fill="#fff3a8"/><rect x="7" y="0" width="9" height="8" fill="#fff3a8"/><rect x="10" y="3" width="3" height="3" fill="#f5a63b"/><rect x="15" y="5" width="8" height="7" fill="${c}"/><rect x="17" y="7" width="4" height="3" fill="#fff3a8"/></g>`;
+function farmSunflower(x,y){return `<g transform="translate(${x} ${y})"><rect x="10" y="18" width="5" height="26" fill="#4c8b3f"/><rect x="3" y="28" width="9" height="5" fill="#63a84f"/><rect x="14" y="34" width="9" height="5" fill="#63a84f"/><rect x="3" y="0" width="19" height="19" fill="#f7c53e"/><rect x="6" y="3" width="13" height="13" fill="#7a4d2b"/><rect x="8" y="5" width="5" height="5" fill="#9c6a3c"/></g>`}
+function farmDecor(landLeft,landTop,landRight,landBottom,w,h){
+ return{topPathY:landTop-64,bottomPathY:landBottom+28,rightPathX:landRight+24,
+  signX:landLeft+Math.round((landRight-landLeft)/2)-124,signY:landBottom+78,
+  pondX:landRight+104,pondY:landTop+Math.max(30,Math.round((landBottom-landTop)/2)-150),
+  hayX:46,hayY:h-112};
+}
+function farmWorldSvg(w,h,landLeft,landTop,landRight,landBottom){
+ const gid='fpg'+(++farmSvgSeq),tid='fpt'+farmSvgSeq;
+ const {topPathY,bottomPathY,rightPathX,signX,signY,pondX,pondY,hayX,hayY}=farmDecor(landLeft,landTop,landRight,landBottom,w,h);
+ const fence=[];
+ for(let x=18;x<w-20;x+=58)for(const y of [8,h-36])fence.push(`<g><rect x="${x}" y="${y}" width="14" height="30" fill="#9b6a40"/><rect x="${x+2}" y="${y}" width="9" height="26" fill="#d7a468"/><rect x="${x-2}" y="${y-2}" width="18" height="5" fill="#e7bb82"/></g>`);
+ for(const y of [14,24])fence.push(`<rect x="24" y="${y}" width="${w-48}" height="5" fill="#9a6b43"/><rect x="24" y="${h-36+(y-14)}" width="${w-48}" height="5" fill="#9a6b43"/>`);
+ for(const x of [10,20,w-26,w-16])fence.push(`<rect x="${x}" y="28" width="4" height="${h-56}" fill="${x%20===0?'#c48f56':'#b57d4d'}"/>`);
+ for(let y=40;y<h-40;y+=58)for(const x of [8,w-24])fence.push(`<rect x="${x}" y="${y}" width="18" height="14" fill="#d7a468"/><rect x="${x}" y="${y}" width="18" height="4" fill="#e7bb82"/>`);
+ let stones='';for(let x=210;x<w-40;x+=64){stones+=`<rect x="${x}" y="${topPathY+8}" width="10" height="4" fill="#f4e2b2"/><rect x="${x+26}" y="${topPathY+20}" width="8" height="4" fill="#c39c67"/>`}
+ for(let y=206;y<bottomPathY;y+=58){stones+=`<rect x="158" y="${y}" width="5" height="8" fill="#f4e2b2"/><rect x="172" y="${y+24}" width="5" height="7" fill="#c39c67"/>`}
+ const treePts=[[192,24],[w-188,24],[Math.round(w*0.4),24],[Math.round(w*0.62),24],[w-104,h-200]];
+ let treeSvg=treePts.map(([x,y])=>`<use href="#${tid}" x="${x}" y="${y}"/>`).join('');
+ const cols=['#f6a6bd','#c9a7f5','#ffb27d','#fff3a8'];
+ let flowers='',topFlowers='';
+ for(let x=landLeft+16,i=0;x<landRight-24;x+=92,i++){
+  if(x+26>signX-12&&x<signX+268)continue;
+  flowers+=farmFlower(x,landBottom+96+(i%2)*34,cols[i%4])+farmFlower(x+34,landBottom+158+(i%3)*12,cols[(i+2)%4]);
+ }
+ for(let x=204,i=0;x<w-110;x+=88,i++)topFlowers+=farmFlower(x,92+(i%3)*18,cols[(i+1)%4]);
+ return `<svg class="farm-world-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges" aria-hidden="true"><defs><pattern id="${gid}" width="48" height="48" patternUnits="userSpaceOnUse"><rect width="48" height="48" fill="#a4cf76"/><rect x="7" y="10" width="4" height="8" fill="#91bf61"/><rect x="11" y="6" width="4" height="8" fill="#bce18a"/><rect x="34" y="32" width="4" height="8" fill="#8ab95c"/><rect x="38" y="28" width="4" height="8" fill="#bce18a"/><rect x="22" y="24" width="3" height="3" fill="#cbeba0"/></pattern><g id="${tid}"><rect x="26" y="58" width="12" height="26" fill="#7a5135"/><rect x="30" y="58" width="4" height="26" fill="#9a6a46"/><rect x="14" y="26" width="40" height="38" fill="#3e6d41"/><rect x="4" y="36" width="60" height="26" fill="#3e6d41"/><rect x="18" y="14" width="32" height="50" fill="#56924f"/><rect x="10" y="30" width="48" height="24" fill="#56924f"/><rect x="12" y="28" width="20" height="14" fill="#78b964"/><rect x="34" y="20" width="18" height="16" fill="#85c66e"/><rect x="22" y="16" width="14" height="8" fill="#a2da7d"/></g></defs><rect width="${w}" height="${h}" fill="url(#${gid})"/><rect x="26" y="44" width="${w-52}" height="6" fill="#8fbd60" opacity=".55"/><rect x="26" y="${h-40}" width="${w-52}" height="6" fill="#8fbd60" opacity=".55"/><rect x="${landLeft-24}" y="${landTop-18}" width="${landRight-landLeft+48}" height="${landBottom-landTop+36}" rx="10" fill="#6f9649" opacity=".3"/><path d="M0 ${topPathY}H${w}V${topPathY+26}H0zM152 168h28v${bottomPathY+28-168}h-28zM${rightPathX} ${topPathY}h28v${bottomPathY+28-topPathY}h-28zM0 ${bottomPathY}H${w}V${bottomPathY+26}H0z" fill="#d7b77c"/><path d="M0 ${topPathY+5}H${w}V${topPathY+21}H0zM157 170h18v${bottomPathY+26-170}h-18zM${rightPathX+5} ${topPathY}h18v${bottomPathY+26-topPathY}h-18zM0 ${bottomPathY+5}H${w}V${bottomPathY+21}H0z" fill="#ecd39c"/>${stones}<g transform="translate(18 22)">${FARM_BARN_INNER}</g><g transform="translate(${pondX} ${pondY})">${FARM_POND_INNER}</g><g transform="translate(${signX} ${signY})">${FARM_SIGN_INNER}</g><g transform="translate(${hayX} ${hayY})">${FARM_HAY_INNER}</g>${treeSvg}${flowers}${topFlowers}${fence.join('')}</svg>`}
+const FARMER_ITEMS=[
+ {id:'char_classic',slot:'char',name:'阳光农场主',price:0,tag:'经典田园形象'},
+ {id:'char_girl',slot:'char',name:'元气双马尾',price:180,tag:'长发双马尾少女'},
+ {id:'char_boy',slot:'char',name:'清爽短发少年',price:180,tag:'短发浓眉少年感'},
+ {id:'char_bear',slot:'char',name:'软萌小熊连体装',price:260,tag:'玩偶全身·熊爪尾巴'},
+ {id:'char_bunny',slot:'char',name:'棉花糖兔兔装',price:280,tag:'玩偶全身·兔耳粉裙'},
+ {id:'char_cat',slot:'char',name:'酷酷奶牛猫装',price:320,tag:'玩偶全身·猫尾铃铛'},
+ {id:'out_denim',slot:'outfit',name:'田园牛仔工装',price:0,tag:'经典工装'},
+ {id:'out_berry',slot:'outfit',name:'草莓牛奶裙',price:120,tag:'甜美粉色'},
+ {id:'out_sailor',slot:'outfit',name:'海盐水手服',price:140,tag:'清爽蓝白'},
+ {id:'out_forest',slot:'outfit',name:'森林探险装',price:150,tag:'户外机能'},
+ {id:'out_hanfu',slot:'outfit',name:'桃夭汉服',price:260,tag:'国风交领'},
+ {id:'out_suit',slot:'outfit',name:'绅士小礼服',price:280,tag:'优雅正式'},
+ {id:'out_wizard',slot:'outfit',name:'星空魔法袍',price:320,tag:'神秘星月'},
+ {id:'out_astro',slot:'outfit',name:'星际宇航服',price:420,tag:'未来科技'},
+ {id:'hat_straw',slot:'hat',name:'经典草帽',price:0,tag:'田园标配'},
+ {id:'hat_none',slot:'hat',name:'不戴帽子',price:0,tag:'露出头发'},
+ {id:'hat_bow',slot:'hat',name:'樱桃蝴蝶结',price:90,tag:'可爱发饰'},
+ {id:'hat_beret',slot:'hat',name:'画家贝雷帽',price:110,tag:'文艺复古'},
+ {id:'hat_cap',slot:'hat',name:'学院棒球帽',price:120,tag:'活力运动'},
+ {id:'hat_flower',slot:'hat',name:'春日小雏菊花环',price:160,tag:'森系清新'},
+ {id:'hat_wizard',slot:'hat',name:'星月魔法帽',price:200,tag:'魔法尖帽'},
+ {id:'hat_crown',slot:'hat',name:'闪耀小王冠',price:260,tag:'尊贵皇冠'},
+];
+const FARMER_ITEM_MAP=Object.fromEntries(FARMER_ITEMS.map(x=>[x.id,x]));
+const FARMER_SLOT_LABEL={char:'形象',outfit:'服装',hat:'头饰'};
+function myFarmerData(){
+ const f=d?.farmer||{};
+ return {char:f.char||'char_classic',outfit:f.outfit||'out_denim',hat:f.hat||'hat_straw',owned:Array.isArray(f.owned)?f.owned:['char_classic','out_denim','hat_straw','hat_none']};
+}
+function myFarmerLook(){const f=myFarmerData();return{char:f.char,outfit:f.outfit,hat:f.hat}}
+function farmerSvgHtml(look,w=48,h=68){
+ const char=look?.char||'char_classic',outfit=look?.outfit||'out_denim',hat=look?.hat||'hat_straw';
+ const R=(x,y,rw,rh,c)=>`<rect x="${x}" y="${y}" width="${rw}" height="${rh}" fill="${c}"/>`;
+ let skin='#f6cfa0',hairPre='',hairTop='',tailSvg='',neckSvg='',faceExtra='',onesie=null;
+ if(char==='char_classic'){hairPre=R(5,9,14,8,'#6b3f26');hairTop=R(6,8,12,3,'#6b3f26')+R(5,9,1,5,'#6b3f26')+R(18,9,1,5,'#6b3f26')+R(8,8,3,1,'#8b5738');faceExtra=R(11,15,2,1,'#b56a5b')}
+ else if(char==='char_girl'){skin='#ffd9b3';hairPre=R(5,8,14,9,'#8e4d2e')+R(3,9,3,13,'#8e4d2e')+R(2,20,4,5,'#8e4d2e')+R(18,9,3,13,'#8e4d2e')+R(18,20,4,5,'#8e4d2e');hairTop=R(6,8,12,2,'#8e4d2e')+R(6,10,3,2,'#8e4d2e')+R(11,9,2,2,'#8e4d2e')+R(15,10,3,2,'#8e4d2e')+R(2,11,2,2,'#ff6f9e')+R(20,11,2,2,'#ff6f9e')+R(8,8,4,1,'#b96c43');faceExtra=R(7,14,2,2,'#f79fb3')+R(15,14,2,2,'#f79fb3')+R(10,15,4,1,'#d95f78')+R(11,16,2,1,'#d95f78')}
+ else if(char==='char_boy'){skin='#f4c896';hairPre=R(5,6,14,10,'#2e344b')+R(6,4,3,3,'#2e344b')+R(10,3,4,4,'#2e344b')+R(15,4,3,3,'#2e344b');hairTop=R(6,8,12,2,'#2e344b')+R(6,10,4,1,'#2e344b')+R(12,9,4,2,'#2e344b')+R(7,11,3,1,'#232840')+R(14,11,3,1,'#232840')+R(8,6,3,1,'#4b5578');faceExtra=R(7,14,2,1,'#eda08c')+R(15,14,2,1,'#eda08c')+R(11,15,3,1,'#a65d4c')}
+ else if(char==='char_bear'){onesie={sl:'#b57c4a',cuff:'#f4d5a7',paw:'#8f5c33',leg:'#b57c4a',shoe:'#f4d5a7',sole:'#8f5c33'};skin='#ffe3bf';hairPre=R(2,4,4,4,'#8f5c33')+R(18,4,4,4,'#8f5c33')+R(3,5,2,2,'#f0c894')+R(19,5,2,2,'#f0c894')+R(4,7,16,11,'#b57c4a')+R(5,8,14,1,'#8f5c33')+R(5,9,1,8,'#8f5c33')+R(18,9,1,8,'#8f5c33');hairTop=R(6,17,12,1,'#8f5c33');tailSvg=R(19,25,3,3,'#a56b3f')+R(20,26,2,2,'#d9ab74');faceExtra=R(11,14,2,1,'#6b4028')+R(11,15,2,1,'#9c5c48')}
+ else if(char==='char_bunny'){onesie={sl:'#f7f2ea',cuff:'#f6a6be',paw:'#fffdf9',leg:'#f7f2ea',shoe:'#f48fb1',sole:'#d95f86'};skin='#ffe9d6';hairPre=R(5,0,4,10,'#f7f2ea')+R(6,1,2,7,'#f6a6be')+R(15,0,4,10,'#f7f2ea')+R(16,1,2,7,'#f6a6be')+R(4,7,16,11,'#f7f2ea')+R(5,8,14,1,'#f6d4e0')+R(5,9,1,8,'#e6d8c8')+R(18,9,1,8,'#e6d8c8');hairTop=R(6,17,12,1,'#e6d8c8');tailSvg=R(19,25,3,3,'#ffffff')+R(19,25,2,1,'#ffffff');neckSvg=R(9,18,6,2,'#f48fb1')+R(11,18,2,2,'#d95f86');faceExtra=R(11,14,2,1,'#ef86a8')+R(11,15,2,1,'#d98aa0')}
+ else if(char==='char_cat'){onesie={sl:'#3b3d50',cuff:'#f8f5ef',paw:'#ffffff',leg:'#3b3d50',shoe:'#f8f5ef',sole:'#d8d4cc'};skin='#f7d3a8';hairPre=R(3,4,4,4,'#3b3d50')+R(4,2,2,3,'#3b3d50')+R(17,4,4,4,'#3b3d50')+R(18,2,2,3,'#3b3d50')+R(4,5,2,2,'#f29ab4')+R(18,5,2,2,'#f29ab4')+R(4,7,16,11,'#3b3d50')+R(5,8,14,1,'#565970')+R(5,9,1,8,'#6d7190')+R(18,9,1,8,'#6d7190');hairTop=R(4,13,1,1,'#9a9cb5')+R(4,15,1,1,'#9a9cb5')+R(19,13,1,1,'#9a9cb5')+R(19,15,1,1,'#9a9cb5')+R(6,17,12,1,'#252736');tailSvg=R(19,26,3,3,'#3b3d50')+R(20,21,3,6,'#3b3d50')+R(20,20,3,1,'#f8f5ef')+R(20,24,3,1,'#f8f5ef');neckSvg=R(7,18,10,1,'#e84855')+R(11,19,2,2,'#f6c84b')+R(11,20,2,1,'#c99325');faceExtra=R(11,14,2,1,'#ef6f96')+R(10,15,1,1,'#7d4a45')+R(12,15,1,1,'#7d4a45')}
+
+ let body='',legL='',legR='',armLs='',armRs='';
+ const stdArms=(sleeve,cuff='')=>{armLs=R(3,19,3,6,sleeve)+(cuff?R(3,24,3,1,cuff):'')+R(3,25,3,2,skin);armRs=R(18,19,3,6,sleeve)+(cuff?R(18,24,3,1,cuff):'')+R(18,25,3,2,skin)};
+ const pantsLegs=(col,shoe)=>{legL=R(8,27,3,5,col)+R(7,32,4,2,shoe);legR=R(13,27,3,5,col)+R(13,32,4,2,shoe)};
+ if(outfit==='out_denim'){body=R(5,18,14,9,'#d95f49')+R(8,21,8,7,'#3f6ea5')+R(8,18,2,4,'#3f6ea5')+R(14,18,2,4,'#3f6ea5')+R(8,22,2,2,'#f5c95b')+R(14,22,2,2,'#f5c95b')+R(10,23,4,3,'#35618f');pantsLegs('#3f6ea5','#5c3b25');stdArms('#d95f49')}
+ else if(outfit==='out_berry'){body=R(5,18,14,5,'#fff0f5')+R(7,18,10,2,'#ef6f9a')+R(10,18,4,2,'#e64560')+R(6,21,12,8,'#ef6f9a')+R(5,26,14,3,'#ef6f9a')+R(9,24,1,5,'#d95382')+R(14,24,1,5,'#d95382')+R(10,22,4,4,'#ffd9e6')+R(11,23,2,2,'#e64560');legL=R(8,28,3,4,'#fff2e8')+R(7,32,4,2,'#d94f7c');legR=R(13,28,3,4,'#fff2e8')+R(13,32,4,2,'#d94f7c');stdArms('#fff0f5')}
+ else if(outfit==='out_sailor'){body=R(5,18,14,8,'#f7fbff')+R(6,18,12,3,'#2d4a7a')+R(7,20,10,1,'#f7fbff')+R(10,20,4,3,'#e84855')+R(11,23,2,2,'#e84855')+R(6,25,12,3,'#2d4a7a');legL=R(8,28,3,4,'#ffffff')+R(8,28,3,1,'#2d4a7a')+R(7,32,4,2,'#233b61');legR=R(13,28,3,4,'#ffffff')+R(13,28,3,1,'#2d4a7a')+R(13,32,4,2,'#233b61');stdArms('#f7fbff','#2d4a7a')}
+ else if(outfit==='out_forest'){body=R(5,18,14,9,'#5d7a3a')+R(10,18,4,7,'#e8d5a3')+R(11,19,2,6,'#a3814c')+R(5,25,14,2,'#6e4728')+R(11,25,2,2,'#e6c15c')+R(6,21,3,2,'#4b6430')+R(15,21,3,2,'#4b6430');legL=R(7,26,4,6,'#b69c63')+R(7,31,4,3,'#5a3b22');legR=R(13,26,4,6,'#b69c63')+R(13,31,4,3,'#5a3b22');stdArms('#5d7a3a')}
+ else if(outfit==='out_hanfu'){body=R(5,18,14,12,'#e8686c')+R(4,26,16,4,'#e8686c')+R(8,18,3,4,'#fff1dc')+R(13,18,3,4,'#fff1dc')+R(10,20,4,2,'#fff1dc')+R(4,23,16,2,'#f2c14e')+R(11,25,2,5,'#f2c14e')+R(11,29,2,1,'#fff1dc');legL=R(8,30,3,2,'#f6ede0')+R(7,32,4,2,'#5b3232');legR=R(13,30,3,2,'#f6ede0')+R(13,32,4,2,'#5b3232');armLs=R(1,19,4,7,'#e8686c')+R(1,25,4,2,'#fff1dc')+R(2,27,2,1,skin);armRs=R(19,19,4,7,'#e8686c')+R(19,25,4,2,'#fff1dc')+R(20,27,2,1,skin)}
+ else if(outfit==='out_suit'){body=R(5,18,14,9,'#2b2d3d')+R(10,18,4,6,'#ffffff')+R(8,18,2,5,'#1e2030')+R(14,18,2,5,'#1e2030')+R(10,19,4,2,'#e64553')+R(6,21,2,2,'#f4c14a')+R(11,24,2,1,'#f4c14a');pantsLegs('#232432','#12131c');stdArms('#2b2d3d')}
+ else if(outfit==='out_wizard'){body=R(5,18,14,10,'#5b3f9e')+R(3,25,18,5,'#5b3f9e')+R(11,20,2,10,'#f6c84b')+R(3,29,18,1,'#f6c84b')+R(7,23,2,2,'#ffd86b')+R(15,21,2,2,'#ffd86b')+R(15,27,2,1,'#ffd86b')+R(5,22,14,1,'#432b7d');legL=R(8,30,3,2,'#3b2873')+R(7,32,4,2,'#2c1d57');legR=R(13,30,3,2,'#3b2873')+R(13,32,4,2,'#2c1d57');stdArms('#5b3f9e','#f6c84b')}
+ else{body=R(2,19,3,6,'#b9cadb')+R(19,19,3,6,'#b9cadb')+R(5,18,14,10,'#eef4fb')+R(5,19,14,1,'#f08b3e')+R(5,23,14,1,'#b8c9dc')+R(9,20,6,5,'#4cc3d9')+R(10,21,4,2,'#24557a')+R(10,23,1,1,'#ef5350')+R(12,23,1,1,'#ffd54f');legL=R(7,27,4,5,'#eef4fb')+R(7,29,4,1,'#b8c9dc')+R(7,32,4,2,'#7d93ab');legR=R(13,27,4,5,'#eef4fb')+R(13,29,4,1,'#b8c9dc')+R(13,32,4,2,'#7d93ab');armLs=R(3,19,3,6,'#eef4fb')+R(3,20,3,1,'#f08b3e')+R(3,25,3,1,'#b8c9dc')+R(3,26,3,1,skin);armRs=R(18,19,3,6,'#eef4fb')+R(18,20,3,1,'#f08b3e')+R(18,25,3,1,'#b8c9dc')+R(18,26,3,1,skin)}
+
+ if(onesie){
+  armLs=R(3,19,3,5,onesie.sl)+R(3,24,3,1,onesie.cuff)+R(3,25,3,2,onesie.paw);
+  armRs=R(18,19,3,5,onesie.sl)+R(18,24,3,1,onesie.cuff)+R(18,25,3,2,onesie.paw);
+  legL=R(8,27,3,5,onesie.leg)+R(7,32,4,1,onesie.shoe)+R(7,33,4,1,onesie.sole);
+  legR=R(13,27,3,5,onesie.leg)+R(13,32,4,1,onesie.shoe)+R(13,33,4,1,onesie.sole);
+ }
+
+ let hatSvg='';
+ if(hat==='hat_straw')hatSvg=R(7,1,10,4,'#f2c862')+R(7,4,10,1,'#c98c3e')+R(3,5,18,2,'#f5d675')+R(3,7,18,1,'#e7b94f');
+ else if(hat==='hat_bow')hatSvg=R(14,4,4,4,'#f05572')+R(19,4,4,4,'#f05572')+R(17,5,2,3,'#c93352')+R(15,8,2,2,'#c93352')+R(20,8,2,2,'#c93352');
+ else if(hat==='hat_beret')hatSvg=R(5,4,14,4,'#e05c7b')+R(7,3,10,2,'#e05c7b')+R(11,1,2,2,'#b93f5e')+R(6,8,12,1,'#b93f5e');
+ else if(hat==='hat_cap')hatSvg=R(6,2,12,6,'#2d4f8a')+R(9,3,6,4,'#f4f7ff')+R(11,4,2,2,'#e05252')+R(10,8,12,2,'#e05252');
+ else if(hat==='hat_flower')hatSvg=R(4,7,16,2,'#69ad54')+[[4,5,'#ff8fb3'],[8,4,'#ffd45c'],[12,5,'#ffffff'],[16,4,'#ff8fb3']].map(([x,y,c])=>R(x,y,4,4,c)+R(x+1,y+1,2,2,c==='#ffd45c'?'#ff8fb3':'#ffd45c')).join('');
+ else if(hat==='hat_wizard')hatSvg=R(1,8,22,2,'#4d3388')+R(5,5,14,3,'#5b3fa8')+R(7,2,10,3,'#5b3fa8')+R(9,0,6,2,'#5b3fa8')+R(14,1,3,2,'#5b3fa8')+R(5,7,14,1,'#f6c84b')+R(11,3,2,3,'#ffd86b')+R(10,4,4,1,'#ffd86b');
+ else if(hat==='hat_crown')hatSvg=R(6,6,12,4,'#f4c13d')+R(6,3,3,3,'#f4c13d')+R(10,2,4,4,'#f4c13d')+R(15,3,3,3,'#f4c13d')+R(6,9,12,1,'#cf9724')+R(7,7,2,2,'#e64864')+R(11,7,2,2,'#4ec5e8')+R(15,7,2,2,'#e64864');
+
+ const face=R(6,9,12,8,skin)+R(8,12,2,2,'#2d2638')+R(14,12,2,2,'#2d2638')+(onesie?R(8,12,1,1,'#ffffff')+R(14,12,1,1,'#ffffff'):'')+(char==='char_classic'?R(7,14,2,1,'#f39aa7')+R(15,14,2,1,'#f39aa7'):'')+(char==='char_bear'?R(7,14,2,1,'#f4a09c')+R(15,14,2,1,'#f4a09c'):'')+(char==='char_bunny'?R(7,14,2,1,'#f79fb8')+R(15,14,2,1,'#f79fb8'):'')+(char==='char_cat'?R(7,14,2,1,'#f39aa7')+R(15,14,2,1,'#f39aa7'):'')+faceExtra;
+ return `<svg viewBox="0 0 24 34" width="${w}" height="${h}" shape-rendering="crispEdges" aria-hidden="true">${hairPre}${tailSvg}<g class="fl1">${legL}</g><g class="fl2">${legR}</g>${body}${neckSvg}<g class="armL">${armLs}</g><g class="armR">${armRs}</g>${face}${hairTop}${hatSvg}</svg>`;
+}
+function farmerHtml(idx){
+ const isMe=idx===0,look=isMe?myFarmerLook():{char:'char_boy',outfit:'out_forest',hat:'hat_straw'},name=isMe?(userName||'我'):'阿禾';
+ const inner=`<span class="ff-bubble" style="display:none"></span><span class="ff-name">${isMe?'<em class="ff-me-badge">我</em>':''}${esc(name)}</span><span class="ff-svg-wrap">${farmerSvgHtml(look)}</span>`;
+ return isMe?`<button type="button" class="farm-farmer farm-farmer-me" data-farmer="0" data-action="myFarmer" title="按住拖动移动位置 · 点击互动或换装" aria-label="我的农场分身：按住拖动移动位置，点击互动或换装">${inner}</button>`:`<button type="button" class="farm-farmer farm-farmer-npc" data-farmer="1" data-action="npcFarmer" title="按住拖动移动位置 · 点击打招呼" aria-label="农场帮手阿禾：按住拖动移动位置，点击打招呼">${inner}</button>`;
+}
+const FARMER_EMOTES={wave:{label:'挥手',pose:'wave',dur:2200,lines:['嗨！今天也要加油喵~','你来啦！看看我穿的新衣服~','欢迎光临我的小农场！']},dance:{label:'跳舞',pose:'dance',dur:3200,lines:['嘿嘿，转个圈给你看！','新衣服真好看，跳一支舞吧~']},love:{label:'比心',pose:'love',dur:2400,lines:['谢谢你一直陪着我 ♥','把小心心送给你 ♥']},confetti:{label:'撒花',pose:'love',dur:2400,lines:['农场大丰收！耶~','今天心情超棒，撒花庆祝！']}};
+
+function spawnFarmerBurst(kind,x,y){
+ const scene=farmSceneRef;if(!scene)return;
+ const layer=scene.fxLayer||scene.pan;
+ if(kind==='love'){
+  for(let i=0;i<6;i++){const s=document.createElement('span');s.className='ff-fx-heart';s.textContent='♥';s.style.left=(x-8+(i-2.5)*14)+'px';s.style.top=(y-78-(i%2)*10)+'px';s.style.animationDelay=(i*0.09)+'s';layer.appendChild(s);setTimeout(()=>s.remove(),1350)}
+ }else if(kind==='wave'){
+  for(let i=0;i<5;i++){const s=document.createElement('span');s.className='ff-fx-star';s.textContent='✦';s.style.left=(x-30+i*13)+'px';s.style.top=(y-86-(i%2)*8)+'px';s.style.animationDelay=(i*0.08)+'s';layer.appendChild(s);setTimeout(()=>s.remove(),1300)}
+ }else if(kind==='dance'){
+  for(let i=0;i<6;i++){const s=document.createElement('span');s.className='ff-fx-note';s.textContent=i%2?'♪':'♫';s.style.left=(x-34+i*12)+'px';s.style.top=(y-80-(i%3)*9)+'px';s.style.animationDelay=(i*0.07)+'s';layer.appendChild(s);setTimeout(()=>s.remove(),1300)}
+ }else if(kind==='confetti'){
+  const cols=['#ff7fa8','#ffd45c','#6cc96b','#6bb8ff','#b18cff'];
+  for(let i=0;i<22;i++){const s=document.createElement('i');s.className='ff-fx-conf';s.style.background=cols[i%5];s.style.left=(x-6+(i%6-2.5)*10)+'px';s.style.top=(y-86)+'px';s.style.setProperty('--dx',((i%7-3)*24)+'px');s.style.setProperty('--rot',((i%2?1:-1)*(180+i*17))+'deg');s.style.animationDelay=(i*0.03)+'s';layer.appendChild(s);setTimeout(()=>s.remove(),1450)}
+ }
+}
+function farmerDoEmote(kind){
+ if(page!=='farm'||!farmSceneRef)return;
+ const st=myFarmerSt;if(!st||!FARMER_EMOTES[kind])return;
+ const info=FARMER_EMOTES[kind],now=performance.now();
+ st.emote=kind;st.emoteUntil=now+info.dur;st.path=[];
+ st.bubble=info.lines[Math.floor(Math.random()*info.lines.length)];st.bubbleUntil=now+info.dur+400;
+ spawnFarmerBurst(kind,st.x,st.y);
+}
+function npcDoEmote(){
+ if(!npcFarmerSt)return;
+ const now=performance.now();npcFarmerSt.emoteUntil=now+2000;npcFarmerSt.bubble='需要帮忙照看农田随时叫我！';npcFarmerSt.bubbleUntil=now+2600;
+}
+
+let farmFarmerPopOpenAt=0;
+function closeFarmFarmerPop(){$('farmFarmerPop')?.remove();document.querySelectorAll('.farm-farmer-pop-open').forEach(el=>el.classList.remove('farm-farmer-pop-open'))}
+function openFarmFarmerPop(x,y){
+ closeFarmFarmerPop();closeFarmCropPop();closeFarmSeedPop();hideSeedTip();
+ const look=myFarmerLook(),f=myFarmerData();
+ const pop=document.createElement('div');pop.id='farmFarmerPop';pop.className='farm-crop-pop farm-farmer-pop';pop.dataset.opened=String(Date.now());pop.setAttribute('role','dialog');pop.setAttribute('aria-label','我的农场分身互动');
+ pop.innerHTML=`<div class="farmer-pop-head"><div class="farmer-pop-ava">${farmerSvgHtml(look,40,56)}</div><div class="farmer-pop-title"><b>${esc(userName||'我')}的农场分身</b><small>已收集装扮 ${f.owned.length}/${FARMER_ITEMS.length} · 就是你本人哦</small></div><button type="button" class="crop-pop-close" data-action="closeFarmerPop" aria-label="关闭">×</button></div>
+ <div class="farmer-pop-emotes">${Object.entries(FARMER_EMOTES).map(([k,v])=>`<button type="button" class="farmer-emote-btn fe-${k}" data-action="farmerEmote" data-value="${k}">${v.label}</button>`).join('')}</div>
+ <button type="button" class="primary farmer-pop-wardrobe" data-action="openFarmerWardrobe">打开衣橱 · 换装与买新衣服</button>
+ <p class="farmer-pop-tip">小提示：按住分身可以直接拖到田地或草地上摆放；点草地让小猫走过去，轻点打开互动</p>`;
+ document.body.appendChild(pop);farmFarmerPopOpenAt=Date.now();
+ const meEl=document.querySelector('.farm-farmer-me');if(meEl)meEl.classList.add('farm-farmer-pop-open');
+ const w=pop.offsetWidth,h=pop.offsetHeight,m=10;let left=x+28,top=y-20;
+ if(left+w>window.innerWidth-m)left=Math.max(m,x-w-28);
+ if(top+h>window.innerHeight-m)top=Math.max(m,window.innerHeight-h-m);
+ pop.style.left=left+'px';pop.style.top=top+'px';
+}
+window.addEventListener('scroll',()=>{const p=$('farmFarmerPop');if(p&&Date.now()-Number(p.dataset.opened||0)>300)closeFarmFarmerPop()},true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeFarmFarmerPop()});
+
+let fwPreview=null,fwEmoteKind='',fwEmoteUntil=0,fwEmoteTimer=0,fwStageLookKey='';
+function fwLook(){const base=myFarmerLook();return fwPreview?{...base,...fwPreview}:base}
+function fwPreviewDiffSlots(){const w=myFarmerLook(),l=fwLook();return ['char','outfit','hat'].filter(s=>w[s]!==l[s])}
+function fwMetaHtml(){const f=myFarmerData();return `<b><i class="fw-coin"></i> ${d.coins}</b> 金币 · 已收集 ${f.owned.length}/${FARMER_ITEMS.length}`}
+function fwPreviewBarHtml(){
+ const diffs=fwPreviewDiffSlots();
+ return diffs.length?`<span class="fw-prev-status on">预览搭配中：改了 ${diffs.map(s=>FARMER_SLOT_LABEL[s]).join('、')}（还没穿到身上）</span><button type="button" data-action="fwResetPreview">恢复当前穿戴</button>`:`<span class="fw-prev-status">当前展示你实际穿戴的造型</span><small>点右侧任意卡片图片可先试穿预览</small>`;
+}
+function farmerWardrobeCardsHtml(){
+ const f=myFarmerData(),worn=myFarmerLook(),stageLook=fwLook(),slot=farmerWardrobeTab;
+ const items=FARMER_ITEMS.filter(x=>x.slot===slot);
+ return items.map(it=>{
+  const owned=f.owned.includes(it.id),equipped=worn[it.slot]===it.id,previewed=stageLook[it.slot]===it.id;
+  const itemLook={...stageLook,[it.slot]:it.id};
+  return `<article class="fw-card ${equipped?'equipped':''} ${previewed&&!equipped?'previewing':''}">
+   <button type="button" class="fw-card-preview-btn" data-action="fwPreviewItem" data-value="${it.id}" title="点击在舞台预览这件搭配" aria-label="预览 ${esc(it.name)}">
+    <span class="fw-card-preview">${farmerSvgHtml(itemLook,48,68)}${equipped?'<em class="fw-on-tag">穿戴中</em>':previewed?'<em class="fw-prev-tag">预览中</em>':'<em class="fw-tip-tag">点我预览</em>'}</span>
+    <b class="fw-card-name">${esc(it.name)}</b><small class="fw-card-tag">${esc(FARMER_SLOT_LABEL[it.slot])} · ${esc(it.tag)}</small>
+   </button>
+   <button type="button" class="${equipped?'outline':owned?'primary':canAffordCls(it,d.coins)?'primary':'outline'}" data-action="${owned?'equipFarmerItem':'buyFarmerItem'}" data-value="${it.id}" ${equipped?'disabled':''}>${equipped?'正在穿戴':owned?'穿上这件':`<i class="fw-coin"></i>${it.price} 购买并穿上`}</button>
+  </article>`;
+ }).join('');
+}
+const canAffordCls=(it,coins)=>coins>=it.price;
+function farmerWardrobeHtml(){
+ const slot=farmerWardrobeTab;
+ return `<div class="dialog-hero fw-hero"><div><div class="eyebrow">MY PIXEL PERSONA / 我的专属分身</div><h2>云朵小农夫 · 我的分身</h2><p>换「形象」会连同兜帽、毛茸茸袖腿和小尾巴一起变身；点卡片先预览搭配，满意再用金币解锁。</p></div><button class="dialog-close" data-action="close" aria-label="关闭">×</button></div>
+ <div class="fw-body">
+  <div class="fw-left">
+   <div class="fw-stage">
+    <div class="fw-sky-deco"></div>
+    <div class="fw-fence"></div>
+    <div class="farm-farmer fw-stage-man"><span class="ff-bubble fw-stage-bubble" style="display:none"></span><span class="ff-name"><em class="ff-me-badge">我</em>${esc(userName||'我')}</span><span class="ff-svg-wrap">${farmerSvgHtml(fwLook(),96,136)}</span></div>
+    <div class="fw-stage-grass"></div>
+   </div>
+   <div class="fw-preview-bar" id="fwPreviewBar">${fwPreviewBarHtml()}</div>
+   <div class="fw-pose-bar"><span>基础状态</span>${[['idle','站立'],['walk','走路']].map(([k,l])=>`<button type="button" class="${fwStagePose===k?'active':''}" data-action="fwStagePose" data-value="${k}">${l}</button>`).join('')}<small class="fw-pose-tip">互动动作可叠加在走路时播放</small></div>
+   <div class="fw-emote-row"><span>和分身互动</span><div>${Object.entries(FARMER_EMOTES).map(([k,v])=>`<button type="button" class="farmer-emote-btn fe-${k}" data-action="farmerEmote" data-value="${k}">${v.label}</button>`).join('')}</div></div>
+   <p class="fw-hint">在任何页面点右上角「衣橱」都能打开这里。买完衣服自动穿上，买过的单品随时免费换。农场里点草地或小径，你的分身也会自动走过去。</p>
+  </div>
+  <div class="fw-right">
+   <div class="fw-status-bar"><div class="fw-tabs">${[['char','形象'],['outfit','服装'],['hat','头饰']].map(([k,l])=>`<button type="button" class="${slot===k?'active':''}" data-action="farmerWardrobeTab" data-value="${k}">${l}</button>`).join('')}</div><div class="fw-meta" id="fwMeta">${fwMetaHtml()}</div></div>
+   <div class="fw-grid">${farmerWardrobeCardsHtml()}</div>
+   <p class="fw-foot-note">点卡片图可在左侧舞台试穿搭配（支持跨分类叠加预览）；点「购买并穿上」或「穿上这件」才会真正换装。</p>
+  </div>
+ </div>`;
+}
+function applyFwStageVisual(){
+ const man=document.querySelector('#modal .fw-stage-man');if(!man)return;
+ const active=performance.now()<fwEmoteUntil?fwEmoteKind:'';
+ man.classList.toggle('walking',!active&&fwStagePose==='walk');
+ man.classList.toggle('pose-wave',active==='wave');
+ man.classList.toggle('pose-dance',active==='dance');
+ man.classList.toggle('pose-love',active==='love'||active==='confetti');
+ const look=fwLook(),lk=look.char+'|'+look.outfit+'|'+look.hat;
+ if(lk!==fwStageLookKey){const wrap=man.querySelector('.ff-svg-wrap');if(wrap)wrap.innerHTML=farmerSvgHtml(look,96,136);fwStageLookKey=lk}
+ document.querySelectorAll('#modal [data-action="fwStagePose"]').forEach(b=>b.classList.toggle('active',b.dataset.value===fwStagePose));
+}
+function refreshFwSurfaces(){
+ const dlg=$('modal');if(!dlg)return;
+ const oldGrid=dlg.querySelector('.fw-grid'),st=oldGrid?oldGrid.scrollTop:0;
+ const ng=dlg.querySelector('.fw-grid');if(ng){ng.innerHTML=farmerWardrobeCardsHtml();ng.scrollTop=st}
+ const meta=dlg.querySelector('#fwMeta');if(meta)meta.innerHTML=fwMetaHtml();
+ const bar=dlg.querySelector('#fwPreviewBar');if(bar)bar.innerHTML=fwPreviewBarHtml();
+ applyFwStageVisual();
+}
+function refreshFarmerWardrobe(){refreshFwSurfaces()}
+function showFarmerWardrobe(tab){
+ if(tab)farmerWardrobeTab=tab;
+ closeFarmFarmerPop();closeFarmCropPop();closeFarmSeedPop();hideSeedTip();
+ fwPreview=null;fwStagePose='idle';fwEmoteKind='';fwEmoteUntil=0;fwBubbleText='';fwStageLookKey='';clearTimeout(fwEmoteTimer);
+ const dlg=$('modal');dlg.classList.remove('care-dialog');dlg.classList.add('farmer-wardrobe-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
+ $('modalContent').innerHTML=farmerWardrobeHtml();
+ applyFwStageVisual();
+ if(!dlg.open)dlg.showModal();
+}
+function fwStageParticles(kind){
+ const stageEl=document.querySelector('#modal .fw-stage');if(!stageEl)return;
+ const cols=['#ff7fa8','#ffd45c','#6cc96b','#6bb8ff','#b18cff'];
+ const addFloating=(cls,txt,left,top,delay)=>{
+  const h=document.createElement('span');h.className=cls;h.textContent=txt;h.style.left=left+'%';h.style.top=top+'%';h.style.animationDelay=delay+'s';stageEl.appendChild(h);setTimeout(()=>h.remove(),1300);
+ };
+ if(kind==='love')for(let i=0;i<8;i++)addFloating('fw-stage-heart','♥',44+(i-3.5)*9,30+(i%3)*5,i*0.06);
+ if(kind==='wave')for(let i=0;i<6;i++)addFloating('fw-stage-star','✦',40+(i-2.5)*10,26+(i%2)*6,i*0.06);
+ if(kind==='dance')for(let i=0;i<7;i++)addFloating('fw-stage-note',i%2?'♪':'♫',36+(i-3)*8,26+(i%3)*6,i*0.07);
+ if(kind==='confetti'){
+  for(let i=0;i<24;i++){const c=document.createElement('i');c.className='fw-stage-conf';c.style.background=cols[i%5];c.style.left=(16+Math.random()*68)+'%';c.style.top=(8+Math.random()*10)+'%';stageEl.appendChild(c);setTimeout(()=>c.remove(),1300)}
+ }
+}
+function playFwStageEmote(kind){
+ const st=document.querySelector('#modal .fw-stage-man');if(!st)return;
+ const info=FARMER_EMOTES[kind];if(!info)return;
+ fwEmoteKind=kind;fwEmoteUntil=performance.now()+info.dur;
+ fwBubbleText=info.lines[Math.floor(Math.random()*info.lines.length)];
+ const bub=st.querySelector('.fw-stage-bubble');if(bub){bub.textContent=fwBubbleText;bub.style.display='block'}
+ applyFwStageVisual();
+ fwStageParticles(kind);
+ clearTimeout(fwEmoteTimer);
+ fwEmoteTimer=setTimeout(()=>{
+  fwEmoteKind='';fwEmoteUntil=0;fwBubbleText='';
+  const b=document.querySelector('#modal .fw-stage-bubble');if(b){b.textContent='';b.style.display='none'}
+  applyFwStageVisual();
+ },info.dur+120);
+}
+$('modal').addEventListener('close',()=>{$('modal').classList.remove('farmer-wardrobe-dialog');clearTimeout(fwEmoteTimer);fwEmoteKind='';fwEmoteUntil=0;fwBubbleText=''});
+
+let myFarmerSt=null,npcFarmerSt=null,farmerWardrobeTab='char',fwStagePose='idle',fwBubbleText='',fwBubbleTimer=0;
+const farmFramesCache=new Map(),farmActors=new Map();
+const farmCam={x:0,y:0,tx:0,ty:0,homeX:0,homeY:0,follow:true,initW:0,initH:0,settled:false,manualUntil:0};
+let farmRaf=0,farmSceneRef=null;
+
+let farmFxSeq=0;
+function playHarvestFx(idx,cropKey,qty){
+ const scene=farmSceneRef;if(!scene||!scene.pan||page!=='farm')return;
+ const plotEl=document.querySelector(`.farm-pan-layer .farm-plot[data-plot="${idx}"]`);
+ const soilEl=plotEl?.querySelector('.soil'),panRect=scene.pan.getBoundingClientRect();
+ let wx=scene.landBox[0]+300,wy=scene.landBox[1]+80,soilBottom=wy+30;
+ if(soilEl){const sr=soilEl.getBoundingClientRect();wx=(sr.left+sr.width/2)-panRect.left;soilBottom=sr.bottom-panRect.top;wy=(sr.top+sr.height*0.58)-panRect.top}
+ const layer=scene.fxLayer||scene.pan;
+ const pop=document.createElement('div');pop.className='hf-pop-crop';pop.innerHTML=`<svg viewBox="0 0 32 32" shape-rendering="crispEdges">${cropArt(cropKey,3)}</svg>`;
+ pop.style.left=(wx-36)+'px';pop.style.top=(wy-64)+'px';layer.appendChild(pop);setTimeout(()=>pop.remove(),720);
+ const ring=document.createElement('div');ring.className='hf-ring';ring.style.left=(wx-30)+'px';ring.style.top=(wy-30)+'px';layer.appendChild(ring);setTimeout(()=>ring.remove(),650);
+ if(plotEl){plotEl.classList.add('hf-plot-bounce');setTimeout(()=>plotEl.classList.remove('hf-plot-bounce'),700)}
+ for(let i=0;i<14;i++){
+  const p=document.createElement('i');p.className='hf-bit';p.style.background=['#7ac85a','#ffd45c','#ff9bb8','#8f5e34'][i%4];layer.appendChild(p);
+  const ang=(i/14)*Math.PI*2+Math.random()*.4,sp=90+Math.random()*130;
+  scene.fx.push({kind:'bit',el:p,x:wx,y:wy-8,vx:Math.cos(ang)*sp,vy:Math.sin(ang)*sp-110,life:.65,max:.65,seed:i});
+ }
+ const spreadMap={1:[0],2:[-36,36],3:[-44,0,44],4:[-56,-19,19,56]};
+ const items=[],n=Math.max(1,Math.min(4,qty)),spread=spreadMap[n]||spreadMap[2];
+ for(let i=0;i<n;i++){
+  const el=document.createElement('div');el.className='hf-drop';el.innerHTML=`<b class="hf-drop-shadow"></b><svg viewBox="0 0 32 32" shape-rendering="crispEdges">${cropArt(cropKey,3)}</svg>`;
+  const tx=wx+spread[i%4]+(Math.random()*6-3),gy=soilBottom-16+(i%2)*5;
+  el.style.left='-23px';el.style.top='-48px';layer.appendChild(el);
+  const d={kind:'drop',el,landX:tx,x:wx,y:wy-18,groundY:gy,vx:(tx-wx)*2.5,vy:-235-i*20,mode:'drop',seed:Math.random()*10,done:false,petSt:null,t:0};
+  scene.fx.push(d);items.push(d);
+ }
+ const gainEl=document.createElement('div');gainEl.className='hf-gain';gainEl.textContent=`+${qty} ${CROPS[cropKey]?.name||'作物'} 已入仓`;gainEl.style.left=(wx-80)+'px';gainEl.style.top=(wy-110)+'px';layer.appendChild(gainEl);
+ const candidate=(scene.roams||[]).filter(r=>r&&r.st).sort((a,b)=>Math.hypot(a.st.x-wx,a.st.y-wy)-Math.hypot(b.st.x-wx,b.st.y-wy));
+ if(candidate.length){
+  const r=candidate[0],st=r.st;
+  const gx=items.reduce((s,d)=>s+d.landX,0)/items.length,gy=soilBottom-8;
+  const task={scene,phase:'go',items,goalX:gx,goalY:gy,got:0,cropName:CROPS[cropKey]?.name||'作物',qty,gainEl,phaseT:performance.now(),until:0};
+  st.path=[];st.fxTask=task;
+ }else{
+  scene.fx.push({kind:'autoCollect',items,t:0,el:null,x:wx,y:wy});
+  setTimeout(()=>gainEl.classList.add('show'),950);setTimeout(()=>gainEl.remove(),2700);
+ }
+}
+
+function runPetFxTask(scene,r,dt,now){
+ const st=r.st,task=st.fxTask;
+ if(!task||task.scene!==scene){st.fxTask=null;st.hopY=0;return}
+ const remaining=task.items.filter(d=>!d.done);
+ if(task.phase==='go'){
+  const tx=task.goalX,ty=task.goalY,dx=tx-st.x,dy=ty-st.y,dist=Math.hypot(dx,dy);
+  const speed=Math.max(200,Math.min(470,Math.max(0,dist-10)/0.85));
+  st.pose='walk';st.fps=13;st.speed=speed;
+  if(dist<=14||!remaining.length){task.phase=remaining.length?'pick':'happy';task.phaseT=now;task.until=now+1500}
+  else{const step=Math.min(dist,speed*dt);st.x+=dx/dist*step;st.y+=dy/dist*step;if(Math.abs(dx)>1)st.flip=dx<0?-1:1}
+ }else if(task.phase==='pick'){
+  const target=remaining[0];
+  if(!target){task.phase='happy';task.phaseT=now;task.until=now+1550;st.hopY=0;return}
+  const dx=target.x-st.x;if(Math.abs(dx)>2)st.flip=dx<0?-1:1;
+  st.pose='idle';st.fps=8;
+  const p=(now-task.phaseT)/250;st.hopY=Math.max(0,Math.sin(Math.min(1,p)*Math.PI))*22;
+  if(p>=0.35&&!target.vac){target.vac=true;target.mode='vac';target.petSt=st;target.t=0;target.sx=target.x;target.sy=target.y}
+  if(p>=1){target.done=true;target.el?.remove();target.dead=true;st.hopY=0;task.got++;task.phaseT=now;
+   for(let k=0;k<4;k++){const s=document.createElement('i');s.className='hf-bit';s.style.background='#ffd45c';(scene.fxLayer||scene.pan).appendChild(s);const ang=k*1.6;scene.fx.push({kind:'bit',el:s,x:st.x,y:st.y-56,vx:Math.cos(ang)*70,vy:Math.sin(ang)*70-40,life:.38,max:.38,seed:k})}
+  }
+ }else if(task.phase==='happy'){
+  st.pose='dance';st.fps=8;st.hopY=Math.max(0,Math.sin((now-task.phaseT)/95))*10;
+  if(task.gainEl){task.gainEl.classList.add('show');task.gainEl.style.left=(st.x-task.gainEl.offsetWidth/2)+'px';task.gainEl.style.top=(st.y-124)+'px'}
+  if(now>=task.until){if(task.gainEl){const g=task.gainEl;setTimeout(()=>g.remove(),450);task.gainEl=null}st.fxTask=null;st.hopY=0;st.path=[];st.until=now+1200+Math.random()*1500;st.pose='idle';st.fps=2.4}
+ }
+}
+
+function stepFarmFx(scene,dt,now){
+ if(!scene.fx||!scene.fx.length)return;
+ const keep=[];
+ for(const it of scene.fx){
+  if(it.dead){it.el?.remove();continue}
+  if(it.kind==='bit'){
+   it.life-=dt;if(it.life<=0){it.el.remove();continue}
+   it.x+=it.vx*dt;it.y+=it.vy*dt;it.vy+=620*dt;
+   it.el.style.transform=`translate3d(${it.x.toFixed(1)}px,${it.y.toFixed(1)}px,0) rotate(${(it.life*300).toFixed(0)}deg)`;
+   it.el.style.opacity=Math.min(1,it.life/it.max*1.6).toFixed(2);
+   keep.push(it);
+  }else if(it.kind==='drop'){
+   if(it.mode==='drop'){
+    it.x+=it.vx*dt;it.y+=it.vy*dt;it.vy+=1180*dt;
+    if(it.y>=it.groundY){it.y=it.groundY;if(Math.abs(it.vy)>80){it.vy=-it.vy*.42;it.vx*=.55}else{it.mode='rest';it.vy=0;it.vx=0}}
+    it.el.style.transform=`translate3d(${it.x.toFixed(1)}px,${it.y.toFixed(1)}px,0)`;
+   }else if(it.mode==='rest'){
+    const bob=Math.sin(now/260+it.seed)*2;
+    it.el.style.transform=`translate3d(${it.x.toFixed(1)}px,${(it.groundY+bob).toFixed(1)}px,0)`;
+   }else if(it.mode==='vac'){
+    it.t=Math.min(1,it.t+dt/.28);const k=it.t*it.t,tx=it.petSt?it.petSt.x:it.sx,ty=it.petSt?it.petSt.y-56:it.sy;
+    const cx=it.sx+(tx-it.sx)*k,cy=it.sy+(ty-it.sy)*k-30*Math.sin(it.t*Math.PI);
+    const sc=1-.62*it.t;
+    it.el.style.transform=`translate3d(${cx.toFixed(1)}px,${cy.toFixed(1)}px,0) scale(${sc.toFixed(2)})`;
+    if(it.t>=1){it.el.remove();it.dead=true;continue}
+   }
+   keep.push(it);
+  }else if(it.kind==='autoCollect'){
+   it.t+=dt;
+   for(const d of it.items){if(d.dead)continue;const p=Math.min(1,Math.max(0,(it.t-.95)/.4));d.mode='vac';d.petSt=null;d.t=p;d.sx=d.x;d.sy=d.y;if(p>=1){d.dead=true;d.el.remove()}}
+   if(it.t<1.5)keep.push(it);
+  }
+ }
+ scene.fx=keep;
+}
+
+function farmGetFrames(pet){
+ const key=`${pet.type}|${pet.outfit||''}|${pet.head||''}`;
+ if(farmFramesCache.has(key))return farmFramesCache.get(key);
+ let res=null;try{if(window.FocusPet3D&&FocusPet3D.buddyFrames)res=FocusPet3D.buddyFrames({id:pet.type,slot:pet.outfit||'',head:pet.head||''})}catch{}
+ if(farmFramesCache.size>32)farmFramesCache.delete(farmFramesCache.keys().next().value);
+ farmFramesCache.set(key,res);return res;
+}
+function garden(plots,guest,pets){
+ const nowMs=Date.now()+serverOffset;if(guest)farmPlot=null;
+ if(farmPlot!==null&&farmPlot>=plots.length)farmPlot=null;
+ const owned=plots.length,buySlot=!guest&&owned<FARM_MAX_PLOTS;
+ const cols=guest&&owned<=3?3:(owned<6?4:owned<=15?5:6),cellCount=owned+(buySlot?1:0),rows=Math.max(1,Math.ceil(cellCount/cols));
+ const gx=10,gy=10,pad=12,cellW=206,cellH=196,meadowCount=Math.max(0,rows*cols-cellCount),landLeft=236,landTop=232,landW=cols*cellW+(cols-1)*gx+pad*2,landH=rows*cellH+(rows-1)*gy+pad*2;
+ const worldW=landLeft+landW+356,worldH=landTop+landH+256,landRight=landLeft+landW,landBottom=landTop+landH;
+ const cells=plots.map((g,i)=>{
+  const ready=!!(g&&g.readyAt<=nowMs),crop=g?CROPS[g.crop||'clover']:'clover';
+  const prog=g?Math.max(0,Math.min(1,(nowMs-g.plantedAt)/(g.readyAt-g.plantedAt))):0;
+  const stage=!g?-1:ready?3:prog<.2?0:prog<.5?1:prog<.9?2:3;
+  const key=g?(g.crop||'clover'):'clover';
+  const plants=g?Array.from({length:6},(_,n)=>{const p=ready?1:Math.max(0,prog-(n%3)*.035-Math.floor(n/3)*.025),st=ready?3:p<.16?0:p<.42?1:p<.78?2:3;return `<span class="crop-sprout stage${st}" style="--i:${n}"><svg viewBox="0 0 32 32" class="crop-svg stage${st}" shape-rendering="crispEdges" aria-hidden="true">${cropArt(key,st)}</svg></span>`}).join(''):'';
+  let action='',label='',op='';
+  if(!g){label=guest?'空地':'空地 · 点我选种';action=guest?'':'farmPlot';op=!guest&&farmPlot===i?'<span class="plot-tag">已选中 · 点旁侧标签播种</span>':''}
+  else{
+   label=`${crop.name} · ${ready?'成熟啦，点击收获':stage===0?'刚播种':stage===1?'发芽了':'生长中'}`;
+   if(!ready)label+=` · 还需${Math.max(1,Math.ceil((g.readyAt-nowMs)/60000))}分钟`;
+   if(g.watered&&!ready)label+=' · 已浇水';
+   if(g.stolen)label+=` · 被偷${g.stolen}次`;
+   if(guest){if(ready&&(g.stolen||0)<2){action='steal';op='<span class="plot-tag">偷1个放入我的仓库</span>'}
+    else if(!ready&&!g.watered){action='water';op='<span class="plot-tag">帮忙浇水 · 提前5分钟</span>'}
+    else op=`<span class="plot-tag">${ready?'今天偷过啦':'已浇过水'}</span>`}
+   else{if(ready){action='harvest';op=`<span class="plot-tag ripe-tag">收获 ×${Math.max(1,2-(g.stolen||0))} 入仓库</span>`}
+    else{action='cropInfo';op=`<span class="plot-tag">${Math.round(prog*100)}% · 点我加速</span>`}}
+  }
+  return `<div class="farm-plot ${g?'planted':'empty'} ${ready?'ripe':''} ${farmPlot===i&&!guest?'picking':''}" data-plot="${i}"><button class="soil" ${action?`data-action="${action}" data-value="${i}"`:''} ${!action?'disabled':''} aria-label="${esc(label)}">${g?`<span class="crop-bed">${plants}</span>`:'<span class="soil-plus">＋</span>'}${g&&!ready?`<span class="plot-bar"><i style="width:${Math.round(prog*100)}%"></i></span>`:''}${g&&g.watered?'<span class="drop">💧</span>':''}</button><p class="plot-info">${esc(label)}</p>${op}</div>`}).join('');
+ const expandCell=buySlot?`<div class="farm-plot farm-plot-buy"><button type="button" class="soil farm-expand-soil" data-action="expandFarm"><span class="farm-expand-plus">＋</span><b>开垦新地</b><span class="farm-expand-cost">${FocusPet3D.iconImg('coin','px')} ${farmPlotCost(owned)} 金币</span></button><p class="plot-info">第 ${owned+1} 块新田</p><span class="plot-tag">点击开垦 · 扩大农场</span></div>`:'';
+ const meadowArt=`<svg viewBox='0 0 32 32' shape-rendering='crispEdges' aria-hidden='true'><path fill='#7db85c' d='M7 25h2v-5H7zM9 25h2v-7H9zM12 25h2v-4h-2zM19 25h2v-6h-2zM21 25h2v-4h-2z'/><path fill='#6aa64b' d='M5 26h22v2H5z'/><rect x='14' y='18' width='3' height='3' fill='#fff4b8'/><rect x='23' y='16' width='2' height='2' fill='#ffc7d8'/></svg>`;
+ const meadows=meadowCount?Array.from({length:meadowCount},()=>`<div class='farm-plot farm-meadow-cell' aria-hidden='true'><div class='meadow-art'>${meadowArt}</div></div>`).join(''):'';
+ const tray=guest?'':`<div class="seed-tray"><div class="seed-tray-head"><b>种子筐</b><span>${FocusPet3D.iconImg('seed','px')} ${d.seeds||0} 粒 · 学习每15分钟得1粒</span></div><div class="seed-row">${Object.entries(CROPS).map(([k,c])=>{const ownedSeeds=d.seedBag?.[k]||0;const ok=ownedSeeds||(d.seeds||0)>=c.seeds,noPlot=farmPlot===null;return `<div class="seed-choice"><button class="seed-btn${ok?'':' seed-lack'}" data-action="${ok?'sow':'seedBuyOpen'}" data-value="${k}" data-seed-tip="${k}" ${noPlot?'disabled':''}><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><b>${c.name}</b><small>${ownedSeeds?'种子袋×'+ownedSeeds:c.seeds?'通用粒×'+c.seeds:'免费'} · ${c.minutes}分钟</small></button><button class="seed-detail" data-action="cropDetail" data-value="${k}" aria-label="查看${c.name}详情">详情 ↗</button></div>`}).join('')}</div><p class="muted">${farmPlot===null?'先点击一块空地，鼠标旁会弹出种子标签，也可在这里选种子。':'正在给 '+(farmPlot+1)+' 号地播种，选一个种子吧。'}</p></div>`;
+ const roamPets=(pets||[]).filter(p=>p&&approved.includes(p.type));
+ return `<div class="farm farm-big"><div class="farm-viewport" data-w="${worldW}" data-h="${worldH}" data-land="${landLeft},${landTop},${landRight},${landBottom}">
+ <div class="farm-pan-layer" style="width:${worldW}px;height:${worldH}px">${farmWorldSvg(worldW,worldH,landLeft,landTop,landRight,landBottom)}<div class="farm-land cols-${cols}" style="left:${landLeft}px;top:${landTop}px;width:${landW}px;height:${landH}px;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},${cellH}px);gap:${gy}px ${gx}px;padding:${pad}px">${cells}${expandCell}${meadows}</div><div class="farm-roam-layer">${roamPets.map(p=>`<button type="button" class="farm-roamer" data-look="${p.type}|${esc(p.outfit||"")}|${esc(p.head||"")}" data-action="farmPetOpen" data-value="${esc(p.id)}" title="按住拖动移动位置 · 点击查看养护" aria-label="查看${esc(p.name)}"><span class="fr-name">${esc(p.name)}</span><img alt="${esc(p.name)}" draggable="false"></button>`).join('')}${farmerHtml(0)}${farmerHtml(1)}</div></div>
+ <div class="farm-cam-tools"><button type="button" class="${farmCam.follow?'active':''}" data-action="farmFollow">${farmCam.follow?'鼠标跟随：开':'鼠标跟随：关'}</button><button type="button" data-action="farmCamReset">回到农田</button><span class="farm-cam-badge">田地 ${owned}/${FARM_MAX_PLOTS}</span></div>
+ <span class="farm-map-hint">${guest?'拜访好友农场 · 移动鼠标或拖动画面逛逛':'按住小人/小猫可拖到农田或草地 · 点草地让分身走过去 · 拖空白处漫游农场'}</span>
+ </div></div>${guest?'':tray+barn()}`;
+}
+function seedCanPlant(k){const c=CROPS[k];return (d.seedBag?.[k]||0)>0||(d.seeds||0)>=(c?.seeds||0)}
+function farmSeedTagsHtml(){
+ return Object.entries(CROPS).map(([k,c])=>{const ownedSeeds=d.seedBag?.[k]||0,ok=seedCanPlant(k);
+  return `<button type="button" class="farm-seed-tag${ok?'':' seed-lack'}" data-action="${ok?'sow':'seedBuyOpen'}" data-value="${k}" data-seed-tip="${k}" aria-disabled="${ok?'false':'true'}"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><span><b>${c.name}</b><small>${ownedSeeds?'种子袋×'+ownedSeeds+' · ':(c.seeds?'通用粒×'+c.seeds+' · ':'免费 · ')}${c.minutes}分</small></span></button>`}).join('');
+}
+function closeFarmSeedPop(){document.getElementById('farmSeedPop')?.remove();hideSeedTip()}
+function openFarmSeedPop(idx,x,y){
+ closeFarmSeedPop();closeFarmCropPop();
+ if(page!=='farm'||!d||idx<0||idx>=d.garden.length||d.garden[idx])return;
+ const pop=document.createElement('div');pop.id='farmSeedPop';pop.dataset.opened=String(Date.now());pop.dataset.plot=String(idx);pop.className='farm-seed-pop';pop.setAttribute('role','dialog');pop.setAttribute('aria-label','选择要播种的植物');
+ pop.innerHTML=`<div class="farm-seed-pop-head"><b>第 ${idx+1} 块空地 · 点标签播种</b><button type="button" class="farm-seed-close" data-action="closeSeedPop" aria-label="关闭选种">×</button></div><div class="farm-seed-pop-grid">${farmSeedTagsHtml()}</div><div class="farm-seed-pop-foot">${FocusPet3D.iconImg('seed','px')} 通用种子 ${d.seeds||0} 粒 · 播种先用种子袋，没有才扣通用粒</div>`;
+ document.body.appendChild(pop);
+ const w=pop.offsetWidth,h=pop.offsetHeight,m=8;let left=x+16,top=y+14;
+ if(left+w>window.innerWidth-m)left=Math.max(m,x-w-14);
+ if(top+h>window.innerHeight-m)top=Math.max(m,window.innerHeight-h-m);
+ pop.style.left=left+'px';pop.style.top=top+'px';
+}
+let seedTipHideId=0,seedTipKey='',seedTipPlot=null;
+function hideSeedTip(){clearTimeout(seedTipHideId);document.getElementById('seedTip')?.remove();seedTipKey=''}
+function scheduleHideSeedTip(){clearTimeout(seedTipHideId);seedTipHideId=setTimeout(()=>{const t=document.getElementById('seedTip');if(t&&!t.matches(':hover'))hideSeedTip()},220)}
+function seedTipHtml(k,plotIdx){
+ const c=CROPS[k];if(!c)return '';
+ const owned=d.seedBag?.[k]||0,gen=d.seeds||0,item=shopItems.find(z=>z.kind==='seed'&&z.crop===k),price=item?item.price:0;
+ const hasPlot=plotIdx!==null&&plotIdx!==undefined&&d.garden[plotIdx]===null;
+ const ok=seedCanPlant(k),free=c.seeds===0;
+ const rows=[`<div class="seed-tip-line"><span>专属种子袋</span><b>${owned} 袋</b></div>`,`<div class="seed-tip-line"><span>通用种子粒</span><b>${gen} 粒</b></div>`];
+ if(free)rows.push(`<div class="seed-tip-line"><span>播种消耗</span><b class="free">免费，不用种子</b></div>`);
+ else rows.push(`<div class="seed-tip-line"><span>播种消耗</span><b>1袋专属袋 或 ${c.seeds}粒通用粒</b></div>`);
+ rows.push(`<div class="seed-tip-line"><span>成熟收获</span><b>${c.minutes}分钟 · 2份卖${cropPrice(k)*2}金币</b></div>`);
+ let foot='';
+ if(ok)foot=`<div class="seed-tip-hint ok">${free?'免费播种，点击种子即可种下':owned?'有专属种子袋，点击优先扣 1 袋':'袋子为 0，点击扣 '+c.seeds+' 粒通用种子'}</div>`;
+ else{
+  const canBuy=!!item;
+  const btns=canBuy?(hasPlot?`<div class="seed-tip-btns"><button type="button" class="seed-tip-buy-main" data-action="seedBuyPlant" data-value="${k}" data-plot="${plotIdx}">✦${price} 购买并种下</button><button type="button" class="seed-tip-buy-sub" data-action="seedBuyOnly" data-value="${k}">只买1袋</button></div>`:`<div class="seed-tip-btns"><button type="button" class="seed-tip-buy-main" data-action="seedBuyOnly" data-value="${k}" style="flex:1">✦${price} 购买1袋（存入种子袋）</button></div>`):'';
+  foot=`${btns}<div class="seed-tip-hint">${d.coins<price?`金币不足（现有 ${d.coins}）`:hasPlot?('点上方按钮买后自动种下'+(gen>=c.seeds?'，也可直接用通用粒':'')):'商店买的种子袋优先用；通用粒来自学习奖励'}</div>`;
+ }
+ return `<div class="seed-tip-head"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><b>${c.name}</b><span class="seed-tip-own ${owned?'has':''}">${owned?`种袋×${owned}`:'无种袋'}</span></div><p class="seed-tip-desc">${cropNotes[k]||''}</p><div class="seed-tip-rows">${rows.join('')}</div>${foot}`;
+}
+let seedTipCursor=null;
+function placeSeedTip(anchor){
+ const tip=document.getElementById('seedTip');if(!tip||!anchor||!anchor.isConnected)return;
+ const r=anchor.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight,m=10;
+ const bx=seedTipCursor?seedTipCursor.x:r.right,by=seedTipCursor?seedTipCursor.y:(r.top+r.height/2);
+ let left=bx+20,top=by-24;
+ if(left+w>window.innerWidth-m)left=bx-w-18;
+ if(left<m){left=Math.min(Math.max(m,bx+14),window.innerWidth-w-m);top=by+20}
+ top=Math.min(Math.max(m,top),window.innerHeight-h-m);
+ tip.style.left=Math.round(left)+'px';tip.style.top=Math.round(top)+'px';
+}
+function showSeedTip(anchor,px,py){
+ const k=anchor?.dataset?.seedTip;if(!k||!CROPS[k]||!d)return;
+ let plotIdx=null;
+ const pop=anchor.closest('#farmSeedPop');
+ if(pop)plotIdx=Number(pop.dataset.plot);
+ else if(anchor.dataset.plot!==undefined&&anchor.dataset.plot!=='')plotIdx=Number(anchor.dataset.plot);
+ else if(farmPlot!==null)plotIdx=farmPlot;
+ if(px!==undefined)seedTipCursor={x:px,y:py};
+ seedTipKey=k;seedTipPlot=plotIdx;
+ let tip=document.getElementById('seedTip');
+ if(!tip){tip=document.createElement('div');tip.id='seedTip';tip.className='seed-tip';tip.setAttribute('role','tooltip');document.body.appendChild(tip)}
+ tip.innerHTML=seedTipHtml(k,plotIdx);
+ clearTimeout(seedTipHideId);
+ placeSeedTip(anchor);
+}
+function refreshSeedSurfaces(k){
+ const pop=document.getElementById('farmSeedPop');
+ if(pop){const grid=pop.querySelector('.farm-seed-pop-grid');if(grid)grid.innerHTML=farmSeedTagsHtml();const foot=pop.querySelector('.farm-seed-pop-foot');if(foot)foot.innerHTML=`${FocusPet3D.iconImg('seed','px')} 通用种子 ${d.seeds||0} 粒 · 播种先用种子袋，没有才扣通用粒`}
+ render();
+}
+document.addEventListener('mouseover',e=>{const a=e.target.closest?.('[data-seed-tip]');if(a){clearTimeout(seedTipHideId);showSeedTip(a,e.clientX,e.clientY)}});
+document.addEventListener('mouseout',e=>{const a=e.target.closest?.('[data-seed-tip]');if(a&&!a.contains(e.relatedTarget)&&!document.getElementById('seedTip')?.contains(e.relatedTarget))scheduleHideSeedTip()});
+document.addEventListener('mouseover',e=>{if(e.target.closest?.('#seedTip'))clearTimeout(seedTipHideId)});
+document.addEventListener('mouseout',e=>{const t=e.target.closest?.('#seedTip');if(t&&!t.contains(e.relatedTarget))scheduleHideSeedTip()});
+window.addEventListener('resize',()=>{if(document.getElementById('seedTip'))hideSeedTip()});
+window.addEventListener('scroll',()=>{const p=document.getElementById('farmSeedPop');if(p&&Date.now()-Number(p.dataset.opened||0)>300)closeFarmSeedPop();else if(document.getElementById('seedTip'))hideSeedTip()},true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){hideSeedTip();closeFarmSeedPop()}});
+
+let cropPopPos={x:0,y:0};
+const speedGrowCost=(mins,maxRem)=>Math.max(1,Math.ceil(Math.max(1,Math.min(mins,maxRem))/2));
+let cropPopLeaveTimer=0;
+function clearCropPopLeave(){clearTimeout(cropPopLeaveTimer);cropPopLeaveTimer=0}
+function closeFarmCropPop(){
+ clearCropPopLeave();
+ document.getElementById('farmCropPop')?.remove();
+ document.querySelectorAll('.farm-plot.crop-pop-open').forEach(el=>el.classList.remove('crop-pop-open'));
+}
+function scheduleCropPopLeave(){
+ clearCropPopLeave();
+ cropPopLeaveTimer=setTimeout(()=>{
+  cropPopLeaveTimer=0;
+  const pop=document.getElementById('farmCropPop');if(!pop)return;
+  const soil=document.querySelector(`.farm-pan-layer .farm-plot[data-plot="${pop.dataset.plot}"] .soil`);
+  if(pop.matches(':hover')||(soil&&soil.matches(':hover')))return;
+  closeFarmCropPop();
+ },230);
+}
+document.addEventListener('mouseout',e=>{
+ const pop=document.getElementById('farmCropPop');if(!pop)return;
+ const soilSel=`.soil[data-action="cropInfo"][data-value="${pop.dataset.plot}"]`;
+ if(!e.target.closest?.('#farmCropPop')&&!e.target.closest?.(soilSel))return;
+ const rt=e.relatedTarget;
+ if(rt&&(rt.closest?.('#farmCropPop')||rt.closest?.(soilSel))){clearCropPopLeave();return}
+ scheduleCropPopLeave();
+});
+document.addEventListener('mouseover',e=>{
+ const pop=document.getElementById('farmCropPop');if(!pop)return;
+ const soilSel=`.soil[data-action="cropInfo"][data-value="${pop.dataset.plot}"]`;
+ if(e.target.closest?.('#farmCropPop')||e.target.closest?.(soilSel))clearCropPopLeave();
+});
+window.addEventListener('blur',()=>closeFarmCropPop());
+function cropPopBodyHtml(idx){
+ const g=d.garden[idx];if(!g)return '';
+ const c=CROPS[g.crop||'clover']||CROPS.clover,key=g.crop||'clover',nowMs=Date.now()+serverOffset;
+ const ready=g.readyAt<=nowMs,prog=Math.max(0,Math.min(1,(nowMs-g.plantedAt)/(g.readyAt-g.plantedAt)));
+ const remMin=Math.max(1,Math.ceil((g.readyAt-nowMs)/60000));
+ const eta=new Date(g.readyAt).toTimeString().slice(0,5);
+ let actionHtml='';
+ if(!ready){
+  const c15=speedGrowCost(15,remMin),cAll=speedGrowCost(remMin,remMin);
+  actionHtml=`<div class="crop-pop-boost-label">${FocusPet3D.iconImg('coin','px')} 金币加速（2分钟=1金币）</div><div class="crop-pop-btns">${remMin>15?`<button type="button" class="crop-boost-step" data-action="speedGrowPlot" data-value="${idx}" data-minutes="15" data-poor="${d.coins<c15?1:0}">加速15分<br><b>✦${c15}</b></button>`:''}<button type="button" class="crop-boost-now" data-action="speedGrowPlot" data-value="${idx}" data-minutes="${remMin}" data-poor="${d.coins<cAll?1:0}">立即成熟<br><b>✦${cAll}</b></button></div>${d.coins<cAll?`<p class="crop-pop-poor">金币不足，现有 ${d.coins} 金币</p>`:''}`;
+ }else{
+  actionHtml=`<button type="button" class="primary crop-pop-harvest" data-action="harvest" data-value="${idx}">已成熟 · 收获 ${Math.max(1,2-(g.stolen||0))} 份入仓</button>`;
+ }
+ return `<div class="crop-pop-head"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(key,3)}</svg><div><b>${c.name}</b><small>第 ${idx+1} 块地 · ${ready?'已成熟':(prog<.2?'刚播种':prog<.5?'发芽了':'生长中')}</small></div><button type="button" class="farm-seed-close" data-action="closeCropPop" aria-label="关闭">×</button></div>
+ <div class="crop-pop-bar"><i style="width:${Math.round(prog*100)}%"></i><span>${Math.round(prog*100)}%</span></div>
+ <div class="seed-tip-rows">${ready?`<div class="seed-tip-line"><span>状态</span><b class="free">成熟啦，随时可收</b></div>`:`<div class="seed-tip-line"><span>剩余时间</span><b>约 ${remMin} 分钟（${eta} 熟）</b></div>`}<div class="seed-tip-line"><span>收获收益</span><b>${Math.max(1,2-(g.stolen||0))}份 · 全卖${cropPrice(key)*Math.max(1,2-(g.stolen||0))}金币</b></div></div>${actionHtml}`;
+}
+function openFarmCropPop(idx,x,y){
+ closeFarmSeedPop();closeFarmCropPop();closeFarmFarmerPop();
+ if(page!=='farm'||!d||idx<0||idx>=d.garden.length||!d.garden[idx])return;
+ cropPopPos={x,y};
+ const pop=document.createElement('div');pop.id='farmCropPop';pop.dataset.opened=String(Date.now());pop.dataset.plot=String(idx);pop.className='farm-crop-pop';pop.setAttribute('role','dialog');pop.setAttribute('aria-label','作物生长详情与金币加速');
+ pop.innerHTML=cropPopBodyHtml(idx);
+ document.body.appendChild(pop);
+ const el=document.querySelector(`.farm-pan-layer .farm-plot[data-plot="${idx}"]`);if(el)el.classList.add('crop-pop-open');
+ const w=pop.offsetWidth,h=pop.offsetHeight,m=8;let left=x+16,top=y-12;
+ if(left+w>window.innerWidth-m)left=Math.max(m,x-w-14);
+ if(top+h>window.innerHeight-m)top=Math.max(m,window.innerHeight-h-m);
+ pop.style.left=left+'px';pop.style.top=top+'px';
+}
+window.addEventListener('scroll',()=>{const cp=document.getElementById('farmCropPop');if(cp&&Date.now()-Number(cp.dataset.opened||0)>300)closeFarmCropPop()},true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeFarmCropPop()});
+
+const nowFarmer=()=>performance.now();
+function mountFarmScene(){
+ const vp=document.querySelector('#content .farm-viewport');if(!vp)return;
+ if(farmSceneRef&&farmSceneRef.vp===vp&&vp.isConnected)return;
+ const w=+vp.dataset.w,h=+vp.dataset.h,[landLeft,landTop,landRight,landBottom]=vp.dataset.land.split(',').map(Number);
+ const dec=farmDecor(landLeft,landTop,landRight,landBottom,w,h);
+ const pan=vp.querySelector('.farm-pan-layer');
+ const fxLayer=document.createElement('div');fxLayer.className='farm-fx-layer';pan.appendChild(fxLayer);
+ for(const st0 of farmActors.values())if(st0&&st0.fxTask)st0.fxTask=null;
+ const petList=[...vp.querySelectorAll('.farm-roamer')].map(el=>{const [type,outfit,head]=el.dataset.look.split('|');const pet=(page==='farm'&&d?d.pets:[]).find(p=>p.id===el.dataset.value)||{id:el.dataset.value,type:+type,outfit,head,name:el.querySelector('.fr-name')?.textContent||''};return{el,img:el.querySelector('img'),pet}});
+ const rightPathX=dec.rightPathX+14,bottomPathY=dec.bottomPathY+13,topPathY=dec.topPathY+13;
+ const farmerPaths=[[[166,topPathY],[rightPathX,topPathY],[rightPathX,bottomPathY],[166,bottomPathY]],[[rightPathX,bottomPathY],[166,bottomPathY],[166,topPathY],[rightPathX,topPathY]]];
+ const meLook0=myFarmerLook();
+ if(!myFarmerSt||myFarmerSt.mapW!==w||myFarmerSt.mapH!==h){const fx=Math.max(166,Math.round((166+landLeft-44)/2));myFarmerSt={x:fx,y:Math.round((topPathY+bottomPathY)/2),flip:1,path:[],speed:60,until:performance.now()+5000,mapW:w,mapH:h,emote:'',emoteUntil:0,bubble:'',bubbleUntil:0}}
+ if(!npcFarmerSt||npcFarmerSt.mapW!==w||npcFarmerSt.mapH!==h){npcFarmerSt={path:farmerPaths[1],seg:0,x:farmerPaths[1][0][0],y:farmerPaths[1][0][1],init:true,emoteUntil:0,bubble:'',bubbleUntil:0,flip:1,mapW:w,mapH:h}}
+ const farmers=[...vp.querySelectorAll('[data-farmer]')].map((el,i)=>({el,isMe:el.dataset.farmer==='0',path:farmerPaths[0],seg:0,x:166,y:topPathY,init:false,lookKey:'',bubTxt:null,svgWrap:el.querySelector('.ff-svg-wrap')}));
+ closeFarmFarmerPop();
+ const blocks=[[landLeft,landTop,landRight,landBottom,22],[dec.pondX,dec.pondY,dec.pondX+192,dec.pondY+164,16],[dec.signX,dec.signY,dec.signX+256,dec.signY+88,16],[dec.hayX,dec.hayY,dec.hayX+76,dec.hayY+68,14],[18,22,142,162,14]];
+ const inBlock=(x,y,extra=0)=>x<44||x>w-44||y<60||y>h-48||blocks.some(([x0,y0,x1,y1,m])=>x>x0-m-extra&&x<x1+m+extra&&y>y0-m-extra&&y<y1+m+extra);
+ const hardBlock=(x,y,extra=0)=>x<44||x>w-44||y<60||y>h-48||blocks.slice(1).some(([x0,y0,x1,y1,m])=>x>x0-m-extra&&x<x1+m+extra&&y>y0-m-extra&&y<y1+m+extra);
+ const S=40,gx0=58,gy0=62,nx=Math.floor((w-116)/S)+1,ny=Math.floor((h-118)/S)+1;
+ const walk=new Uint8Array(nx*ny),nodes=[];
+ for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const x=gx0+i*S,y=gy0+j*S;if(!inBlock(x,y)){walk[j*nx+i]=1;nodes.push({x,y,i:j*nx+i})}}
+ const nearestNode=(x,y)=>{let best=nodes[0],bd=1e12;for(const n of nodes){const d=(n.x-x)**2+(n.y-y)**2;if(d<bd){bd=d;best=n}}return best};
+ const route=(fx,fy,tx,ty)=>{
+  if(!nodes.length)return[];
+  const start=nearestNode(fx,fy),goal=nearestNode(tx,ty);
+  if(start.i===goal.i)return[{x:tx,y:ty}];
+  const prev=new Int32Array(nx*ny).fill(-1),q=new Int32Array(nx*ny);let qh=0,qt=0;q[qt++]=start.i;prev[start.i]=start.i;
+  const dirs=[1,-1,nx,-nx];
+  while(qh<qt){const cur=q[qh++];if(cur===goal.i)break;const cx=cur%nx;for(const d of dirs){if((d===1&&cx===nx-1)||(d===-1&&cx===0))continue;const nxt=cur+d;if(nxt<0||nxt>=nx*ny||!walk[nxt]||prev[nxt]!==-1)continue;prev[nxt]=cur;q[qt++]=nxt}}
+  if(prev[goal.i]===-1)return[];
+  const out=[];let c=goal.i;while(c!==start.i){out.push({x:gx0+(c%nx)*S,y:gy0+Math.floor(c/nx)*S});c=prev[c]}
+  out.reverse();if(Math.hypot(fx-start.x,fy-start.y)>8)out.unshift({x:start.x,y:start.y});return out;
+ };
+ const randomGoal=(st)=>{for(let k=0;k<24;k++){const n=nodes[Math.random()*nodes.length|0];if(n&&Math.hypot(n.x-st.x,n.y-st.y)>130)return n}return nodes[Math.random()*nodes.length|0]};
+ const roams=petList.map(({el,img,pet},idx)=>{
+  let st=farmActors.get(pet.id);
+  const needReset=!st||!st.ok||hardBlock(st.x,st.y,-4)||st.mapW!==w||st.mapH!==h||!nodes.length;
+  if(!nodes.length){st=st||{};st.x=100;st.y=h-80;st.path=[]}
+  else if(needReset){
+   const near=[...nodes].filter(n=>n.x>landLeft-150&&n.x<landLeft+820&&n.y>landTop-20&&n.y<landBottom+215);
+   const pool=near.length>=petList.length?near:nodes;
+   let p=pool[(idx*Math.max(1,Math.floor(pool.length/Math.max(1,petList.length))))%pool.length];
+   st={x:p.x,y:p.y,flip:st?.flip||1};
+   st.path=[];st.mode='idle';st.until=performance.now()+400+idx*450+Math.random()*900;st.pose='idle';st.fps=2.4;st.speed=70;st.mapW=w;st.mapH=h;st.ok=true;
+   farmActors.set(pet.id,st);
+  }
+  st.path=(st.path||[]).filter(pt=>!inBlock(pt.x,pt.y,-4));
+  return{el,img,pet,st,frames:null,framesKey:''};
+ });
+ const maxX=Math.max(0,w-vp.clientWidth),maxY=Math.max(0,h-vp.clientHeight),clampCam=()=>{farmCam.tx=Math.max(0,Math.min(maxX,farmCam.tx));farmCam.ty=Math.max(0,Math.min(maxY,farmCam.ty))};
+ farmCam.homeX=Math.max(0,Math.min(maxX,landLeft-236));
+ farmCam.homeY=Math.max(0,Math.min(maxY,landTop-170));
+ if(farmCam.initW!==w||farmCam.initH!==h){farmCam.tx=farmCam.homeX;farmCam.ty=farmCam.homeY;if(!farmCam.settled){farmCam.x=farmCam.tx;farmCam.y=farmCam.ty}farmCam.initW=w;farmCam.initH=h}
+ clampCam();
+ const scene={vp,pan,w,h,roams,route,landBox:[landLeft,landTop,landRight,landBottom],fx:[],fxLayer};farmSceneRef=scene;
+ let drag=null;
+ const onMove=e=>{
+  if(!vp.isConnected){cleanup();return}
+  if(!drag||e.pointerId!==drag.id){if(e.target&&vp.contains(e.target)&&farmCam.follow&&!e.target.closest('.farm-cam-tools')&&performance.now()>farmCam.manualUntil){const r=vp.getBoundingClientRect();if(r.width>0&&r.height>0){farmCam.tx=((e.clientX-r.left)/r.width)*maxX;farmCam.ty=((e.clientY-r.top)/r.height)*maxY;clampCam()}}return}
+  const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;
+  if(Math.abs(dx)+Math.abs(dy)>8){drag.moved=true;vp.classList.add('dragging')}
+  if(drag.moved){farmCam.manualUntil=performance.now()+2500;farmCam.tx=drag.bx-dx;farmCam.ty=drag.by-dy;clampCam()}
+ };
+ const onUp=e=>{if(drag&&e.pointerId===drag.id){if(drag.moved){farmCam.suppress=true;setTimeout(()=>{farmCam.suppress=false},80)}drag=null;vp.classList.remove('dragging')}cleanup()};
+ const cleanup=()=>{window.removeEventListener('pointermove',onMove);window.removeEventListener('pointerup',onUp);window.removeEventListener('pointercancel',onUp)};
+ vp.addEventListener('pointerdown',e=>{
+  if(e.button!==0||e.pointerType==='touch')return;if(e.target.closest('.farm-cam-tools'))return;
+  drag={sx:e.clientX,sy:e.clientY,bx:farmCam.tx,by:farmCam.ty,moved:false,id:e.pointerId};
+  window.addEventListener('pointermove',onMove);window.addEventListener('pointerup',onUp);window.addEventListener('pointercancel',onUp);
+ });
+ vp.addEventListener('pointermove',e=>{if(drag||e.pointerType==='touch')return;if(farmCam.follow&&!e.target.closest('.farm-cam-tools,button')&&performance.now()>farmCam.manualUntil){const r=vp.getBoundingClientRect();if(r.width>0&&r.height>0){farmCam.tx=((e.clientX-r.left)/r.width)*maxX;farmCam.ty=((e.clientY-r.top)/r.height)*maxY;clampCam()}}});
+ vp.addEventListener('pointerleave',()=>{farmCam.manualUntil=performance.now()+300});
+ vp.addEventListener('pointerdown',e=>{if(!e.target.closest('.farm-farmer-me'))closeFarmFarmerPop()});
+ vp.addEventListener('click',e=>{
+  if(farmCam.suppress||page!=='farm'||!myFarmerSt||!nodes.length)return;
+  if(e.target.closest('button,.farm-plot,.farm-cam-tools'))return;
+  const pr=pan.getBoundingClientRect(),tx=e.clientX-pr.left,ty=e.clientY-pr.top;
+  const goal=nearestNode(Math.max(60,Math.min(w-60,tx)),Math.max(70,Math.min(h-55,ty)));
+  if(!goal)return;
+  const st=myFarmerSt;st.emoteUntil=0;st.path=route(st.x,st.y,goal.x,goal.y);st.speed=132;st.until=nowFarmer()+9000;
+  const dot=document.createElement('i');dot.className='ff-walk-dot';dot.style.left=goal.x+'px';dot.style.top=goal.y+'px';fxLayer.appendChild(dot);setTimeout(()=>dot.remove(),700);
+ });
+ vp.addEventListener('click',e=>{if(farmCam.suppress){farmCam.suppress=false;e.preventDefault();e.stopPropagation()}},true);
+  let actorDrag=null;
+  const stopActorDragEvents=()=>{window.removeEventListener('pointermove',onActorMove);window.removeEventListener('pointerup',onActorUp);window.removeEventListener('pointercancel',onActorUp)};
+  const findActorSt=el=>{
+   if(el.classList.contains('farm-farmer-me'))return myFarmerSt?{st:myFarmerSt,kind:'me'}:null;
+   if(el.classList.contains('farm-farmer-npc'))return npcFarmerSt?{st:npcFarmerSt,kind:'npc'}:null;
+   const r=roams.find(r=>r.el===el);return r?{st:r.st,kind:'pet'}:null;
+  };
+  const clampActorPos=(st,x,y)=>{
+   x=Math.max(58,Math.min(w-52,x));y=Math.max(78,Math.min(h-52,y));
+   const ok=(px,py)=>!hardBlock(px,py,-8);
+   if(ok(x,y))return{x,y};
+   if(ok(x,st.y))return{x,y:st.y};
+   if(ok(st.x,y))return{x:st.x,y};
+   return{x:st.x,y:st.y};
+  };
+  const onActorMove=e=>{
+   if(!actorDrag)return;
+   if(!vp.isConnected){onActorUp({type:'pointercancel'});return}
+   if(e.pointerId!==undefined&&e.pointerId!==actorDrag.id)return;
+   const dx=e.clientX-actorDrag.sx,dy=e.clientY-actorDrag.sy;
+   if(!actorDrag.moved&&Math.hypot(dx,dy)>6){actorDrag.moved=true;actorDrag.el.classList.add('actor-dragging');vp.classList.add('actor-grabbing');closeFarmFarmerPop();closeFarmCropPop();closeFarmSeedPop();hideSeedTip()}
+   if(!actorDrag.moved)return;
+   farmCam.manualUntil=performance.now()+1800;
+   const pr=pan.getBoundingClientRect(),st=actorDrag.st;
+   const pos=clampActorPos(st,e.clientX-pr.left-actorDrag.offX,e.clientY-pr.top-actorDrag.offY);
+   if(Math.abs(pos.x-st.x)>0.5||Math.abs(pos.y-st.y)>0.5){if(Math.abs(pos.x-st.x)>1.5)st.flip=pos.x<st.x?-1:1;st.x=pos.x;st.y=pos.y;st.dragMoveT=performance.now()}
+  };
+  const onActorUp=e=>{
+   if(!actorDrag)return;
+   if(e.type!=='pointercancel'&&e.pointerId!==undefined&&e.pointerId!==actorDrag.id)return;
+   const{el,st,moved,kind}=actorDrag;
+   st.dragging=false;el.classList.remove('actor-dragging');vp.classList.remove('actor-grabbing','actor-pressing');
+   if(moved){
+    farmCam.suppress=true;setTimeout(()=>{farmCam.suppress=false},160);
+    const now=performance.now();
+    if(kind==='me'){st.path=[];st.until=now+25000;st.bubble='这里风景不错！';st.bubbleUntil=now+2200}
+    else if(kind==='npc'){st.custom=true;st.queue=[];st.until=now+20000}
+    else{st.path=[];st.mode='idle';st.pose='idle';st.fps=2.4;st.until=now+20000+Math.random()*8000}
+   }
+   actorDrag=null;stopActorDragEvents();
+  };
+  vp.addEventListener('pointerdown',e=>{
+   if(e.button!==0)return;
+   const el=e.target.closest('.farm-farmer, .farm-roamer');
+   if(!el||!vp.contains(el))return;
+   const found=findActorSt(el);if(!found||!found.st)return;
+   e.stopPropagation();
+   const{st,kind}=found,pr=pan.getBoundingClientRect();
+   if(st.fxTask){const tk=st.fxTask;if(tk.gainEl)tk.gainEl.remove();for(const it of(tk.items||[]))if(!it.done){it.dead=true;it.el?.remove()}st.fxTask=null}
+   st.hopY=0;st.path=[];st.dragging=true;st.dragMoveT=0;if(kind==='npc')st.custom=true;vp.classList.add('actor-pressing');
+   actorDrag={el,st,kind,sx:e.clientX,sy:e.clientY,offX:e.clientX-pr.left-st.x,offY:e.clientY-pr.top-st.y,moved:false,id:e.pointerId};
+   farmCam.manualUntil=performance.now()+1800;
+   window.addEventListener('pointermove',onActorMove);window.addEventListener('pointerup',onActorUp);window.addEventListener('pointercancel',onActorUp);
+  },true);
+
+ if(farmRaf)cancelAnimationFrame(farmRaf);
+ let last=performance.now();
+ const loop=now=>{
+  if(!vp.isConnected||farmSceneRef!==scene){farmRaf=0;return}
+  const dt=Math.min(.06,Math.max(.001,(now-last)/1000));last=now;
+  const k=Math.min(1,dt*9);farmCam.x+=(farmCam.tx-farmCam.x)*k;farmCam.y+=(farmCam.ty-farmCam.y)*k;
+  pan.style.transform=`translate3d(${-farmCam.x.toFixed(1)}px,${-farmCam.y.toFixed(1)}px,0)`;
+  for(const r of roams){
+   const st=r.st;
+   if(!r.framesKey||r.framesKey!==`${r.pet.type}|${r.pet.outfit||''}|${r.pet.head||''}`){
+    r.framesKey=`${r.pet.type}|${r.pet.outfit||''}|${r.pet.head||''}`;r.frames=farmGetFrames(r.pet);
+   }
+       if(st.dragging){st.pose=now-(st.dragMoveT||0)<130?'walk':'idle';st.fps=st.pose==='walk'?10:2.4;st.mode='idle'}
+    else if(st.fxTask){runPetFxTask(scene,r,dt,now)}
+   else if(st.path&&st.path.length){
+    const t=st.path[0],dx=t.x-st.x,dy=t.y-st.y,dist=Math.hypot(dx,dy),step=st.speed*dt;
+    if(dist<=step+1){st.x=t.x;st.y=t.y;st.path.shift();if(!st.path.length){st.mode='idle';st.pose=Math.random()<.22?'dance':'idle';st.fps=st.pose==='dance'?6:2.4;st.until=now+1400+Math.random()*2800}}
+    else{st.x+=dx/dist*step;st.y+=dy/dist*step;if(Math.abs(dx)>1.5)st.flip=dx<0?-1:1;st.pose='walk'}
+   }else if(now>=st.until&&nodes.length){
+    const goal=randomGoal(st);st.path=route(st.x,st.y,goal.x,goal.y);
+    const run=Math.random()<.28;st.speed=run?128:58+Math.random()*22;st.fps=run?11:7;
+    if(!st.path.length)st.until=now+800;
+   }
+   r.el.style.transform=`translate3d(${(st.x-44).toFixed(1)}px,${(st.y-90-(st.hopY||0)).toFixed(1)}px,0)`;r.el.style.zIndex=10+Math.round(st.y/8);
+   const f=Math.floor(now/1000*st.fps);
+   if(r.frames&&r.frames.urls){const list=r.frames.urls[st.pose]||r.frames.urls.idle;const u=list&&list[f%list.length];if(u&&r.img.dataset.k!==r.framesKey+'|'+st.pose+'|'+(f%list.length)){r.img.src=u;r.img.dataset.k=r.framesKey+'|'+st.pose+'|'+(f%list.length)}}
+   r.img.style.transform=st.flip<0?'scaleX(-1)':'';
+  }
+  for(const f of farmers){
+   if(f.isMe){
+    const st=myFarmerSt;if(!st)continue;
+     let moving=false,hop=0;
+     if(st.dragging){moving=now-(st.dragMoveT||0)<130}
+     else if(st.emoteUntil>now){
+     st.pose=FARMER_EMOTES[st.emote]?.pose||'idle';
+     if(st.pose==='dance')hop=Math.abs(Math.sin(now/140))*7;else if(st.pose==='love')hop=Math.max(0,Math.sin(now/95))*11;
+    }else if(st.path&&st.path.length){
+     const t=st.path[0],dx=t.x-st.x,dy=t.y-st.y,dist=Math.hypot(dx,dy),step=st.speed*dt;
+     if(dist<=step+1){st.x=t.x;st.y=t.y;st.path.shift();if(!st.path.length)st.until=now+7000+Math.random()*5000}
+     else{st.x+=dx/dist*step;st.y+=dy/dist*step;if(Math.abs(dx)>1.5)st.flip=dx<0?-1:1;moving=true}
+    }else if(now>=st.until&&nodes.length){
+     const goal=randomGoal(st);st.path=route(st.x,st.y,goal.x,goal.y);st.speed=54+Math.random()*16;
+     st.until=now+3500+Math.random()*4500;if(!st.path.length)st.until=now+1200;
+    }
+    const look=myFarmerLook(),lk=look.char+'|'+look.outfit+'|'+look.hat;
+    if(f.lookKey!==lk){f.svgWrap.innerHTML=farmerSvgHtml(look);f.lookKey=lk}
+    f.el.classList.toggle('face-left',st.flip<0);f.el.classList.toggle('walking',moving);
+    f.el.classList.toggle('pose-wave',st.emoteUntil>now&&st.pose==='wave');
+    f.el.classList.toggle('pose-dance',st.emoteUntil>now&&st.pose==='dance');
+    f.el.classList.toggle('pose-love',st.emoteUntil>now&&st.pose==='love');
+    f.el.style.transform=`translate3d(${(st.x-24).toFixed(1)}px,${(st.y-68-hop).toFixed(1)}px,0)`;f.el.style.zIndex=30+Math.round(st.y/8);
+    const btxt=st.bubbleUntil>now?st.bubble:'';
+    if(f.bubTxt!==btxt){f.bubTxt=btxt;const bub=f.el.querySelector('.ff-bubble');bub.textContent=btxt;bub.style.display=btxt?'block':'none'}
+    continue;
+   }
+   const st=npcFarmerSt;if(!st)continue;
+    let moving=false;
+    if(st.dragging){moving=now-(st.dragMoveT||0)<130}
+    else if(st.emoteUntil<=now){
+     if(st.custom){
+      if(st.queue&&st.queue.length){const t=st.queue[0],dx=t.x-st.x,dy=t.y-st.y,dist=Math.hypot(dx,dy),step=(st.speed||48)*dt;if(dist<=step+1){st.x=t.x;st.y=t.y;st.queue.shift();if(!st.queue.length)st.until=now+9000+Math.random()*8000}else{st.x+=dx/dist*step;st.y+=dy/dist*step;if(Math.abs(dx)>1)st.flip=dx<0?-1:1;moving=true}}
+      else if(now>=(st.until||0)){const goal=randomGoal(st);st.queue=route(st.x,st.y,goal.x,goal.y);st.until=now+6000;if(!st.queue.length)st.until=now+2000}
+     }else{
+      const a=st.path[st.seg%st.path.length],b=st.path[(st.seg+1)%st.path.length];
+      if(!st.init){st.x=a[0];st.y=a[1];st.init=true}
+      const dx=b[0]-st.x,dy=b[1]-st.y,dist=Math.hypot(dx,dy),step=46*dt;
+      if(dist<=step){st.seg=(st.seg+1)%st.path.length;st.x=b[0];st.y=b[1]}else{st.x+=dx/dist*step;st.y+=dy/dist*step}
+      moving=dist>1;if(Math.abs(dx)>1)st.flip=dx<0?-1:1;
+     }
+    }
+   f.el.classList.toggle('face-left',st.flip<0);f.el.classList.toggle('walking',moving);
+   f.el.classList.toggle('pose-wave',st.emoteUntil>now);
+   f.el.style.transform=`translate3d(${(st.x-24).toFixed(1)}px,${(st.y-68).toFixed(1)}px,0)`;f.el.style.zIndex=30+Math.round(st.y/8);
+   const btxt=st.bubbleUntil>now?st.bubble:'';
+   if(f.bubTxt!==btxt){f.bubTxt=btxt;const bub=f.el.querySelector('.ff-bubble');bub.textContent=btxt;bub.style.display=btxt?'block':'none'}
+  }
+  stepFarmFx(scene,dt,now);
+  farmRaf=requestAnimationFrame(loop);
+ };
+ farmRaf=requestAnimationFrame(loop);
+}
+function visitKindSvg(kind){
+ if(kind==='gift')return `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 20.2s-7.2-4.5-7.2-9.7c0-2.3 1.7-3.8 3.7-3.8 1.5 0 2.7.8 3.5 2 .8-1.2 2-2 3.5-2 2 0 3.7 1.5 3.7 3.8 0 5.2-7.2 9.7-7.2 9.7z" fill="#f06490"/><circle cx="8.2" cy="9.5" r="1.1" fill="#ffd6e4"/></svg>`;
+ if(kind==='steal')return `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 20v-7.5" stroke="#4b9a68" stroke-width="2.2" stroke-linecap="round"/><path d="M12 13.5C7 13.5 4.5 10.6 4.5 6.5c4.2 0 7.5 2.6 7.5 7z" fill="#82ce93"/><path d="M12 15.5c0-4.2 3-7 7.5-7 0 3.8-2.8 7-7.5 7z" fill="#56b67b"/><rect x="7" y="19" width="10" height="1.8" rx=".9" fill="#e3cfa8"/></svg>`;
+ return `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3.2s-6.3 7-6.3 11a6.3 6.3 0 0 0 12.6 0c0-4-6.3-11-6.3-11z" fill="#59b6ee"/><path d="M9 14.2a3.1 3.1 0 0 0 3 3.1" stroke="#e5f6ff" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="15.5" cy="10.5" r="1" fill="#bfe6ff"/></svg>`;
+}
+function visitTimeLabel(t){
+ const dt=new Date(t),now=new Date(),diff=now.getTime()-dt.getTime(),pad=n=>String(n).padStart(2,'0'),hm=`${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+ if(diff>=0&&diff<60000)return '刚刚';
+ const d0=new Date(now);d0.setHours(0,0,0,0);const dayStart=d0.getTime();
+ if(dt.getTime()>=dayStart)return `今天 ${hm}`;
+ if(dt.getTime()>=dayStart-86400000)return `昨天 ${hm}`;
+ return `${dt.getMonth()+1}月${dt.getDate()}日 ${hm}`;
+}
+function visitLog(v){
+ const list=(Array.isArray(v)?v:[]).slice().reverse();
+ if(!list.length)return `<div class="vl-empty"><span class="vl-empty-ico"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 20v-8" stroke="#5aa874" stroke-width="2.2" stroke-linecap="round"/><path d="M12 13C6.5 13 4 9.5 4 5c4.5 0 8 2.8 8 8z" fill="#8fd39f"/><path d="M12 15c0-4.5 3-8 8-8 0 4.5-3 8-8 8z" fill="#6ec288"/></svg></span><div class="vl-empty-txt"><b>还没有好友来访互动</b><p>去好友家园串门送祝福或浇水，这里就会留下温暖足迹啦。</p></div><button type="button" class="soft vl-go" data-page="friends">去拜访好友</button></div>`;
+ return `<div class="vl-grid">${list.map(x=>{const k=x.kind==='gift'?'gift':x.kind==='steal'?'steal':'water',tag=k==='gift'?'祝福':k==='steal'?'偷菜':'浇水',act=k==='gift'?'送来了一份温暖的祝福':k==='steal'?`偷走了你的${esc(x.crop||'作物')}`:'帮忙给田地浇了水，谢谢照顾';return `<div class="vl-item vk-${k}"><div class="vl-ico">${visitKindSvg(k)}</div><div class="vl-body"><div class="vl-line1"><b>${esc(x.name||'好友')}</b><span class="vl-tag">${tag}</span></div><div class="vl-act">${act}</div></div><div class="vl-time" title="${esc(new Date(x.time).toLocaleString('zh-CN'))}">${visitTimeLabel(x.time)}</div></div>`}).join('')}</div>`;
+}
+function visitLogPanelHtml(v,friendPage=false){
+ const list=Array.isArray(v)?v:[],n=list.length,cGift=list.filter(x=>x.kind==='gift').length,cWater=list.filter(x=>x.kind==='water').length,cSteal=list.filter(x=>x.kind==='steal').length;
+ const chips=[cGift?`<span class="vl-chip vc-gift">祝福 ${cGift}</span>`:'',cWater?`<span class="vl-chip vc-water">浇水 ${cWater}</span>`:'',cSteal?`<span class="vl-chip vc-steal">偷菜 ${cSteal}</span>`:''].join('');
+ return `<section class="panel visit-log vl-panel"><div class="vl-head"><div class="vl-title"><span class="vl-title-ico"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z" fill="#f2c15c"/><path d="M12 4L4 10.5h16z" fill="#f08a8a"/><rect x="10.4" y="15" width="3.2" height="6" fill="#fff6df"/></svg></span><div><h3>来访记录</h3><p>${friendPage?'最近来 TA 家园串门的伙伴':'好友来家园串门的温暖足迹'}</p></div></div>${n?`<div class="vl-summary"><div class="vl-chips">${chips}</div><span class="vl-total">共 <b>${n}</b> 条足迹</span></div>`:''}</div>${visitLog(list)}</section>`;
+}
+function rank(){return `<div class="rank-page"><div class="section-title section-title-group"><div><div class="eyebrow">HALL OF FOCUS</div><h2>学习风云榜</h2></div><p>专注每满 1 分钟积 1 分，每完整完成一份规划额外 +50 分。</p></div><div class="panel rank-panel"><div class="rank-panel-head"><div class="rk-title"><span class="rk-title-badge">榜</span><div><h3>小镇积分榜</h3><small>专注积累的每一分，都会在这里被看见</small></div></div><div class="tabs rk-tabs"><button data-action="rankPeriod" data-value="all" class="${rankPeriod==='all'?'selected':''}">累计榜</button><button data-action="rankPeriod" data-value="week" class="${rankPeriod==='week'?'selected':''}">近 7 天</button></div></div><div id="socialBody"><p class="rk-placeholder">正在读取榜单…</p></div></div></div>`}
+function friends(){return `<div class="friends-page"><div class="section-title section-title-group"><div><div class="eyebrow">REALM OF FRIENDS</div><h2>好友家园</h2></div><p>与好友结契，拜访萌宠家园，互赠祝福。</p></div><div class="panel wx-panel fr-panel"><div class="fr-panel-hero"><div class="fr-hero-left"><span class="fr-hero-badge">微信圈</span><div><h3>微信好友谁在用</h3><p>看看哪些伙伴正在专注学习，串门拜访或送上鼓励</p></div></div><div class="actions"><button type="button" class="fr-btn-outline ${userWx?'wx-bound':''}" data-action="bindWx">${userWx?'已绑定微信 ✓':'绑定我的微信'}</button><button type="button" class="fr-btn-mint" data-action="refreshWx">刷新状态</button></div></div><div class="my-fpid-bar fr-fpid-bar"><div class="fr-fpid-main"><span class="fpid-label">我的专属 ID</span><b id="myFpidText">${esc(userFpid)}</b><button type="button" class="fr-copy-btn" data-action="copyFpid">复制</button></div><span class="fr-fpid-note">名字唯一，支持 8 位专属 ID 精准找人 · 展示本服务器真实伙伴的在线与专注状态</span></div><form id="wxSearch" class="task-form fr-search-form"><span class="fr-search-ico">${FR_SEARCH_SVG}</span><input id="wxQueryInput" placeholder="搜索微信昵称或 8 位专属 ID" value="${esc(wxQuery)}"><button class="fr-btn-search" type="submit">搜索伙伴</button>${wxQuery?'<button type="button" class="fr-btn-reset" data-action="clearWxQuery">清空</button>':''}</form><div id="wxSocialBody"><p class="rk-placeholder">正在读取伙伴动态…</p></div></div><div class="panel fr-panel fr-friend-panel"><div class="fr-friend-head"><div><div class="eyebrow">FRIENDS LIST &amp; SEARCH</div><h3>好友名录与添加</h3></div><span class="fr-hint-chip">互赠祝福 · 串门照料</span></div><form id="friendSearch" class="task-form fr-search-form"><span class="fr-search-ico">${FR_SEARCH_SVG}</span><input id="friendQuery" placeholder="输入好友昵称，搜索添加新朋友" value="${esc(friendQuery)}"><button class="fr-btn-search" type="submit">搜索</button><button type="button" class="fr-btn-reset" data-action="friendReset">我的好友</button></form><div id="socialBody"><p class="rk-placeholder">正在读取…</p></div></div></div>`}
+function visit(){return `<div class="section-title"><button class="outline" data-page="friends">← 返回好友</button><h2 style="margin-top:12px">拜访家园</h2></div><div id="socialBody">正在读取…</div>`}
+async function social(){const p=page,el=$('socialBody');if(!el)return;try{
+ if(p==='rank'){
+  const x=await api('rank?period='+rankPeriod);if(page!==p||!el.isConnected)return;
+  const my=x.me||{score:0,bonus:0,seconds:0},myIdx=x.rows.findIndex(r=>r.id===user),myPt=(d.pets[0]&&d.pets[0].type)||0,maxScore=x.rows.length?Math.max(1,x.rows[0].score):1;
+  const hero=`<div class="rank-my-score rk-hero"><div class="rk-hero-left">${socialAvatarHtml({avatar:d.avatar,petType:myPt})}<div><small>我的当前积分（${rankPeriod==='week'?'近7天':'累计'}） · ${myIdx>=0?'当前第 '+(myIdx+1)+' 名':'暂未上榜'}</small><strong>${my.score}<em> 分</em></strong></div></div><div class="rk-hero-stats"><div><b>${duration(my.seconds)}</b><small>专注时长</small></div><div><b>${my.plansDone||0} 次</b><small>规划完成</small></div><div><b>+${my.bonus}</b><small>规划加分</small></div></div></div>`;
+  const medal=i=>i===0?'<svg viewBox="0 0 32 32" width="26" height="26" shape-rendering="crispEdges"><path fill="#f6c84b" d="M4 8h4v4h4V8h8v4h4V8h4v12H4z"/><path fill="#c98a2a" d="M6 20h20v4H6z"/></svg>':'';
+  const pod=x.rows.slice(0,3).map((r,i)=>`<div class="pod-card pod-${i+1} ${r.id===user?'me':''}"><div class="pod-crown">${i===0?medal(0):`<span class="pod-rank-num r${i+1}">TOP ${i+1}</span>`}</div><div class="pod-ava">${socialAvatarHtml(r)}</div><b class="pod-name">${esc(r.name)}${r.id===user?'<em class="me-tag">我</em>':''}</b><div class="pod-score"><strong>${r.score}</strong><small>积分</small></div><div class="pod-meta">学习 ${r.count} 次 · 规划加分 +${r.bonus||0}</div><div class="pod-pedestal">${i+1}</div></div>`).join('');
+  const rest=x.rows.slice(3).map((r,idx)=>{const i=idx+3,pct=Math.max(3,Math.round(r.score/maxScore*100));return `<div class="rk-row ${r.id===user?'me':''}"><span class="rk-no">${String(i+1).padStart(2,'0')}</span>${socialAvatarHtml(r)}<div class="rk-info"><b>${esc(r.name)}${r.id===user?'<em class="me-tag">我</em>':''}</b><small>${r.count} 次学习 · 规划加分 <b>+${r.bonus||0}</b></small></div><div class="rk-bar"><i style="width:${pct}%"></i></div><div class="rk-score"><div><strong>${r.score}</strong><span>分</span></div><small>${duration(r.seconds)}</small></div></div>`}).join('');
+  el.innerHTML=hero+(pod?`<div class="rank-podium">${pod}</div>`:'')+(rest?`<div class="rk-list-head"><span>全部上榜伙伴</span><small>积分条按榜首比例显示</small></div><div class="rk-list">${rest}</div>`:'')+(!x.rows.length?'<p class="empty">暂时没有排行数据</p>':'');
+ }else if(p==='friends'){
+  const x=await api('friends?q='+encodeURIComponent(friendQuery));if(page!==p||!el.isConnected)return;
+  const relTxt=r=>r.relation==='friend'?'已是好友':r.relation==='received'?'收到好友申请':r.relation==='sent'?'等待对方确认':'可申请添加';
+  el.innerHTML=(x.rows.length?`<div class="fr-list-meta"><span>显示 <b>${x.rows.length}</b> 位伙伴</span></div><div class="fr-friend-grid">`+x.rows.map(r=>`<div class="fr-friend-card rel-${esc(r.relation)}"><div class="fr-card-main"><div class="fr-ava-wrap">${socialAvatarHtml(r)}</div><div class="fr-info"><b class="fr-name">${esc(r.name)}</b><div class="fr-id-row"><span class="id-chip">ID ${esc(r.fpid||'')}</span></div></div></div><div class="fr-friend-rel"><span class="fr-rel-badge ${esc(r.relation)}">${relTxt(r)}</span><small>累计专注 ${Math.floor((r.seconds||0)/60)} 分钟 · ${r.pets||0} 只萌宠</small></div>${wxActionHtml(r)}</div>`).join('')+`</div>`:`<div class="fr-empty"><img src="${FocusPet3D.portrait(1)}" alt=""><b>${friendQuery?'没有找到这位昵称的伙伴':'好友列表还是空的'}</b><p>${friendQuery?'换个昵称关键词试试，也可以在上方微信圈按专属 ID 查找。':'在搜索框输入对方昵称发送好友申请，通过后就能互相拜访家园啦。'}</p></div>`);
+ }else if(p==='visit'){
+  let x=await api('home?id='+encodeURIComponent(visitId));if(page!==p||!el.isConnected)return;el.innerHTML=`<div class="panel room-banner"><div><div class="eyebrow">VISITING FRIENDS</div><h2>${esc(x.user.name)} 的家园</h2><p>${duration(x.user.seconds)} · ${x.user.pets} 只萌宠</p></div><div class="scene">${art(x.pets[0]?.type||0,x.pets[0]?.seconds||3600,true,x.pets[0])}</div></div><div class="cards">${x.pets.map(p=>`<article class="panel pet-card"><div class="scene">${art(p.type,p.seconds,false,p)}</div><h3>${esc(p.name)}</h3><p>${`Lv.${level(p)}`} · 亲密度 ${p.mood}</p><button class="soft" data-action="gift" data-value="${esc(p.id)}">赠送祝福 +5</button></article>`).join('')||'<p class="muted">好友尚未领养萌宠</p>'}</div>${garden(x.garden,true,x.pets)}${visitLogPanelHtml(x.visits,true)}`;mountFarmScene()}
+ }catch(e){if(el.isConnected)el.textContent=e.message}}
+const J_MOODS=['充实','平静','开心','加油','疲惫','治愈'],J_TOPICS=['期末复习','考研打卡','英语单词','编程学习','阅读时光','早起学习','自律日常','治愈瞬间'],J_PROMPTS=['今天最有成就感的一件事是……','今天终于学明白了一个之前卡住的知识点：','虽然有点累，但让我感到开心的是……','今天专注下来，我发现自己的节奏是……','明天打算优先完成……'];
+function fmtJTime(ts){const diff=Date.now()+serverOffset-ts;if(diff<60000)return'刚刚';if(diff<3600000)return Math.max(1,Math.floor(diff/60000))+' 分钟前';const dt=new Date(ts),dkey=isoDayKey(dt),hm=String(dt.getHours()).padStart(2,'0')+':'+String(dt.getMinutes()).padStart(2,'0');return (dkey===isoDayKey()?'今天':dkey===isoDayKey(Date.now()-86400000)?'昨天':`${dt.getMonth()+1}月${dt.getDate()}日`)+' '+hm}
+function fmtDayLabel(ds){const dt=new Date(ds+'T12:00:00');return `${dt.getMonth()+1}月${dt.getDate()}日 · 周${'日一二三四五六'[dt.getDay()]}`}
+function jFocusText(sec){return sec<60?`${sec} 秒`:`${Math.floor(sec/60)} 分钟`}
+function jCanEdit(ds){return (Date.parse(isoDayKey())-Date.parse(ds))/86400000<=7}
+function isCustomAv(av){return typeof av==='string'&&av.startsWith('data:image/')}
+function avatarImgSrc(av,fallbackPt=0){
+ if(typeof av==='string'&&av.startsWith('pet:')){const n=Number(av.slice(4));return FocusPet3D.portrait(Number.isInteger(n)&&n>=0?n:0)}
+ if(isCustomAv(av))return av;
+ return FocusPet3D.portrait(fallbackPt||0);
+}
+function findJPost(pid){return journalPosts.find(x=>x.id===pid)||(profileData?.rows||[]).find(x=>x.id===pid)}
+function journalComposerInner(){
+ const today=isoDayKey(),day=journalEditDay||today,updating=journalTodayDone&&day===today&&journalDraft===(journalMeta?.myToday?.content||'');
+ return `<div class="j-comp-head"><div><span class="eyebrow">MY DAILY NOTE</span><h3>${day===today?'写下今天的学习心得':'补写这一天的心得'}</h3></div><div class="j-comp-tools"><span class="j-date-chip">${fmtDayLabel(day)}</span><button type="button" class="link" data-action="journalPrompt">灵感一句</button></div></div>
+ ${journalEditDay&&journalEditDay!==today?`<div class="j-editing-note">正在补记 ${journalEditDay} <button type="button" class="link" data-action="journalBackToday">回到今天</button></div>`:''}
+ <div class="j-mood-row"><span class="j-row-label">今天的心情</span><div class="j-moods">${J_MOODS.map(m=>`<button type="button" class="j-mood ${journalMood===m?'selected':''}" data-mood="${m}" data-action="journalMood" data-value="${m}"><i></i>${m}</button>`).join('')}</div></div>
+ <textarea id="journalText" class="j-editor" maxlength="500" rows="4" placeholder="今天学了什么？有什么收获、卡点或小情绪，都可以写在这里…">${esc(journalDraft)}</textarea>
+ <div class="j-comp-meta"><span>发布后与同伴互相鼓励，友善交流</span><span class="j-count"><b id="jCount">${journalDraft.length}</b>/500</span></div>
+ <div class="j-topic-row"><span class="j-row-label">加个话题（最多 3 个）</span><div class="j-topics">${J_TOPICS.map(t=>`<button type="button" class="j-tagpick ${journalTags.includes(t)?'selected':''}" data-action="journalTagPick" data-value="${t}">#${t}</button>`).join('')}</div></div>
+ <div class="j-comp-foot"><small class="muted">同一天再次发布会更新当天这篇心得，已有点赞和评论会保留</small><button type="button" class="primary" data-action="journalPublish">${updating?'更新今日心得':'发布到广场'}</button></div>`;
+}
+function journalCardHtml(p){
+ const pt=[0,1,2,3,4,5,6,12].includes(p.petType)?p.petType:0,mood=p.mood||'平静';
+ return `<article class="panel j-card" id="jcard-${p.id}">
+ <div class="j-card-top" data-mood="${esc(mood)}"><div class="j-author"><button type="button" class="j-ava j-ava-btn" data-action="openProfile" data-value="${esc(p.uid)}" title="进入 ${esc(p.name)} 的个人主页"><img class="${isCustomAv(p.avatar)?'custom':''}" src="${avatarImgSrc(p.avatar,pt)}" alt=""></button><div class="j-aname"><div class="j-name-line"><button type="button" class="j-name-btn" data-action="openProfile" data-value="${esc(p.uid)}" title="进入 ${esc(p.name)} 的个人主页">${esc(p.name)}</button>${p.mine?'<em class="j-me">我</em>':''}</div><small>${fmtJTime(p.created)}${p.day?` · 记录 ${p.day.slice(5).replace('-','/')}`:''}</small></div></div><span class="j-mood-pill" data-mood="${esc(mood)}">${esc(mood)}</span></div>
+ <div class="j-card-body"><div class="j-text">${esc(p.content)}</div>${p.tags&&p.tags.length?`<div class="j-card-tags">${p.tags.map(t=>`<button type="button" data-action="journalTagFilter" data-value="${esc(t)}" class="${journalTag===t?'on':''}">#${esc(t)}</button>`).join('')}</div>`:''}${p.focusSec>0?`<div class="j-focus-stat"><img class="px" src="${FocusPet3D.icon('clock')}" alt=""><span>这一天专注了 <b>${jFocusText(p.focusSec)}</b></span></div>`:''}</div>
+ <div class="j-card-foot"><div class="j-react"><button type="button" class="j-like ${p.liked?'liked':''}" data-action="journalLike" data-value="${p.id}" aria-pressed="${p.liked}"><span class="j-heart">${p.liked?'♥':'♡'}</span><b>${p.likeCount}</b><span class="j-like-word">${p.liked?'已赞':'点赞'}</span></button><button type="button" class="j-cbtn" data-action="journalFocusInput" data-value="${p.id}" aria-label="写评论">评论 <b>${p.commentCount}</b></button></div>${p.mine?`<div class="j-own">${jCanEdit(p.day)?`<button type="button" class="link" data-action="journalEdit" data-value="${p.id}">编辑</button>`:''}<button type="button" class="link j-del" data-action="journalDelete" data-value="${p.id}">删除</button></div>`:''}</div>
+ <div class="j-comments" id="jc-${p.id}">${journalCommentsInner(p)}</div></article>`;
+}
+function journalCommentsInner(p){
+ const list=(p.comments||[]).map(c=>`<div class="j-comment"><button type="button" class="j-cava" data-action="openProfile" data-value="${esc(c.uid)}" title="查看 ${esc(c.name)} 的个人主页"><img class="${isCustomAv(c.avatar)?'custom':''}" src="${avatarImgSrc(c.avatar,0)}" alt=""></button><div class="j-cmain"><div class="j-chead"><button type="button" class="j-cname" data-action="openProfile" data-value="${esc(c.uid)}" title="进入 ${esc(c.name)} 的个人主页">${esc(c.name)}</button><small>${fmtJTime(c.at)}</small>${(p.mine||c.uid===user)?`<button type="button" class="j-cdel" data-action="journalDelComment" data-value="${p.id}|${c.id}" title="删除这条评论" aria-label="删除这条评论">×</button>`:''}</div><div class="j-ctext">${esc(c.text)}</div></div></div>`).join('');
+ return `${list?`<div class="j-clist">${list}</div>`:''}<div class="j-cinput"><input type="text" id="jin-${p.id}" data-jcomment="${p.id}" maxlength="200" placeholder="写下一句鼓励或共鸣…" aria-label="发表评论"><button type="button" class="soft j-send" data-action="journalCommentSend" data-value="${p.id}">发送</button></div>`;
+}
+function journalSideHtml(m){
+ const [y,mo]=m.today.split('-').map(Number),start=(new Date(y,mo-1,1).getDay()+6)%7,days=new Date(y,mo,0).getDate(),dset=new Set(m.myDays||[]);
+ let cells=['一','二','三','四','五','六','日'].map(w=>`<span class="j-cal-w">${w}</span>`).join('');for(let i=0;i<start;i++)cells+='<span></span>';
+ for(let n=1;n<=days;n++){const ds=`${y}-${String(mo).padStart(2,'0')}-${String(n).padStart(2,'0')}`,has=dset.has(ds);cells+=has?`<button type="button" class="j-cal-d has${ds===m.today?' today':''}${journalDayFilter===ds?' picked':''}" data-action="journalDayFilter" data-value="${ds}" title="查看 ${ds} 的记录">${n}<i></i></button>`:`<span class="j-cal-d${ds===m.today?' today':''}">${n}</span>`}
+ const tags=(m.tagCounts&&m.tagCounts.length?m.tagCounts.map(t=>`<button type="button" class="j-side-tag ${journalTag===t.tag?'on':''}" data-action="journalTagFilter" data-value="${esc(t.tag)}">#${esc(t.tag)}<small>${t.count}</small></button>`).join(''):J_TOPICS.slice(0,6).map(t=>`<button type="button" class="j-side-tag" data-action="journalTagFilter" data-value="${t}">#${t}</button>`).join(''));
+ return `<section class="panel j-side-card"><div class="panel-head"><h3>我的心得日历</h3><span class="tag">${mo} 月</span></div><div class="j-cal">${cells}</div><div class="j-cal-legend"><span><i></i>当天有心得</span><small>累计 ${m.myTotal} 天 · 连续 ${m.myStreak} 天</small></div><p class="j-cal-tip">点击带绿点的日期，只看那一天发布的心得。</p></section><section class="panel j-side-card"><div class="panel-head"><h3>大家都在聊</h3></div><div class="j-side-tags">${tags}</div></section><section class="panel j-side-card j-warm"><b>今天也很棒，继续保持</b><p>写心得不必长篇大论，三五句复盘也很珍贵。看到别人的心得时，留一句鼓励，也许正好给了对方坚持下去的力量。</p></section>`;
+}
+function journal(){
+ return `<section class="journal-hero"><div class="jh-main"><span class="eyebrow jh-eyebrow">DAILY NOTES · 每日心得手账</span><h2>把今天的努力写下来</h2><p>学习结束后来这里留一小段话吧。记录复盘、收获和心情，也给正在一起努力的同伴点一个赞。</p><div class="jh-date"><span class="j-dot"></span>${fmtDayLabel(isoDayKey())}<small>每天一小段，写给坚持的自己</small></div></div><div class="jh-stats" id="jHeroStats"><div class="js-today"><b>—</b><small>今日心得篇数</small></div><div class="js-total"><b>—</b><small>广场累计篇数</small></div><div class="js-streak"><b>—</b><small>我的连续天数</small></div></div><span class="jh-paw" aria-hidden="true"><svg viewBox="0 0 64 64" width="96" height="96"><path d="M10 16h20c4 0 6 2 6 4v28c0-2-2-4-6-4H10z" fill="#f3b75b"/><path d="M54 16H34c-4 0-6 2-6 4v28c0-2 2-4 6-4h20z" fill="#f7ca77"/><rect x="28" y="18" width="8" height="30" fill="#e29b3d"/><rect x="14" y="23" width="14" height="3" rx="1" fill="#fff3d4"/><rect x="14" y="30" width="14" height="3" rx="1" fill="#fff3d4"/><rect x="36" y="23" width="14" height="3" rx="1" fill="#fff3d4"/></svg></span></section>
+  <div class="journal-layout"><div class="journal-maincol"><section class="panel j-composer" id="jComposerBox">${journalComposerInner()}</section><div class="j-feedbar"><div class="tabs"><button data-action="journalFilter" data-value="all" class="${journalFilter==='all'?'selected':''}">心得广场</button><button data-action="journalFilter" data-value="mine" class="${journalFilter==='mine'?'selected':''}">只看我的</button></div><div class="j-filter-chips">${journalTag?`<button type="button" class="j-active-filter" data-action="journalTagFilter" data-value="">#${esc(journalTag)} ×</button>`:''}${journalDayFilter?`<button type="button" class="j-active-filter" data-action="journalDayFilter" data-value="">${journalDayFilter} ×</button>`:''}<button type="button" class="outline j-refresh" data-action="journalRefresh">刷新</button></div></div><div class="j-grid" id="journalFeed"><p class="muted j-loading">正在翻开大家的手账…</p></div><div class="j-more-wrap" id="jMoreWrap" hidden><button type="button" class="outline" data-action="journalMore">加载更多心得</button></div></div><aside class="journal-side" id="journalSide"><section class="panel j-side-card"><h3>我的心得日历</h3><p class="muted">正在读取…</p></section></aside></div>`;
+}
+async function loadJournal(more=false){
+ const seq=++journalReqSeq;if(page!=='journal')return;
+ try{
+  const m=await api(`journal?filter=${journalFilter}&offset=${more?journalOffset:0}&tag=${encodeURIComponent(journalTag)}&day=${encodeURIComponent(journalDayFilter)}`);
+  if(seq!==journalReqSeq||page!=='journal'||!$('journalFeed'))return;
+  journalMeta=m;if(m.myToday)journalTodayDone=true;
+  if(!journalHydrated&&!journalDirty){journalDraft=m.myToday?m.myToday.content:'';journalMood=m.myToday?.mood||'充实';journalTags=m.myToday?[...m.myToday.tags]:[];journalHydrated=true;if($('jComposerBox'))$('jComposerBox').innerHTML=journalComposerInner()}
+  if(more){journalPosts=[...journalPosts,...m.rows];$('journalFeed').insertAdjacentHTML('beforeend',m.rows.map(journalCardHtml).join(''))}
+  else{journalPosts=m.rows;$('journalFeed').innerHTML=m.rows.map(journalCardHtml).join('')||`<div class="j-empty"><b>${journalDayFilter?'这一天没有找到心得':journalFilter==='mine'?'你还没有写过心得':'心得广场还很安静'}</b><p>${journalDayFilter?'换个日期看看，或者当天补写一段。':'写下今天学习后的一小段心得，成为第一个分享的人吧。'}</p><button type="button" class="primary" data-action="journalBackComposer">${journalDayFilter?'看看其他心得':'写今天的心得'}</button></div>`}
+  journalOffset=m.nextOffset;if($('jMoreWrap'))$('jMoreWrap').hidden=!m.hasMore;
+  if($('jHeroStats'))$('jHeroStats').innerHTML=`<div class="js-today"><b>${m.todayCount}</b><small>今日心得篇数</small></div><div class="js-total"><b>${m.totalCount}</b><small>广场累计篇数</small></div><div class="js-streak"><b>${m.myStreak}</b><small>我的连续天数</small></div>`;
+  if($('journalSide'))$('journalSide').innerHTML=journalSideHtml(m);
+ }catch(e){if($('journalFeed')&&seq===journalReqSeq)$('journalFeed').innerHTML=`<div class="empty">${esc(e.message)}</div>`}
+}
+async function sendJournalComment(pid){
+ const inp=$('jin-'+pid);if(!inp)return;const txt=inp.value.trim();if(!txt){toast('先写点评论内容');inp.focus();return}
+ const r=await api('journal',{op:'comment',id:pid,text:txt}),p=findJPost(pid);
+ if(p){p.comments=r.comments;p.commentCount=r.commentCount}
+ const box=$('jc-'+pid);if(box)box.innerHTML=journalCommentsInner(p||{id:pid,name:'',mine:profileData?.isMe||false,comments:r.comments});
+ const cb=document.querySelector(`.j-cbtn[data-value="${pid}"] b`);if(cb)cb.textContent=r.commentCount;
+ if(profileData&&page==='profile'){profileData.stats.commentTotal+=1;if($('hpStatComments'))$('hpStatComments').textContent=profileData.stats.commentTotal}
+ $('jin-'+pid)?.focus();
+}
+function openProfilePage(uid){
+ if(!uid)return;if(page!=='profile')profileBack=page;
+ profileUid=uid;profileData=null;page='profile';window.scrollTo(0,0);render();
+}
+function profilePage(){return `<div id="profileRoot"><p class="muted j-loading">正在打开个人主页…</p></div>`}
+async function loadProfilePage(){
+ const seq=++profileReqSeq,uid=profileUid||user;if(!$('profileRoot'))return;
+ try{
+  const m=await api('profile?id='+encodeURIComponent(uid));
+  if(seq!==profileReqSeq||page!=='profile'||!$('profileRoot'))return;
+  profileData=m;profileUid=m.profile.id;$('profileRoot').innerHTML=profileHomeHtml(m);
+ }catch(e){if($('profileRoot')&&seq===profileReqSeq)$('profileRoot').innerHTML=`<section class="panel hp-empty"><b>${esc(e.message)}</b><p><button type="button" class="outline" data-action="profileBack">← 返回上一页</button></p></section>`}
+}
+function profileHomeHtml(m){
+ const p=m.profile,st=m.stats,isMe=m.isMe,avKey=isCustomAv(p.avatar)?'custom':p.avatar;
+ const joined=new Date(p.joined),jText=`${joined.getFullYear()} 年 ${joined.getMonth()+1} 月加入`;
+ const avInner=`<img class="${isCustomAv(p.avatar)?'custom':''}" src="${avatarImgSrc(p.avatar,p.petType)}" alt="${esc(p.name)} 的头像">`;
+ const avHtml=isMe?`<button type="button" class="hp-ava-box hp-ava-btn" data-action="avatarUploadBtn" title="点击上传新头像">${avInner}<span class="hp-ava-badge">更换头像</span></button>`:`<div class="hp-ava-box">${avInner}</div>`;
+ let friendBtns='';
+ if(!isMe){
+  if(p.friendRel==='friend')friendBtns=`<button type="button" class="primary" data-action="visit" data-value="${esc(p.id)}">拜访 TA 的家园 →</button>`;
+  else if(p.friendRel==='none')friendBtns=`<button type="button" class="soft" data-action="friendAdd" data-value="${esc(p.id)}">+ 加为好友</button>`;
+  else friendBtns=`<span class="tag">${p.friendRel==='sent'?'好友申请已发送':'收到 TA 的好友申请'}</span>`;
+ }
+ const statTiles=st.publicStudy?`<div class="hp-stat hl-gold"><b>${duration(st.seconds)}</b><small>累计专注</small></div><div class="hp-stat"><b>${st.count}</b><small>专注次数</small></div>`:`<div class="hp-stat hl-gold"><b>${st.totalDays} 天</b><small>记录天数</small></div>`;
+ const petsHtml=m.pets.length?m.pets.map(pt=>`<div class="hp-pet"><div class="hp-pet-stage">${art(pt.type,pt.seconds,false,pt)}</div><div class="hp-pet-meta"><b>${esc(pt.name)}</b><small>${esc(species[pt.type]?.name||'伙伴')} · Lv.${level(pt)}</small></div></div>`).join(''):`<p class="muted tiny">${isMe?'还没有领养伙伴，去学习领养第一只吧。':st.publicStudy?'TA 还没有领养萌宠伙伴。':'TA 设置了隐私保护，伙伴信息不公开。'}</p>`;
+ const editCard=isMe?`<section class="panel hp-side-card hp-edit-card"><div class="panel-head"><h3>头像与个性签名</h3><span class="tag">仅本人可见此设置</span></div><p class="muted tiny hp-edit-tip">上传 JPG / PNG / WebP 图片，会自动裁成正方形小头像；更换后社区帖子、历史评论和右上角头像同步更新。</p><button type="button" class="primary full" data-action="avatarUploadBtn">上传本地图片做头像 ↥</button><small class="hp-sub-label">或者选一只像素伙伴当头像</small><div class="hp-pet-ava-grid">${[0,1,2,3,4,5,6,12].map(t=>`<button type="button" class="hp-pet-ava ${avKey==='pet:'+t?'on':''}" data-action="avatarPreset" data-value="${t}" title="${esc(species[t].name)}"><span class="hp-pet-thumb"><img src="${FocusPet3D.portrait(t)}" alt=""></span><span class="hp-pet-label">${esc(species[t].name)}</span></button>`).join('')}</div><button type="button" class="link hp-reset-ava" data-action="avatarDefault">恢复默认（跟随当前伙伴）</button><label class="hp-bio-label" for="bioInput">个性签名</label><textarea id="bioInput" class="hp-bio-input" maxlength="60" rows="2" placeholder="写一句签名介绍自己，最多 60 字…">${esc(p.bio||'')}</textarea><button type="button" class="soft full" data-action="bioSave">保存个性签名</button></section>`:'';
+ return `<div class="hp-topbar"><button type="button" class="outline" data-action="profileBack">← 返回</button><div class="hp-crumb"><span class="eyebrow">PERSONAL SPACE</span><b>${esc(p.name)} 的个人主页</b></div>${isMe?'<button type="button" class="soft" data-page="journal">去写今日心得 →</button>':''}</div>
+ <section class="panel hp-hero"><div class="hp-hero-deco">HP</div>${avHtml}<div class="hp-info"><div class="hp-name-row"><h2>${esc(p.name)}</h2>${isMe?'<em class="j-me">我</em>':''}<span class="hp-online ${p.online?'on':''}">${p.online?'● 在线':'○ 离线'}</span></div><p class="hp-bio">${p.bio?esc(p.bio):(isMe?'你还没有写个性签名，可在右侧「头像与个性签名」里写一句介绍自己的话～':'这位同学很低调，还没有写个性签名。')}</p><div class="hp-meta"><span class="hp-chip">专属 ID：<b>${esc(p.fpid)}</b></span><button type="button" class="link hp-copy-id" data-action="copyProfileFpid" data-value="${esc(p.fpid)}">复制 ID</button><span class="hp-chip plain">${jText}</span></div></div>${friendBtns?`<div class="hp-hero-actions">${friendBtns}</div>`:''}</section>
+ <section class="hp-stats">${statTiles}<div class="hp-stat hl-mint"><b>${st.postCount}</b><small>心得篇数</small></div><div class="hp-stat"><b id="hpStatLikes">${st.likeTotal}</b><small>收获点赞</small></div><div class="hp-stat"><b id="hpStatComments">${st.commentTotal}</b><small>收到评论</small></div><div class="hp-stat"><b>${st.streak} 天</b><small>连续记录</small></div></section>
+ <div class="hp-layout"><div class="hp-maincol"><div class="hp-section-head"><div><span class="eyebrow">DAILY NOTES</span><h3>${isMe?'我的心得手账':'TA 的学习手账'}</h3></div><span class="tag">共 ${m.postsTotal} 篇</span></div><div class="hp-posts">${m.rows.length?m.rows.map(journalCardHtml).join(''):`<div class="panel hp-empty"><b>这里还没有写下心得</b><p>${isMe?'去「每日心得」写下今天的第一段学习心得吧。':'TA 还没有发布过每日学习心得。'}</p>${isMe?'<button type="button" class="primary" data-page="journal">去写今天的记录 →</button>':''}</div>`}</div></div>
+ <aside class="hp-sidecol">${editCard}<section class="panel hp-side-card"><div class="panel-head"><h3>${isMe?'我的萌宠伙伴':'TA 的萌宠伙伴'}</h3><span class="tag">${st.publicStudy?m.petsTotal+' 只':'未公开'}</span></div><div class="hp-pets">${petsHtml}</div>${m.petsTotal>m.pets.length?`<p class="muted tiny" style="margin:8px 0 0">仅展示前 6 只伙伴${isMe?`，<button type="button" class="link" data-page="room">去家园看全部 →</button>`:''}</p>`:''}</section><section class="panel hp-side-card hp-tip-card"><b>${isMe?'个人主页小贴士':'来都来了，互相鼓励一下吧'}</b><p>${isMe?'在社区里点任何人的名字或头像，都能来到 TA 的个人主页；你的主页也会展示签名、学习足迹和写过的所有心得。':'在 TA 的心得下面点一个赞、留一句温暖的评论，一起坚持学习会更有动力。'}</p></section></aside></div>`;
+}
+async function handleAvatarFile(file){
+ if(!/^image\/(png|jpeg|webp)$/.test(file.type)){toast('请上传 JPG、PNG 或 WebP 格式的图片');return}
+ if(file.size>10*1024*1024){toast('图片太大了，请选择 10MB 以内的图片');return}
+ run(async()=>{
+  const url=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(Error('图片读取失败'));r.readAsDataURL(file)});
+  const img=await new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(Error('图片解析失败，请换一张图片'));im.src=url});
+  const S=200,cv=document.createElement('canvas');cv.width=S;cv.height=S;const cx=cv.getContext('2d'),side=Math.min(img.width,img.height);
+  cx.fillStyle='#fdfbf3';cx.fillRect(0,0,S,S);cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality='high';
+  cx.drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,S,S);
+  let out=cv.toDataURL('image/png');
+  if(out.length>240000)out=cv.toDataURL('image/jpeg',0.85);
+  if(out.length>280000)out=cv.toDataURL('image/jpeg',0.7);
+  await act('profileUpdate',{avatar:out});
+  header();if($('modal').open)showProfile();
+  if(page==='profile')await loadProfilePage();else if(page==='journal')loadJournal();
+ });
+}
+function render(){if(!d)return;const oldView=$('content').querySelector('.fitting .model3d,.dashboard6 .model3d'),angle=FocusPet3D.getView(oldView);header();$('content').innerHTML=({focus,room,farm:farmPage,dex,stats,tasks,settings,rank,friends,visit,shop,journal,profile:profilePage}[page]||focus)();if(typeof syncHeroBubble==='function')syncHeroBubble();const nextView=$('content').querySelector('.fitting .model3d,.dashboard6 .model3d');if(nextView&&angle&&nextView.dataset.pet3d===oldView.dataset.pet3d)FocusPet3D.restore(nextView,angle);if(page==='farm')mountFarmScene();if(page==='focus'){dashRank();dashJournalBrief();ciPrefetch();if($('minutes'))$('minutes').onchange=e=>{minutes=Math.max(1,Math.min(720,Number(e.target.value)||25));e.target.value=minutes;tick()};$('subject').oninput=e=>subject=e.target.value;$('petChoice').onchange=e=>{choice=e.target.value;render()};tick()}if(page==='tasks'){$('planPasteForm').onsubmit=e=>{e.preventDefault();const text=$('planPasteText').value.trim();if(!text)return toast('请先粘贴计划内容');run(async()=>{await act('planImport',null,{fileName:'粘贴的计划文本',text,date:planDate});render()})};const dz=$('planDropZone');dz.ondragover=e=>{e.preventDefault();dz.classList.add('dragging')};dz.ondragleave=()=>dz.classList.remove('dragging');dz.ondrop=e=>{e.preventDefault();dz.classList.remove('dragging');importPlanFile(e.dataTransfer?.files?.[0])}};if(page==='friends'){$('friendSearch').onsubmit=e=>{e.preventDefault();friendQuery=$('friendQuery').value.trim();render()};const ws=$('wxSearch');if(ws)ws.onsubmit=e=>{e.preventDefault();wxQuery=$('wxQueryInput').value.trim();loadWxSocial()};loadWxSocial()}if(['rank','friends','visit'].includes(page))social();if(page==='journal')loadJournal();if(page==='profile')loadProfilePage()}
+function tick(){if(!d)return;refreshPlanTimeViews();const a=d.active,s=elapsed(a);if(a?.mode==='down'&&s>=a.target){if(!busy)run(async()=>{const old=a.choice;await act('finish');choice=old.startsWith('new:')?(d.pets.at(-1)?.id||'new:0'):old;render()});return}if(page!=='focus'||!$('clock'))return;const p=selected(),lv=level(p),xp=p.xp||0,base=60*(lv-1)**2,next=60*lv**2;$('clock').textContent=clock(a?(a.mode==='down'?a.target-s:s):mode==='down'?minutes*60:0);$('clockHint').textContent=a?(a.started?'正在专注 · 已学习 '+clock(s):'已暂停 · '+clock(s)):'每一秒，都有收获';$('timerStatus').textContent=a?(a.started?'专注中':'已暂停'):'准备开始';$('ring').setAttribute('stroke-dashoffset',String(691.15*(1-(a?Math.min(1,s/(a.mode==='down'?a.target:1500)):0))));$('petStage').textContent=p.id?'Lv.'+lv:'等待领养';$('growthLabel').textContent=`${xp-base} / ${next-base} XP`;$('growthBar').style.width=Math.max(0,Math.min(100,(xp-base)/(next-base)*100))+'%';$('growthText').textContent=p.id?`距离 Lv.${lv+1} 还需 ${next-xp} XP`:'完成首次学习后领养伙伴';}
+function careReact(a){const view=$('modal').querySelector('.model3d');if(!view)return;const effects={feed:'好吃！',train:'经验提升',bath:'洗干净啦！',rest:'休息一下',touch:'喜欢你',play:'真开心！'};if(!effects[a])return;window.FocusPet3D.play(view,a);const stage=view.querySelector('.model-stage');let e=document.createElement('div');e.className='care-effect';e.textContent=effects[a];stage.append(e);e.animate([{opacity:0,transform:'translate(-50%, 6px)'},{opacity:1,transform:'translate(-50%, -15px)',offset:.25},{opacity:1,offset:.7},{opacity:0,transform:'translate(-50%, -48px)'}],{duration:1600}).onfinish=()=>e.remove();if(a==='bath'){for(let i=0;i<9;i++){let b=document.createElement('i');b.className='bath-bubble';b.style.left=(15+i*8)+'%';b.style.top=(56+(i%3)*9)+'%';stage.append(b);b.animate([{opacity:0,transform:'translateY(0)'},{opacity:.9,offset:.25},{opacity:0,transform:'translateY(-90px)'}],{duration:1300+i*70}).onfinish=()=>b.remove()}}}
+const careNames={feed:'投喂',train:'能量训练',touch:'抚摸',play:'玩耍',bath:'洗澡',rest:'休息'};
+function careIconHtml(ico,cls='px big'){if(ico==='moon')return `<svg class="care-moon ${cls}" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true"><path fill="#232848" d="M11 0h1v1h-1zM10 1h1v1h-1zM12 1h1v1h-1zM3 2h3v1h-3zM9 2h1v1h-1zM13 2h1v1h-1zM2 3h1v1h-1zM6 3h1v1h-1zM10 3h1v1h-1zM12 3h1v1h-1zM1 4h1v1h-1zM5 4h1v1h-1zM11 4h1v1h-1zM0 5h1v1h-1zM5 5h1v1h-1zM0 6h1v1h-1zM5 6h1v1h-1zM0 7h1v1h-1zM5 7h1v1h-1zM0 8h1v1h-1zM5 8h1v1h-1zM0 9h1v1h-1zM6 9h2v1h-2zM1 10h1v1h-1zM8 10h1v1h-1zM1 11h1v1h-1zM9 11h1v1h-1zM2 12h2v1h-2zM8 12h1v1h-1zM4 13h4v1h-4z"/><path fill="#bfa8f5" d="M3 3h3v1h-3zM2 4h3v1h-3zM4 5h1v1h-1zM4 6h1v1h-1zM4 7h1v1h-1zM4 8h1v1h-1zM4 9h2v1h-2zM2 10h6v1h-6zM2 11h7v1h-7zM4 12h4v1h-4z"/><path fill="#e4dbff" d="M1 5h3v1h-3zM1 6h3v1h-3zM1 7h3v1h-3zM1 8h3v1h-3zM1 9h3v1h-3z"/><path fill="#ffd86b" d="M11 1h1v1h-1zM10 2h3v1h-3zM11 3h1v1h-1z"/></svg>`;return FocusPet3D.iconImg(ico,cls)}
+function careMeter(name,val,cls='',ico='heart'){const v=Number(val)||0,pct=Math.max(0,Math.min(100,v));return `<div class="care-meter ${cls}"><div class="cm-top"><span class="cm-lab">${careIconHtml(ico,'')}${name}</span><b>${v}/100</b></div><div class="progress"><i style="width:${pct}%"></i></div></div>`}
+const careKindMeta={
+ feed:{ico:'food',label:'投喂',tag:'饱食 · 经验UP',sub:'享用营养美食 · +15 XP / 份',cls:'c-feed'},
+ train:{ico:'bolt',label:'能量训练',tag:'成长加速',sub:'注入能量 · +3 XP / 点',cls:'c-train'},
+ bath:{ico:'bubble',label:'洗澡',tag:'清洁拉满',sub:'泡泡浴洗得香香软软 · 亲密 +3',cls:'c-bath'},
+ rest:{ico:'moon',label:'休息',tag:'活力回满',sub:'舒舒服服睡一觉 · 恢复活力',cls:'c-rest'},
+ touch:{ico:'heart',label:'抚摸',tag:'亲密 +2',sub:'轻轻摸摸小脑袋 · 彼此更亲近',cls:'c-touch'},
+ play:{ico:'star',label:'玩耍',tag:'亲密 +5',sub:'一起开心玩耍 · 留下快乐回忆',cls:'c-play'}
+};
+function careTimeLabel(t){const dt=new Date(t);if(isNaN(dt.getTime()))return{day:'刚刚',hm:'',full:''};const hm=`${String(dt.getHours()).padStart(2,'0')}:${String(dt.getMinutes()).padStart(2,'0')}`,now=new Date(),d0=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime(),d1=new Date(dt.getFullYear(),dt.getMonth(),dt.getDate()).getTime(),diff=Math.round((d0-d1)/864e5);const day=diff===0?'今天':diff===1?'昨天':diff>1&&diff<7?`${diff} 天前`:`${dt.getMonth()+1}月${dt.getDate()}日`;return{day,hm,full:dt.toLocaleString('zh-CN')}}
+function fmtCareDur(sec){const m=Math.max(0,Math.floor((Number(sec)||0)/60));if(m>=60){const h=Math.floor(m/60),r=m%60;return r?`${h}小时${r}分`:`${h}小时`}return m>0?`${m}分钟`:'不到1分钟'}
+function showPet(id){
+ const p=d.pets.find(x=>x.id===id);if(!p)return;
+ const lv=level(p),xp=p.xp||0,base=60*(lv-1)**2,next=60*lv**2,xpNext=Math.max(0,next-xp);
+ const sp=species[p.type]||{name:'萌宠伙伴',title:'可爱伙伴',rarity:'伙伴'};
+ const dlg=$('modal');
+ const previous=dlg.open&&dlg.dataset.petId===id?window.FocusPet3D.getView(dlg.querySelector('.model3d')):null;
+ dlg.classList.remove('checkin-dialog','farmer-wardrobe-dialog','bubble-studio-dialog');
+ dlg.dataset.petId=id;dlg.classList.add('care-dialog');delete dlg.dataset.resource;
+ const allLogs=Array.isArray(p.careLog)?p.careLog.filter(x=>x&&x.time):[];
+ const logs=allLogs.slice(-8).reverse();
+ const lastMeta=logs.length?(careKindMeta[logs[0].kind]||{label:careNames[logs[0].kind]||'互动'}):null;
+ const lowStats=[['hunger',p.hunger??80],['clean',p.cleanliness??90],['rest',p.rest??85],['mood',p.mood??85]].sort((a,b)=>a[1]-b[1])[0];
+ const tipText=lowStats[1]>=80?'状态很棒！今天也是元气满满的小伙伴。':({hunger:'肚子有点饿了，喂份美食补充饱食吧。',clean:'想洗香香了，给它来个泡泡浴吧。',rest:'有点困困的，让它好好休息一下。',mood:'想让你多陪陪它，摸摸头或玩一会儿吧。'})[lowStats[0]];
+ const careBtns=[['feed','food','喂食','1份食物 · +15 XP','ca-feed'],['train','bolt','注入能量','1能量 · +3 XP','ca-train'],['bath','bubble','洗澡','恢复清洁','ca-bath'],['rest','moon','休息','恢复活力','ca-rest'],['touch','heart','摸摸','亲密度 +2','ca-touch'],['play','star','玩耍','亲密度 +5','ca-play']];
+ $('modalContent').innerHTML=`<div class="panel-head care-head"><div class="ch-left"><span class="ch-ava"><img src="${FocusPet3D.portrait(p.type)}" alt=""></span><div class="ch-txt"><div class="eyebrow">MY PET · 专属养护小窝</div><h2>${esc(p.name)}<span class="lv-pill">Lv.${lv}</span><span class="sp-pill">${esc(sp.title||sp.name)}</span></h2></div></div><button type="button" class="dialog-close care-close" data-action="close" aria-label="关闭">×</button></div>
+ <div class="care-layout">
+  <section class="care-left">
+   <div class="scene care-stage">${art(p.type,p.seconds,true,p)}</div>
+   <div class="care-identity"><div class="ci-info"><b>${esc(sp.name)}</b><small>${esc(sp.title||'萌宠伙伴')} · ${esc(sp.rarity||'伙伴')}</small></div><div class="ci-btns"><button type="button" class="outline ci-btn" data-action="rename" data-value="${esc(id)}">改名</button><button type="button" class="soft ci-btn" data-action="wardrobe" data-value="${esc(id)}">去商店 →</button></div></div>
+   <div class="care-companion"><div class="cc-stat"><span>${FocusPet3D.iconImg('clock')}累计陪伴</span><b>${fmtCareDur(p.seconds)}</b></div><div class="cc-stat"><span>${FocusPet3D.iconImg('heart')}近期互动</span><b>${allLogs.length} 次</b></div><small class="cc-tip">${FocusPet3D.iconImg('sprout')}<span>${tipText}</span></small></div>
+  </section>
+  <section class="care-right">
+   <div class="care-resources"><div class="cr-chip cr-food"><span class="cr-ico">${FocusPet3D.iconImg('food')}</span><div class="cr-txt"><small>食物（份）</small><b>${d.food}</b></div></div><div class="cr-chip cr-energy"><span class="cr-ico">${FocusPet3D.iconImg('bolt')}</span><div class="cr-txt"><small>能量（点）</small><b>${d.energy}</b></div></div><div class="cr-chip cr-coin"><span class="cr-ico">${FocusPet3D.iconImg('coin')}</span><div class="cr-txt"><small>金币（枚）</small><b>${d.coins}</b></div></div></div>
+   <div class="care-meters">${careMeter('饱食度',p.hunger??80,'cm-hunger','food')}${careMeter('清洁度',p.cleanliness??90,'cm-clean','bubble')}${careMeter('活力',p.rest??85,'cm-rest','bolt')}${careMeter('亲密度',p.mood??85,'cm-mood','heart')}<div class="care-meter xp-meter"><div class="cm-top"><span class="cm-lab">${FocusPet3D.iconImg('trophy')}等级经验</span><span class="xp-mid">再得 ${xpNext} XP 升到 Lv.${lv+1}</span><b>${xp-base} / ${next-base} XP</b></div><div class="progress"><i style="width:${Math.max(0,Math.min(100,(xp-base)/(next-base)*100))}%"></i></div></div></div>
+   <div class="care-buttons">${careBtns.map(([a,e,n,sub,cls])=>`<button type="button" class="care-action ${cls}" data-action="${a}" data-value="${esc(id)}" ${a==='feed'&&!d.food||a==='train'&&!d.energy?'disabled':''}><span>${careIconHtml(e,'px big')}</span><b>${n}</b><small>${sub}</small></button>`).join('')}</div>
+   <div class="actions care-actions"><button type="button" class="outline ca-bulk" data-action="feed10" data-value="${esc(id)}" ${d.food<10?'disabled':''}>喂食10份</button><button type="button" class="outline ca-bulk" data-action="train10" data-value="${esc(id)}" ${d.energy<10?'disabled':''}>注入10能量</button><button type="button" class="primary ca-study" data-action="careContinue" data-value="${esc(id)}">${FocusPet3D.iconImg('star')}带它学习</button></div>
+  </section>
+ </div>
+ <div class="care-log">
+  <div class="cl-head"><div class="cl-title"><span class="cl-ico">${FocusPet3D.iconImg('heart')}</span><div><h3>养护日记</h3><p>每一次陪伴，都值得认真记下来</p></div></div><div class="cl-badges">${lastMeta?`<span class="cl-badge cl-latest">最近 · ${esc(lastMeta.label)}</span>`:''}<span class="cl-badge cl-total">记录 ${allLogs.length} 条</span></div></div>
+  ${logs.length?`<div class="cl-grid">${logs.map((x,idx)=>{const m=careKindMeta[x.kind]||{ico:'heart',label:careNames[x.kind]||'互动',tag:'温馨陪伴',sub:'和主人的专属互动时光',cls:'c-touch'},tm=careTimeLabel(x.time);return `<div class="cl-item ${m.cls}${idx===0?' is-newest':''}"><span class="cl-icobox">${careIconHtml(m.ico,'')}</span><div class="cl-body"><div class="cl-row1"><b>${esc(m.label)}</b><em class="cl-tag">${m.tag}</em>${idx===0?'<i class="cl-new">最新</i>':''}</div><p>${m.sub}</p></div><div class="cl-time" title="${esc(tm.full)}"><b>${tm.day}</b><small>${tm.hm}</small></div></div>`}).join('')}</div>`:`<div class="cl-empty"><span class="cl-empty-ico">${FocusPet3D.iconImg('star')}</span><b>还没有养护记录</b><p>点上方「摸摸」或「喂食」，写下你们的第一条回忆吧～</p></div>`}
+  <div class="cl-foot">${FocusPet3D.iconImg('sprout')}<span>每只宠物独立记录等级、饱食、清洁、活力和亲密度；暂时离开不会生病或死亡。</span></div>
+ </div>`;
+ if(!dlg.open)dlg.showModal();
+ if(previous)window.FocusPet3D.restore(dlg.querySelector('.model3d'),previous)
+}
+let trial={},shopDemoType=0;let shopPet='',shopCategory='服装',shopPreview='',shopOwned=false;
+function shopCropCard(z){
+ const c=CROPS[z.crop],owned=d.seedBag?.[z.crop]||0;
+ return `<article class="panel shop-card crop-shop-card"><button class="shop-sample crop-product" data-action="cropDetail" data-value="${z.crop}" aria-label="查看${c.name}详情"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(z.crop,3)}</svg><span>生长图鉴 ↗</span></button><div class="shop-info"><small>农场种子 · ${c.minutes}分钟成熟</small><h3>${z.name}</h3><p>${z.desc}</p></div><div class="shop-price">✦ ${z.price} 金币 <small>袋内 ${owned} 份</small></div><div class="shop-actions"><button class="outline" data-action="cropDetail" data-value="${z.crop}">详情</button><button class="primary" data-action="buy" data-value="${z.id}" ${d.coins<z.price?'disabled':''}>${d.coins<z.price?'金币不足':'购买'}</button></div></article>`;
+}
+const BUBBLE_THEMES={
+ '':{top:'#fffdf8',bot:'#fff4e4',border:'#3d425c',text:'#26345c',r:20,sw:3,decor:'none',tailPos:.24},
+ bub_milk:{top:'#ffffff',bot:'#d4eaff',border:'#69a5e0',text:'#1f4368',r:24,sw:2.5,decor:'bubbles',tailPos:.25},
+ bub_lemon:{top:'#fffef4',bot:'#ffe585',border:'#e6a91c',text:'#6b480d',r:22,sw:2.8,decor:'dots',tailPos:.76},
+ bub_mint:{top:'#f3fffa',bot:'#b4efd6',border:'#38b389',text:'#175c44',r:24,sw:2.5,decor:'bubbles',tailPos:.24},
+ bub_sakura:{top:'#fff7fa',bot:'#ffc9dc',border:'#e36f96',text:'#7c2444',r:22,sw:2.5,decor:'petals',tailPos:.74},
+ bub_pixel:{top:'#fff5cc',bot:'#ffe284',border:'#2b2620',text:'#2b2620',r:3,sw:4,decor:'pixel',tailPos:.25},
+ bub_berry:{top:'#fff3f6',bot:'#ffabc3',border:'#d84367',text:'#7d1432',r:22,sw:2.8,decor:'berries',tailPos:.75},
+ bub_star:{top:'#222a52',bot:'#4e5794',border:'#93a6ff',text:'#fff2ad',r:22,sw:2.5,decor:'stars',gloss:.1,tailPos:.24},
+ bub_cat:{top:'#faf4ff',bot:'#dec2ff',border:'#8a54d6',text:'#43206e',r:20,sw:2.8,decor:'none',ears:'cat',innerEar:'#ffb9d1',tailPos:.78},
+ bub_cloud:{top:'#f8fdff',bot:'#cfe9ff',border:'#5b97d1',text:'#225280',r:28,sw:2.6,decor:'clouds',shape:'cloud'},
+ bub_peach:{top:'#fff8f6',bot:'#ffc4d1',border:'#e2698b',text:'#842947',r:26,sw:2.6,decor:'peach',tailPos:.77},
+ bub_mocha:{top:'#fff6e8',bot:'#e8c59a',border:'#8c5a32',text:'#4e2d16',r:18,sw:2.6,decor:'beans',tailPos:.24},
+ bub_ocean:{top:'#dff7ff',bot:'#6cc6f2',border:'#2376ad',text:'#0f4975',r:26,sw:2.6,decor:'waves',tailPos:.28},
+ bub_grape:{top:'#fbf4ff',bot:'#d8b4fe',border:'#7e3af2',text:'#4c1d95',r:26,sw:2.6,decor:'grapes',tailPos:.75},
+ bub_avocado:{top:'#f8ffe9',bot:'#bfe39a',border:'#4e8b3a',text:'#264d1d',r:26,sw:2.6,decor:'avocado',tailPos:.25},
+ bub_sunset:{top:'#fff3d6',bot:'#ffab88',border:'#c9513d',text:'#7a2618',r:24,sw:2.6,decor:'sunset',tailPos:.5},
+ bub_aurora:{top:'#1e2754',bot:'#2c6f6d',border:'#8ef0d2',text:'#eafff7',r:26,sw:2.6,decor:'aurora',gloss:.12,tailPos:.74},
+ bub_bear:{top:'#fffaf0',bot:'#f3d5a5',border:'#9c6b3c',text:'#5c3a17',r:28,sw:2.6,decor:'bearPaw',ears:'bear',innerEar:'#f4b8a0',tailPos:.5},
+ bub_note:{top:'#fffbe0',bot:'#ffef9f',border:'#b3932a',text:'#5e4a0d',r:5,sw:2.2,decor:'noteDoodle',shape:'note',tape:'#f49ab8'},
+ bub_comic:{top:'#fffbe6',bot:'#ffe14d',border:'#262233',text:'#262233',r:0,sw:3.2,decor:'comicLines',shape:'burst'},
+ bub_paws:{top:'#fff7fa',bot:'#ffd0e2',border:'#e06a98',text:'#8a2552',r:24,sw:2.8,decor:'paws',ears:'cat',innerEar:'#ff9ebb',tailPos:.24},
+ bub_bamboo:{top:'#fbfaf2',bot:'#e3ecd8',border:'#466b50',text:'#24402c',r:14,sw:2.4,decor:'bamboo',tailPos:.78},
+ bub_royal:{top:'#2b2633',mid:'#3a3142',bot:'#1b1822',border:'#e8c470',inner:'#e8c470',text:'#f6dc96',r:18,sw:2.6,decor:'royalCrest',gloss:.16,tailPos:.25},
+ bub_lotus:{top:'#fffaf3',bot:'#f6e7dc',border:'#b6453c',inner:'#d9a49a',text:'#4a2622',r:16,sw:2.6,decor:'inkSeal',gloss:.35,tailPos:.76},
+ bub_prism:{top:'#c8f7ff',mid:'#f6d4ff',bot:'#fff0c7',border:'#8b7bd8',inner:'#ffffff',text:'#3e3370',r:26,sw:2.6,decor:'prismShards',gloss:.42,tailPos:.24},
+ bub_bunny:{top:'#fbf7ff',mid:'#efe4ff',bot:'#dfd0ff',border:'#8e6bc8',inner:'#ffffff',ears:'bunny',innerEar:'#ffb7d5',text:'#49307a',r:24,sw:2.6,decor:'moonBunny',gloss:.36,tailPos:.74},
+ bub_cyber:{top:'#17162e',mid:'#1e1b40',bot:'#2a1640',border:'#37f5e8',inner:'#ff4fd8',text:'#9ffcf4',shape:'chamfer',neon:true,r:0,sw:2.6,decor:'neonCircuit',gloss:0,tailPos:.25},
+ bub_candy:{top:'#fff5fa',mid:'#ffe0f0',bot:'#ffd1e8',border:'#d9579b',inner:'#ffffff',text:'#7d2154',r:24,sw:2.6,decor:'sprinkles',gloss:.45,tailPos:.25},
+ bub_jade:{top:'#f2fbf6',mid:'#d4f0e2',bot:'#b2dfc8',border:'#c9a24b',inner:'#c9a24b',text:'#1f4d3b',r:20,sw:2.6,decor:'auspicious',gloss:.38,tailPos:.76},
+ bub_galaxy:{top:'#1d1b4b',mid:'#4b2c82',bot:'#9e4f8c',border:'#b7a2ff',inner:'#e7dcff',text:'#fff3ff',r:24,sw:2.6,decor:'planet',gloss:.12,tailPos:.25},
+ bub_doge:{top:'#fff8df',mid:'#ffeaa6',bot:'#ffd46e',border:'#5c3d15',inner:'#fff3cb',text:'#4c2d0b',r:20,sw:2.6,decor:'dogePaw',topper:'dogeBadge',gloss:.34,tailPos:.24,textDx:-6},
+ bub_sweat:{top:'#fffde8',bot:'#ffe169',border:'#c99015',text:'#5b3d06',r:22,sw:2.6,decor:'sweatMini',topper:'sweatFace',gloss:.38,tailPos:.24,textDx:10},
+ bub_fish:{top:'#e9fffb',mid:'#aef3eb',bot:'#6ad6cf',border:'#288689',text:'#0d4f54',shape:'fish',sw:2.6,decor:'fishBody',gloss:.3,tailPos:.3,textDx:8},
+ bub_melon:{top:'#fff3f5',mid:'#ffb5c3',bot:'#ff7f94',border:'#2e8b57',inner:'#d7f7b8',text:'#6d1228',r:22,sw:3,decor:'melon',gloss:.32,tailPos:.74,textDx:-4},
+ bub_crack:{top:'#f6faff',mid:'#dceafa',bot:'#bdd4f2',border:'#4a6285',text:'#233858',r:12,sw:2.6,decor:'cracks',gloss:.3,tailPos:.24,textDx:2},
+ bub_grass:{top:'#f9fff2',mid:'#dcf8bd',bot:'#b4ea86',border:'#4e993c',text:'#23541a',r:24,sw:2.6,decor:'meadow',topper:'sprout',gloss:.34,tailPos:.76,textDx:10},
+ bub_boba:{top:'#fffaf1',mid:'#f6dcc0',bot:'#dfb07e',border:'#7c4a25',inner:'#fff5e4',text:'#4e2a10',r:22,sw:2.6,decor:'boba',topper:'straw',gloss:.32,tailPos:.24,textDx:-4},
+ bub_capy:{top:'#f8ecdc',mid:'#e2c09c',bot:'#c99a6e',border:'#6b4728',text:'#3d2613',r:20,sw:2.6,decor:'capySteam',ears:'capy',topper:'orange',gloss:.26,tailPos:.24,textDx:-4},
+ bub_cow:{top:'#ffffff',bot:'#f2eef9',border:'#3b3348',text:'#2d2538',r:26,sw:2.6,decor:'cow',ears:'cow',innerEar:'#ffb3c7',gloss:.25,tailPos:.76,textDx:-4},
+ bub_floppy:{top:'#ffffff',bot:'#eef5ff',border:'#232735',text:'#232735',r:24,sw:2.6,decor:'puppy',ears:'floppy',innerEar:'#ffc2d4',gloss:.22,tailPos:.5,textDx:0},
+ bub_gummy:{top:'#fff0f7',mid:'#ffd1e8',bot:'#d8b8ff',border:'#a64d8e',inner:'#ffffff',text:'#5e1f52',r:26,sw:2.5,decor:'gummy',ears:'bear',innerEar:'#ffb7d5',gloss:.48,tailPos:.25,textDx:-4},
+ bub_strawbun:{top:'#fff7fa',mid:'#ffe0eb',bot:'#ffc0d5',border:'#d94472',inner:'#ffffff',text:'#7c173b',r:24,sw:2.6,decor:'strawbun',ears:'bunny',innerEar:'#ff9ec2',gloss:.4,tailPos:.24,textDx:-4}
+};
+const FREE_BUBBLE_IDS=['bub_cloud','bub_peach','bub_mocha','bub_ocean','bub_grape','bub_avocado','bub_sunset','bub_aurora','bub_bear','bub_note','bub_comic','bub_paws','bub_bamboo'];
+const FREE_BUBBLE_META={
+ bub_cloud:['云朵棉花糖','软乎乎云朵轮廓 · 思考尾'],
+ bub_peach:['蜜桃气泡水','粉橘渐变 · 蜜桃切片'],
+ bub_mocha:['焦糖拿铁','暖咖奶油 · 咖啡豆拉花'],
+ bub_ocean:['海盐气泡水','清透海蓝 · 浪花泡沫'],
+ bub_grape:['多肉葡萄','水晶葡萄紫 · 果串'],
+ bub_avocado:['牛油果抹茶','清新抹茶绿 · 牛油果'],
+ bub_sunset:['落日橘子海','晚霞暖橘 · 落日飞鸟'],
+ bub_aurora:['极光星夜','极光青绿夜空 · 星芒'],
+ bub_bear:['小熊饼干','圆圆小熊耳 · 爪印'],
+ bub_note:['手账便利贴','折角便签 · 纸胶带'],
+ bub_comic:['漫画星爆弹','爆炸星形 · 热血漫画感'],
+ bub_paws:['猫爪奶芙','粉嫩猫耳 · 猫爪肉垫'],
+ bub_bamboo:['青竹国风','宣纸青绿 · 竹叶清风']
+};
+const BUBBLE_NAMES={'':'经典奶白气泡',bub_milk:'软萌牛乳',bub_lemon:'柠檬气泡',bub_mint:'薄荷冰沙',bub_sakura:'樱花来信',bub_pixel:'像素方块',bub_berry:'莓果甜心',bub_star:'星夜追光',bub_cat:'紫薯猫耳',bub_royal:'黑金典藏',bub_lotus:'胭脂水墨',bub_prism:'琉璃极光',bub_bunny:'月光兔耳',bub_cyber:'霓虹矩阵',bub_candy:'糖霜派对',bub_jade:'翡翠鎏金',bub_galaxy:'漫游星河',bub_doge:'狗头保命',bub_sweat:'流汗黄豆',bub_fish:'摸鱼划水',bub_melon:'前排吃瓜',bub_crack:'心态裂开',bub_grass:'头上长草',bub_boba:'珍珠奶茶',bub_capy:'卡皮巴拉',bub_cow:'奶牛哞哞',bub_floppy:'线条修勾',bub_gummy:'小熊软糖',bub_strawbun:'草莓兔兔',...Object.fromEntries(FREE_BUBBLE_IDS.map(id=>[id,FREE_BUBBLE_META[id][0]]))};
+const BUBBLE_GROUP_NAMES={funny:'搞怪有梗',cute:'软萌可爱',fancy:'颜值典藏'};
+const BUBBLE_SAMPLES={'':'每一分钟都是成长',bub_milk:'把书读烂，把路走宽',bub_lemon:'今日份努力已加满',bub_mint:'慢慢来，比较快',bub_sakura:'你比想象中更优秀',bub_pixel:'刷题蓄力中 +1',bub_berry:'甜甜的努力会开花',bub_star:'追光的人终会发光',bub_cat:'喵~ 陪你一起上岸',
+ bub_cloud:'软乎乎地陪你学',bub_peach:'今天也要甜甜努力',bub_mocha:'喝杯咖啡接着冲',bub_ocean:'心之所向 皆是蔚蓝',bub_grape:'葡萄紫的幸运日',bub_avocado:'元气满格不掉线',bub_sunset:'落日与晚风都值得',bub_aurora:'奔赴下一场极光',bub_bear:'小熊为你加油呀',bub_note:'今日待办：全对！',bub_comic:'全力一击！！',bub_paws:'猫爪盖章 好耶',bub_bamboo:'静心沉淀 自有清风',bub_royal:'每一分钟都值得加冕',bub_lotus:'心有山海 静而不争',bub_prism:'把彩虹装进气泡里',bub_bunny:'今晚也要好梦喵~',bub_cyber:'系统在线 · 灵感满格',bub_candy:'今天也是甜甜的满分',bub_jade:'温故知新 · 万事顺遂',bub_galaxy:'一起去宇宙尽头摘星星',
+ bub_doge:'狗头保命先溜了',bub_sweat:'啊这…听我狡辩',bub_fish:'摸鱼使我快乐',bub_melon:'前排吃瓜围观',bub_crack:'心态原地裂开',bub_grass:'脑袋长草啦！',bub_boba:'奶茶加双份珍珠',bub_capy:'淡定，豚门永存',bub_cow:'哞~今天也很棒',bub_floppy:'修勾爱你哟~',bub_gummy:'QQ弹弹捏一下',bub_strawbun:'草莓味的心动'};
+function webBubbleSkin(){const bs=d?.bubbleSkin||'';if(bs&&BUBBLE_THEMES[bs])return bs;const st=d?.bubbleStyle||'';return BUBBLE_THEMES[st]?st:''}
+function bubbleDecorSvg(t,mx,topY,bw,bh){
+ const R=x=>+(mx+bw-x).toFixed(1),L=x=>+(mx+x).toFixed(1),T=y=>+(topY+y).toFixed(1),B=y=>+(topY+bh-y).toFixed(1);
+ const star4=(x,y,s,c,o=1)=>`<path d="M0 -9 Q1.5 -1.5 9 0 Q1.5 1.5 0 9 Q-1.5 1.5 -9 0 Q-1.5 -1.5 0 -9Z" transform="translate(${x} ${y}) scale(${s})" fill="${c}" opacity="${o}"/>`;
+ const heart=(x,y,s,c,o=1)=>`<path d="M0 6 C-8 -1 -10 -6 -5 -8.5 C-1.5 -10 0 -6.5 0 -6.5 C0 -6.5 1.5 -10 5 -8.5 C10 -6 8 -1 0 6Z" transform="translate(${x} ${y}) scale(${s})" fill="${c}" opacity="${o}"/>`;
+ const paw=(x,y,s,c,o=1)=>`<g transform="translate(${x} ${y}) scale(${s})" fill="${c}" opacity="${o}"><ellipse cx="0" cy="3.2" rx="7" ry="5.6"/><circle cx="-8.5" cy="-2.5" r="2.8"/><circle cx="-3" cy="-6.5" r="2.8"/><circle cx="3" cy="-6.5" r="2.8"/><circle cx="8.5" cy="-2.5" r="2.8"/></g>`;
+ const d=t.decor;
+ if(d==='bubbles')return `<circle cx="${R(38)}" cy="${T(20)}" r="7" fill="#fff" opacity=".7"/><circle cx="${R(24)}" cy="${T(36)}" r="4.5" fill="#fff" opacity=".85"/><circle cx="${L(28)}" cy="${B(16)}" r="5" fill="#fff" opacity=".6"/>`;
+ if(d==='dots')return `<circle cx="${R(38)}" cy="${T(20)}" r="4.2" fill="#fff" opacity=".85"/><circle cx="${R(24)}" cy="${T(36)}" r="3" fill="${t.border}" opacity=".4"/><circle cx="${L(28)}" cy="${B(16)}" r="4" fill="#fff" opacity=".75"/>`;
+ if(d==='petals')return `<ellipse cx="${R(40)}" cy="${T(19)}" rx="6" ry="3.6" transform="rotate(30 ${R(40)} ${T(19)})" fill="#fff" opacity=".88"/><ellipse cx="${R(25)}" cy="${T(35)}" rx="5" ry="3" transform="rotate(-35 ${R(25)} ${T(35)})" fill="${t.border}" opacity=".38"/><ellipse cx="${L(28)}" cy="${B(16)}" rx="5.5" ry="3.2" transform="rotate(20 ${L(28)} ${B(16)})" fill="#fff" opacity=".8"/>`;
+ if(d==='pixel')return `<rect x="${L(20)}" y="${T(14)}" width="8" height="8" fill="#e6a91c"/><rect x="${L(28)}" y="${T(22)}" width="8" height="8" fill="#e6a91c"/><rect x="${R(40)}" y="${B(18)}" width="8" height="8" fill="#2b2620" opacity=".2"/>`;
+ if(d==='berries')return `<circle cx="${R(40)}" cy="${T(19)}" r="5" fill="#d84367" opacity=".78"/><circle cx="${R(31)}" cy="${T(27)}" r="4" fill="#d84367" opacity=".62"/><circle cx="${R(39)}" cy="${T(18)}" r="1.4" fill="#fff"/><circle cx="${L(28)}" cy="${B(16)}" r="4" fill="#fff" opacity=".8"/>`;
+ if(d==='stars')return `${star4(R(38),T(22),.95,'#ffe37e')}${star4(R(25),T(42),.55,'#ffffff',.8)}${star4(L(32),B(18),.6,'#ffe37e',.85)}`;
+ if(d==='clouds')return `<g fill="#ffffff" opacity=".85"><ellipse cx="${R(36)}" cy="${T(21)}" rx="11" ry="6"/><circle cx="${R(40)}" cy="${T(16)}" r="6"/><circle cx="${R(30)}" cy="${T(18)}" r="5"/></g>${heart(L(28),B(16),.7,'#6ea8dc',.65)}${star4(R(62),T(13),.45,'#6ea8dc',.55)}`;
+ if(d==='peach')return `<g transform="translate(${R(38)} ${T(25)})"><ellipse cx="0" cy="0" rx="10" ry="9" fill="#ff8aa5" opacity=".8"/><path d="M0 -8 Q3 0 0 8" fill="none" stroke="#d84c74" stroke-width="1.6" opacity=".6"/><path d="M1 -9 Q8 -16 13 -10 Q8 -5 1 -9Z" fill="#63b36d"/></g>${heart(L(28),B(16),.72,'#ff6f95',.55)}`;
+ if(d==='beans')return `<g transform="rotate(-30 ${R(36)} ${T(24)})"><ellipse cx="${R(36)}" cy="${T(24)}" rx="8" ry="6" fill="#6f4220" opacity=".8"/><path d="M${R(36)-6} ${T(24)} Q${R(36)} ${T(19)} ${R(36)+6} ${T(24)}" fill="none" stroke="#f3d9b8" stroke-width="1.6"/></g><g transform="rotate(25 ${R(24)} ${T(40)})"><ellipse cx="${R(24)}" cy="${T(40)}" rx="6" ry="4.5" fill="#8c5a32" opacity=".65"/></g><path d="M${L(26)} ${B(24)} q-5 -4 0 -8 q5 -4 0 -8" fill="none" stroke="#8c5a32" stroke-width="2" stroke-linecap="round" opacity=".45"/>`;
+ if(d==='waves')return `<path d="M${R(56)} ${T(25)} q5 -6 10 0 t10 0" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".85"/><path d="M${R(50)} ${T(36)} q4 -5 8 0 t8 0" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".65"/><circle cx="${L(28)}" cy="${B(16)}" r="4.5" fill="#fff" opacity=".8"/><circle cx="${L(40)}" cy="${B(24)}" r="2.6" fill="#fff" opacity=".65"/>`;
+ if(d==='grapes')return `<g transform="translate(${R(36)} ${T(23)})" fill="#8e44ad" opacity=".75"><circle cx="-5" cy="0" r="4.8"/><circle cx="5" cy="0" r="4.8"/><circle cx="0" cy="8" r="4.8"/><circle cx="0" cy="-6" r="4.5"/><path d="M0 -10 Q8 -16 13 -10 Q8 -5 0 -10Z" fill="#4e9c47"/></g>${star4(L(28),B(16),.5,'#9b59d0',.5)}`;
+ if(d==='avocado')return `<g transform="rotate(20 ${R(36)} ${T(26)})"><path d="M${R(36)} ${T(10)} C${R(44)} ${T(10)} ${R(47)} ${T(22)} ${R(46)} ${T(31)} C${R(45)} ${T(40)} ${R(27)} ${T(40)} ${R(26)} ${T(31)} C${R(25)} ${T(22)} ${R(28)} ${T(10)} ${R(36)} ${T(10)}Z" fill="#5d9c46" opacity=".85"/><circle cx="${R(36)}" cy="${T(30)}" r="5.5" fill="#8c5a2e"/></g><path d="M${L(24)} ${B(14)} q8 -10 15 -2 q-8 6 -15 2Z" fill="#4e8b3a" opacity=".55"/>`;
+ if(d==='sunset')return `<circle cx="${R(38)}" cy="${T(26)}" r="10" fill="#ff7b4d" opacity=".65"/><circle cx="${R(38)}" cy="${T(26)}" r="13.5" fill="none" stroke="#fff3d6" stroke-width="2" opacity=".45"/><path d="M${L(22)} ${B(20)} q4 -4 8 0 q4 -4 8 0" fill="none" stroke="#b33e2e" stroke-width="1.8" stroke-linecap="round" opacity=".65"/>`;
+ if(d==='aurora')return `${star4(R(38),T(22),.95,'#8ef0d2')}${star4(R(24),T(40),.55,'#ffe98a')}${star4(L(32),B(16),.7,'#b8ffe9',.85)}<circle cx="${L(44)}" cy="${B(26)}" r="1.8" fill="#fff" opacity=".8"/>`;
+ if(d==='bearPaw')return `${paw(L(32),B(18),.8,'#b97b45',.5)}<circle cx="${R(32)}" cy="${T(20)}" r="4" fill="#fff" opacity=".55"/>`;
+ if(d==='noteDoodle')return `${heart(R(38),T(24),.85,'#e26a8d',.72)}<path d="M${L(22)} ${B(16)} l6 -3 l6 3 l6 -3" fill="none" stroke="#b3932a" stroke-width="2" stroke-linecap="round" opacity=".6"/>`;
+ if(d==='comicLines')return `<g stroke="${t.border}" stroke-width="3" stroke-linecap="round" opacity=".85"><path d="M${R(42)} ${T(14)} l10 -8"/><path d="M${R(30)} ${T(24)} l12 -3"/><path d="M${L(38)} ${B(14)} l-10 8"/><path d="M${L(28)} ${B(24)} l-12 3"/></g>`;
+ if(d==='paws')return `${paw(R(38),T(24),.85,'#f06a9b',.6)}${paw(L(30),B(18),.62,'#f06a9b',.42)}`;
+ if(d==='bamboo')return `<g><rect x="${R(42)}" y="${T(9)}" width="5" height="24" rx="2" fill="#5d8f64" opacity=".8"/><rect x="${R(42.5)}" y="${T(19)}" width="4" height="1.8" fill="#335c3a" opacity=".7"/><path d="M${R(39)} ${T(14)} Q${R(25)} ${T(2)} ${R(19)} ${T(13)} Q${R(29)} ${T(18)} ${R(39)} ${T(14)}Z" fill="#466b50" opacity=".82"/><path d="M${R(38)} ${T(26)} Q${R(24)} ${T(20)} ${R(20)} ${T(31)} Q${R(30)} ${T(32)} ${R(38)} ${T(26)}Z" fill="#6aa874" opacity=".78"/></g>${star4(L(28),B(16),.42,'#6aa874',.5)}`;
+ if(d==='royalCrest'){
+  const cx=R(35),cy=T(24);
+  return `<g><path d="M${cx-13} ${cy+4} L${cx-15} ${cy-8} L${cx-7} ${cy-1} L${cx} ${cy-11} L${cx+7} ${cy-1} L${cx+15} ${cy-8} L${cx+13} ${cy+4}Z" fill="#e8c470"/><rect x="${cx-13}" y="${cy+5}" width="26" height="4.5" rx="1.5" fill="#e8c470"/><circle cx="${cx-15}" cy="${cy-10}" r="2.2" fill="#fff1c2"/><circle cx="${cx}" cy="${cy-13}" r="2.4" fill="#fff1c2"/><circle cx="${cx+15}" cy="${cy-10}" r="2.2" fill="#fff1c2"/>${star4(L(30),B(16),.55,'#e8c470',.85)}<circle cx="${L(44)}" cy="${B(11)}" r="2" fill="#e8c470" opacity=".65"/></g>`;
+ }
+ if(d==='inkSeal'){
+  const sx=R(42),sy=T(13);
+  return `<g transform="rotate(-6 ${sx+9} ${sy+9})"><rect x="${sx}" y="${sy}" width="19" height="19" rx="3" fill="#b6453c" opacity=".9"/><path d="M${sx+4} ${sy+6} H${sx+15} M${sx+9.5} ${sy+3.5} V${sy+15.5} M${sx+4} ${sy+11} H${sx+15} M${sx+6} ${sy+14} L${sx+4.5} ${sy+16.5} M${sx+13} ${sy+14} L${sx+14.5} ${sy+16.5}" stroke="#fffaf3" stroke-width="1.7" stroke-linecap="round" fill="none"/></g><circle cx="${L(30)}" cy="${B(15)}" r="4" fill="#b6453c" opacity=".28"/><circle cx="${L(40)}" cy="${B(19)}" r="2.4" fill="#b6453c" opacity=".35"/><path d="M${L(18)} ${B(12)} q7 -7 14 -2 q6 -4 11 1" fill="none" stroke="#b6453c" stroke-width="1.6" stroke-linecap="round" opacity=".38"/>`;
+ }
+ if(d==='prismShards'){
+  return `<g><path d="M${R(40)} ${T(10)} L${R(49)} ${T(24)} L${R(40)} ${T(36)} L${R(31)} ${T(24)}Z" fill="#ffffff" opacity=".58"/><path d="M${R(40)} ${T(10)} L${R(40)} ${T(36)} L${R(31)} ${T(24)}Z" fill="#b9a4f7" opacity=".42"/><path d="M${R(23)} ${T(18)} L${R(28)} ${T(26)} L${R(23)} ${T(33)} L${R(18)} ${T(26)}Z" fill="#9ef0ff" opacity=".65"/><path d="M${L(26)} ${B(12)} L${L(34)} ${B(21)} L${L(26)} ${B(29)} L${L(18)} ${B(21)}Z" fill="#ffffff" opacity=".6"/>${star4(R(56),T(13),.5,'#ffffff',.95)}${star4(L(45),B(13),.45,'#fff',.9)}</g>`;
+ }
+ if(d==='moonBunny'){
+  const mxp=R(34),myp=T(23);
+  return `<g><path d="M${mxp+3.28} ${myp-9.45} A10 10 0 1 0 ${mxp+7.77} ${myp+6.29} A8.3 8.3 0 1 1 ${mxp+3.28} ${myp-9.45}Z" fill="#f7c95c" opacity=".92"/>${star4(R(53),T(16),.45,'#c9a2ff',.85)}${star4(R(19),T(34),.35,'#f2b7d6',.8)}<circle cx="${L(28)}" cy="${B(16)}" r="3.2" fill="#ffb7d5" opacity=".65"/>${star4(L(39),B(20),.42,'#b39af0',.6)}</g>`;
+ }
+ if(d==='neonCircuit'){
+  return `<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M${R(54)} ${T(12)} H${R(38)} L${R(30)} ${T(20)} H${R(14)}" stroke="#ff4fd8" stroke-width="1.8" opacity=".85"/><path d="M${R(46)} ${T(31)} H${R(28)} V${T(40)}" stroke="#37f5e8" stroke-width="1.6" opacity=".8"/><circle cx="${R(54)}" cy="${T(12)}" r="2.3" fill="#ff4fd8"/><circle cx="${R(14)}" cy="${T(20)}" r="2.3" fill="#37f5e8"/><circle cx="${R(28)}" cy="${T(40)}" r="2" fill="#37f5e8"/><path d="M${L(14)} ${B(24)} V${B(13)} H${L(26)}" stroke="#37f5e8" stroke-width="2" opacity=".8"/><path d="M${L(18)} ${B(31)} H${L(36)} L${L(42)} ${B(25)}" stroke="#ff4fd8" stroke-width="1.5" opacity=".65"/><circle cx="${L(42)}" cy="${B(25)}" r="2" fill="#ff4fd8"/></g>`;
+ }
+ if(d==='sprinkles'){
+  const sp=(x,y,a,c)=>`<rect x="${x-5}" y="${y-2}" width="10" height="4" rx="2" fill="${c}" transform="rotate(${a} ${x} ${y})"/>`;
+  return `${sp(R(36),T(18),28,'#f45b7c')}${sp(R(48),T(32),-24,'#5ec4ae')}${sp(R(24),T(40),40,'#f4b942')}${sp(R(58),T(21),-38,'#7bbcf7')}${sp(L(26),B(16),-20,'#a97ff0')}${sp(L(40),B(23),32,'#5ec4ae')}${heart(R(22),T(23),.52,'#ffffff',.9)}${heart(L(52),B(12),.45,'#ff8ab8',.7)}`;
+ }
+ if(d==='auspicious'){
+  return `<g fill="none" stroke="#c9a24b" stroke-linecap="round"><path d="M${R(52)} ${T(26)} Q${R(46)} ${T(14)} ${R(35)} ${T(17)} Q${R(29)} ${T(9)} ${R(21)} ${T(17)} Q${R(13)} ${T(19)} ${R(17)} ${T(27)} H${R(49)}" stroke-width="2" opacity=".85"/><path d="M${R(40)} ${T(20)} Q${R(36)} ${T(15)} ${R(32)} ${T(20)}" stroke-width="1.5" opacity=".7"/><path d="M${L(16)} ${B(17)} Q${L(22)} ${B(10)} ${L(30)} ${B(14)} Q${L(37)} ${B(8)} ${L(43)} ${B(15)}" stroke-width="1.7" opacity=".65"/></g><circle cx="${R(25)}" cy="${T(33)}" r="1.8" fill="#c9a24b" opacity=".7"/>${star4(L(50),B(12),.38,'#c9a24b',.7)}`;
+ }
+ if(d==='planet'){
+  const px=R(33),py=T(25);
+  return `<g><g transform="rotate(-22 ${px} ${py})"><ellipse cx="${px}" cy="${py}" rx="16" ry="4.8" fill="none" stroke="#ffe0a8" stroke-width="2.4" opacity=".55"/></g><circle cx="${px}" cy="${py}" r="9.5" fill="#c8a2ff"/><path d="M${px-8} ${py-3} Q${px} ${py+1} ${px+8} ${py-2} L${px+7} ${py+2} Q${px} ${py+5} ${px-8} ${py+1}Z" fill="#9e6fd8" opacity=".65"/><g transform="rotate(-22 ${px} ${py})"><path d="M${px-16} ${py} A16 4.8 0 0 0 ${px+16} ${py}" fill="none" stroke="#ffe0a8" stroke-width="2.4" stroke-linecap="round" opacity=".95"/></g>${star4(R(56),T(13),.42,'#fff6c4',.9)}${star4(L(28),B(15),.6,'#ffe9a8',.85)}<circle cx="${L(41)}" cy="${B(11)}" r="1.8" fill="#b8f4ff" opacity=".85"/></g>`;
+ }
+ if(d==='dogePaw')return `${paw(L(30),B(20),.78,'#b67b32',.5)}${paw(R(28),B(15),.56,'#b67b32',.38)}<g transform="rotate(-8 ${L(44)} ${T(16)})"><rect x="${L(33)}" y="${T(5)}" width="21" height="21" rx="4" fill="#e0523d" opacity=".88"/><text x="${L(43.5)}" y="${T(20)}" text-anchor="middle" font-size="13" font-weight="700" fill="#fff8e8" font-family="PingFang SC,sans-serif">保</text></g>${star4(R(44),T(16),.45,'#d49a2a',.65)}`;
+ if(d==='sweatMini'){
+  const drop=(x,y,s)=>`<path d="M0 -12 C5 -5 8 -1.5 8 2.5 A8 8 0 0 1 -8 2.5 C-8 -1.5 -5 -5 0 -12Z" transform="translate(${x} ${y}) scale(${s})" fill="#6fd2ff" stroke="#2f86bd" stroke-width="1.8"/>`;
+  return `${drop(L(28),B(19),1)}${drop(L(44),B(11),.58)}${drop(L(24),T(17),.62)}<g stroke="#9c7a2c" stroke-width="2.2" stroke-linecap="round" opacity=".55"><path d="M${R(46)} ${B(13)} h6"/><path d="M${R(34)} ${B(13)} h6"/><path d="M${R(22)} ${B(13)} h4"/></g>`;
+ }
+ if(d==='fishBody'){
+  const cyT=T(bh*.5),ex=R(36),ey=T(bh*.42);
+  return `<g><circle cx="${ex}" cy="${ey}" r="7.6" fill="#fff" stroke="${t.border}" stroke-width="1.6"/><circle cx="${ex+1.5}" cy="${ey}" r="3.7" fill="#124e54"/><circle cx="${ex+2.6}" cy="${ey-1.4}" r="1.3" fill="#fff"/><path d="M${R(15)} ${ey-3} Q${R(7)} ${ey-3} ${R(11)} ${ey} Q${R(7)} ${ey+3} ${R(15)} ${ey+3}" fill="none" stroke="#1f7478" stroke-width="2" stroke-linecap="round"/><path d="M${R(56)} ${T(11)} Q${R(45)} ${cyT} ${R(56)} ${B(11)}" fill="none" stroke="#1f7478" stroke-width="2" stroke-linecap="round" opacity=".5"/><g fill="#ffffff" stroke="#288689" stroke-width="1.2" opacity=".92"><circle cx="${L(24)}" cy="${B(19)}" r="5"/><circle cx="${L(15)}" cy="${T(24)}" r="3.4"/><circle cx="${L(33)}" cy="${T(12)}" r="2.4"/></g></g>`;
+ }
+ if(d==='melon'){
+  const seed=(x,y,a)=>`<path d="M0 -5.5 C3.2 -1.5 3.8 3.2 0 3.2 C-3.8 3.2 -3.2 -1.5 0 -5.5Z" transform="translate(${x} ${y}) rotate(${a})" fill="#2b1d22" opacity=".82"/>`;
+  return `<rect x="${mx-4}" y="${topY-2}" width="${bw+8}" height="8" fill="#2e9e5b" opacity=".58"/><rect x="${mx-4}" y="${topY+6}" width="${bw+8}" height="3.2" fill="#c9f5a8" opacity=".85"/><rect x="${mx-4}" y="${B(0)-3.5}" width="${bw+8}" height="4" fill="#2e9e5b" opacity=".45"/>${seed(R(22),T(22),18)}${seed(R(40),T(12),-14)}${seed(R(20),B(13),-8)}${seed(L(22),T(23),-20)}${seed(L(40),T(12),14)}${seed(L(20),B(13),8)}`;
+ }
+ if(d==='cracks'){
+  return `<g fill="none" stroke="#3b577d" stroke-linecap="round" stroke-linejoin="round" opacity=".62"><path d="M${L(2)} ${T(3)} L${L(20)} ${T(15)} L${L(16)} ${T(27)} L${L(36)} ${T(39)}" stroke-width="2"/><path d="M${L(20)} ${T(15)} L${L(44)} ${T(12)}" stroke-width="1.4"/><path d="M${L(20)} ${T(15)} L${L(28)} ${T(29)}" stroke-width="1.3"/><path d="M${L(2)} ${T(3)} L${L(6)} ${T(34)}" stroke-width="1.4"/><path d="M${R(2)} ${B(3)} L${R(22)} ${B(17)} L${R(17)} ${B(29)} L${R(38)} ${B(40)}" stroke-width="2"/><path d="M${R(22)} ${B(17)} L${R(45)} ${B(14)}" stroke-width="1.4"/><path d="M${R(22)} ${B(17)} L${R(30)} ${B(31)}" stroke-width="1.2"/></g>`;
+ }
+ if(d==='meadow'){
+  const daisy=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})" fill="#ffffff"><circle cx="0" cy="-5.5" r="3.6"/><circle cx="5.2" cy="-1.7" r="3.6"/><circle cx="3.2" cy="4.4" r="3.6"/><circle cx="-3.2" cy="4.4" r="3.6"/><circle cx="-5.2" cy="-1.7" r="3.6"/><circle cx="0" cy="0" r="3.2" fill="#f6c945"/></g>`;
+  return `${daisy(L(26),B(14),1)}${daisy(L(46),B(9),.68)}${daisy(R(28),B(14),.88)}<path d="M${L(14)} ${B(4)} q3 -8 7 -10 M${L(40)} ${B(4)} q4 -7 9 -8 M${R(44)} ${B(4)} q-3 -7 -8 -9" stroke="#4e993c" stroke-width="2" fill="none" stroke-linecap="round" opacity=".65"/><circle cx="${R(28)}" cy="${T(15)}" r="3" fill="#aee9ff" stroke="#5aa7cc" stroke-width="1" opacity=".85"/>`;
+ }
+ if(d==='boba'){
+  const pearl=(x,y,r)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="#3b2316"/><circle cx="${x-r*.32}" cy="${y-r*.35}" r="${(r*.28).toFixed(1)}" fill="#a97855" opacity=".85"/>`;
+  return `<g transform="rotate(-12 ${L(26)} ${T(18)})"><rect x="${L(16)}" y="${T(10)}" width="18" height="17" rx="4" fill="#fff" opacity=".52" stroke="#d9b08a" stroke-width="1.2"/></g><g transform="rotate(9 ${L(46)} ${T(16)})"><rect x="${L(38)}" y="${T(8)}" width="14" height="14" rx="3" fill="#fff" opacity=".42"/></g><path d="M${R(70)} ${B(18)} Q${R(42)} ${B(26)} ${R(14)} ${B(17)}" fill="none" stroke="#b97a44" stroke-width="2" opacity=".38"/>${pearl(R(18),B(11),6)}${pearl(R(31),B(10),6.6)}${pearl(R(44),B(11),5.9)}${pearl(R(57),B(9),5.1)}${pearl(L(13),B(10),5.2)}`;
+ }
+ if(d==='capySteam'){
+  return `<g fill="none" stroke="#ffffff" stroke-linecap="round" opacity=".78"><path d="M${R(24)} ${B(13)} Q${R(18)} ${B(22)} ${R(26)} ${B(31)} T${R(25)} ${B(42)}" stroke-width="2.4"/><path d="M${R(38)} ${B(12)} Q${R(32)} ${B(20)} ${R(40)} ${B(28)}" stroke-width="2"/><path d="M${R(12)} ${B(15)} Q${R(7)} ${B(22)} ${R(13)} ${B(28)}" stroke-width="1.7" opacity=".7"/></g><g transform="rotate(-24 ${L(28)} ${B(17)})"><ellipse cx="${L(28)}" cy="${B(17)}" rx="10" ry="5.5" fill="#58b957" opacity=".85"/><path d="M${L(20)} ${B(17)} H${L(36)}" stroke="#2f7a2e" stroke-width="1.2" opacity=".6"/></g><circle cx="${L(46)}" cy="${B(10)}" r="2.6" fill="#fff" opacity=".65"/>`;
+ }
+ if(d==='cow'){
+  return `<path d="M${L(-6)} ${T(4)} Q${L(22)} ${T(-4)} ${L(31)} ${T(13)} Q${L(39)} ${T(28)} ${L(21)} ${T(29)} Q${L(3)} ${T(31)} ${L(-6)} ${T(19)}Z" fill="#3b3348" opacity=".9"/><path d="M${R(-6)} ${B(2)} Q${R(26)} ${B(-2)} ${R(34)} ${B(15)} Q${R(40)} ${B(29)} ${R(20)} ${B(31)} Q${R(2)} ${B(29)} ${R(-6)} ${B(16)}Z" fill="#3b3348" opacity=".9"/><circle cx="${L(14)}" cy="${B(22)}" r="6.5" fill="#3b3348" opacity=".88"/><g transform="rotate(10 ${L(34)} ${B(14)})"><ellipse cx="${L(34)}" cy="${B(14)}" rx="12.5" ry="8.2" fill="#ffb3c7" stroke="#d97796" stroke-width="1.4"/><ellipse cx="${L(30)}" cy="${B(14)}" rx="2" ry="2.8" fill="#b34d6d"/><ellipse cx="${L(38)}" cy="${B(14)}" rx="2" ry="2.8" fill="#b34d6d"/></g>`;
+ }
+ if(d==='puppy'){
+  return `<path d="M${L(10)} ${B(13)} Q${L(0)} ${B(27)} ${L(13)} ${B(32)}" fill="none" stroke="${t.border}" stroke-width="2.4" stroke-linecap="round"/>${heart(L(23),T(19),.58,'#ff7f9f',.85)}<ellipse cx="${L(16)}" cy="${T(31)}" rx="5.5" ry="3.2" fill="#ffb3c7" opacity=".65"/><ellipse cx="${R(16)}" cy="${T(31)}" rx="5.5" ry="3.2" fill="#ffb3c7" opacity=".65"/>${paw(R(30),B(15),.55,'#232735',.5)}<circle cx="${R(42)}" cy="${T(15)}" r="2.4" fill="#ffd166"/>`;
+ }
+ if(d==='gummy'){
+  const gb=(x,y,s,c)=>`<g transform="translate(${x} ${y}) scale(${s})" fill="${c}"><circle cx="-8" cy="-11" r="4.4"/><circle cx="8" cy="-11" r="4.4"/><circle cx="0" cy="-5" r="8.6"/><rect x="-8.5" y="1" width="17" height="16" rx="7.5"/><circle cx="-9.5" cy="6" r="4"/><circle cx="9.5" cy="6" r="4"/><circle cx="-5" cy="17" r="4.4"/><circle cx="5" cy="17" r="4.4"/><ellipse cx="0" cy="9" rx="4.6" ry="5.2" fill="#ffffff" opacity=".32"/></g>`;
+  return `${gb(R(30),T(22),.88,'#ff8a3d')}${gb(R(48),T(38),.58,'#8a5cf6')}${gb(L(28),B(15),.72,'#f43f7f')}${star4(R(13),T(12),.42,'#ffffff',.95)}${star4(L(46),T(13),.38,'#ffffff',.9)}`;
+ }
+ if(d==='strawbun'){
+  const sx=R(33),sy=T(25);
+  return `<g><path d="M${sx} ${sy+14} C${sx-13} ${sy+6} ${sx-15} ${sy-6} ${sx-8} ${sy-10} C${sx-3} ${sy-12} ${sx+3} ${sy-12} ${sx+8} ${sy-10} C${sx+15} ${sy-6} ${sx+13} ${sy+6} ${sx} ${sy+14}Z" fill="#ff4d6d" stroke="#c9234b" stroke-width="1.6"/><path d="M${sx} ${sy-9} L${sx-10} ${sy-15} L${sx-3} ${sy-7} L${sx} ${sy-17} L${sx+3} ${sy-7} L${sx+10} ${sy-15}Z" fill="#46b862" stroke="#2a8a43" stroke-width="1.2" stroke-linejoin="round"/><g fill="#ffe98a"><circle cx="${sx-5}" cy="${sy-2}" r="1.2"/><circle cx="${sx+4}" cy="${sy-2}" r="1.2"/><circle cx="${sx}" cy="${sy+3}" r="1.2"/><circle cx="${sx-5}" cy="${sy+6}" r="1.2"/><circle cx="${sx+5}" cy="${sy+6}" r="1.2"/></g></g><g transform="translate(${L(28)} ${B(14)})" fill="#ff8fb3" stroke="#d94472" stroke-width="1.4" stroke-linejoin="round"><path d="M0 0 L-13 -8 Q-16 0 -13 8Z"/><path d="M0 0 L13 -8 Q16 0 13 8Z"/><circle cx="0" cy="0" r="4.2" fill="#ffd6e5"/></g>${heart(L(47),B(22),.46,'#ff6f95',.75)}<circle cx="${R(52)}" cy="${T(14)}" r="2.4" fill="#fff" opacity=".85"/><circle cx="${L(50)}" cy="${T(15)}" r="2" fill="#fff" opacity=".8"/>`;
+ }
+ return '';
+}
+function chamferD(x,y,w,h,c){
+ return `M${+(x+c).toFixed(1)} ${+y.toFixed(1)} H${+(x+w-c).toFixed(1)} L${+(x+w).toFixed(1)} ${+(y+c).toFixed(1)} V${+(y+h-c).toFixed(1)} L${+(x+w-c).toFixed(1)} ${+(y+h).toFixed(1)} H${+(x+c).toFixed(1)} L${+x.toFixed(1)} ${+(y+h-c).toFixed(1)} V${+(y+c).toFixed(1)} Z`;
+}
+function bubbleSplitLines(tx){
+ const s=String(tx??'').trim();
+ if(!s)return [''];
+ if(s.includes('\n'))return s.split('\n').filter((_,i)=>i<3);
+ if(s.length<=8)return [s];
+ const mid=s.length/2;let best=-1,bestD=1e9;
+ for(let i=3;i<s.length-2;i++){const w='，。！？、~～—,.!?'.includes(s[i-1])?-12:0,d=Math.abs(i-mid)+w;if(d<bestD){bestD=d;best=i}}
+ const cut=best>0?best:Math.ceil(s.length/2);
+ return [s.slice(0,cut),s.slice(cut)];
+}
+function bubbleTextSvg(tx,x,cy,fs,fill,weight=600){
+ const lines=bubbleSplitLines(tx),ff='PingFang SC, Hiragino Sans GB, sans-serif';
+ if(lines.length===1)return `<text x="${x}" y="${+(cy+fs*.36).toFixed(1)}" text-anchor="middle" font-family="${ff}" font-size="${fs}" font-weight="${weight}" fill="${fill}">${esc(lines[0])}</text>`;
+ const lh=+(fs*1.22).toFixed(1),y0=+(cy-(lines.length-1)*lh/2+fs*.34).toFixed(1);
+ return `<text x="${x}" y="${y0}" text-anchor="middle" font-family="${ff}" font-size="${fs}" font-weight="${weight}" fill="${fill}">${lines.map((l,i)=>`<tspan x="${x}" dy="${i?lh:0}">${esc(l)}</tspan>`).join('')}</text>`;
+}
+function bubbleTopperSvg(kind,cx,topY,border,sw){
+ if(kind==='dogeBadge')return `<g transform="rotate(-12 ${cx} ${topY-2})"><path d="M${cx-21} ${topY-8} L${cx-23} ${topY-29} L${cx-6} ${topY-19}Z" fill="#f2b44f" stroke="#5c3d15" stroke-width="${sw}" stroke-linejoin="round"/><path d="M${cx+21} ${topY-8} L${cx+23} ${topY-29} L${cx+6} ${topY-19}Z" fill="#f2b44f" stroke="#5c3d15" stroke-width="${sw}" stroke-linejoin="round"/><path d="M${cx-18} ${topY-12} L${cx-20} ${topY-24} L${cx-10} ${topY-17}Z" fill="#f5a19b"/><path d="M${cx+18} ${topY-12} L${cx+20} ${topY-24} L${cx+10} ${topY-17}Z" fill="#f5a19b"/><ellipse cx="${cx}" cy="${topY-4}" rx="24" ry="21" fill="#f6c45c" stroke="#5c3d15" stroke-width="${sw}"/><path d="M${cx-22} ${topY-3} Q${cx-14} ${topY-8} ${cx-4} ${topY-3} Q${cx} ${topY-1} ${cx+4} ${topY-3} Q${cx+14} ${topY-8} ${cx+22} ${topY-3} Q${cx+22} ${topY+16} ${cx} ${topY+17} Q${cx-22} ${topY+16} ${cx-22} ${topY-3}Z" fill="#fff8ea"/><path d="M${cx-15} ${topY-8} Q${cx-10} ${topY-12} ${cx-5} ${topY-9}" fill="none" stroke="#3d2508" stroke-width="2.3" stroke-linecap="round"/><path d="M${cx+5} ${topY-9} Q${cx+10} ${topY-11} ${cx+15} ${topY-7}" fill="none" stroke="#3d2508" stroke-width="2.3" stroke-linecap="round"/><ellipse cx="${cx-11}" cy="${topY-3}" rx="2.3" ry="1.6" fill="#3d2508"/><ellipse cx="${cx+10}" cy="${topY-2.6}" rx="2.3" ry="1.6" fill="#3d2508"/><ellipse cx="${cx}" cy="${topY+1}" rx="3.4" ry="2.5" fill="#3d2508"/><path d="M${cx-1} ${topY+5} Q${cx+4} ${topY+9} ${cx+10} ${topY+4}" fill="none" stroke="#3d2508" stroke-width="2.2" stroke-linecap="round"/><path d="M${cx+5} ${topY+6.6} L${cx+6.5} ${topY+10} L${cx+8} ${topY+5.6}Z" fill="#fff" stroke="#3d2508" stroke-width=".8"/><ellipse cx="${cx-15}" cy="${topY+2}" rx="4" ry="2.2" fill="#ff9d8a" opacity=".5"/></g>`;
+ if(kind==='sweatFace')return `<g transform="translate(${cx} ${topY-2})"><circle r="23" fill="#ffe259" stroke="#b98212" stroke-width="${sw}"/><ellipse cx="-4" cy="-11" rx="13" ry="6.5" fill="#fff7bd" opacity=".6"/><path d="M-14 -3 L-7 0 L-13 4 M14 -3 L7 0 L13 4" fill="none" stroke="#6b4308" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M-9 10 Q-4.5 6.5 0 10 T9 10" fill="none" stroke="#6b4308" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="-15" cy="5" rx="4.2" ry="2.4" fill="#ffad66" opacity=".65"/><ellipse cx="15" cy="5" rx="4.2" ry="2.4" fill="#ffad66" opacity=".65"/><path d="M14 -30 C20 -19 25 -13 25 -7.5 A10 10 0 0 1 5 -7.5 C5 -13 10 -19 14 -30Z" fill="#69d1ff" stroke="#2b82b8" stroke-width="2.2" stroke-linejoin="round"/><path d="M11 -12 C9 -9 9 -6 10 -4.5" fill="none" stroke="#e3f7ff" stroke-width="2.2" stroke-linecap="round"/></g>`;
+ if(kind==='sprout')return `<g transform="translate(${cx} ${topY+2})"><path d="M0 4 Q-2 -8 0 -16" stroke="#4ea83e" stroke-width="3.4" fill="none" stroke-linecap="round"/><path d="M-1 -12 C-16 -11 -23 -23 -19 -29 C-7 -29 -1 -22 -1 -12Z" fill="#6fd45a" stroke="#3d8c2e" stroke-width="2.1" stroke-linejoin="round"/><path d="M1 -14 C15 -18 23 -28 19 -33 C8 -31 2 -24 1 -14Z" fill="#8be36f" stroke="#3d8c2e" stroke-width="2.1" stroke-linejoin="round"/><path d="M-14 -24 L-4 -15 M14 -28 L4 -17" stroke="#3d8c2e" stroke-width="1.4" stroke-linecap="round" opacity=".6"/><circle cx="-13" cy="-24" r="2.4" fill="#c9f2ff" opacity=".95"/></g>`;
+ if(kind==='straw')return `<g transform="translate(${cx} ${topY})"><g transform="rotate(14 0 0)"><rect x="-6.5" y="-40" width="13" height="42" rx="4" fill="#ff85b3" stroke="#b63a67" stroke-width="2.3"/><path d="M-6 -28 H6 M-6 -20 H6" stroke="#ffd6e7" stroke-width="3.2"/><rect x="-2.6" y="-37" width="3" height="32" rx="1.5" fill="#fff" opacity=".45"/></g><rect x="-38" y="-5.5" width="76" height="11" rx="5.5" fill="#fff3e2" stroke="#b88250" stroke-width="1.8"/><circle cx="-22" cy="0" r="2.2" fill="#d9a066" opacity=".7"/><circle cx="24" cy="0" r="2.2" fill="#d9a066" opacity=".7"/></g>`;
+ if(kind==='orange')return `<g transform="translate(${cx} ${topY})"><path d="M0 -23 C7 -30 17 -28 16 -22 C12 -17 4 -18 0 -23Z" fill="#5cc45a" stroke="#2f8a31" stroke-width="2" stroke-linejoin="round"/><circle cx="0" cy="-11" r="12.5" fill="#ff9f2e" stroke="#a8560d" stroke-width="${sw}"/><ellipse cx="-3.5" cy="-15" rx="4.6" ry="3" fill="#ffd591" opacity=".75"/><circle cx="-7" cy="-7" r="1" fill="#c96b16" opacity=".65"/><circle cx="6" cy="-8" r="1" fill="#c96b16" opacity=".65"/><circle cx="3" cy="-4" r="1" fill="#c96b16" opacity=".65"/></g>`;
+ return '';
+}
+function bubbleQuoteHeight(id){
+ const t=bubbleThemeGet(id);
+ if(t.shape==='fish')return 120;
+ if(t.topper&&t.ears)return 140;
+ if(t.topper)return 124;
+ if(t.ears==='bunny')return 112;
+ if(t.ears)return 112;
+ if(t.shape==='cloud'||t.shape==='burst'||t.shape==='note')return 108;
+ return 100;
+}
+function bubbleSvgMarkup(id,tx,W,H,mode){
+ const t=bubbleThemeGet(id),gid='bs_'+(++bubbleSvgSeq),shape=t.shape||'round',mx=16,bw=W-mx*2;
+ const fontStack='PingFang SC, Hiragino Sans GB, sans-serif';
+ const grad=`<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${t.top}"/><stop offset="1" stop-color="${t.bot}"/></linearGradient></defs>`;
+ if(shape==='cloud'){
+  const y0=H>100?32:22,y1=H-24,h2=y1-y0,X=f=>+(mx+8+bw*f).toFixed(1),Y=f=>+(y0+h2*f).toFixed(1);
+  const path=`M${X(.1)} ${Y(1)} C${X(.02)} ${Y(1)} ${X(-.03)} ${Y(.78)} ${X(.04)} ${Y(.64)} C${X(-.04)} ${Y(.42)} ${X(.04)} ${Y(.14)} ${X(.17)} ${Y(.2)} C${X(.2)} ${Y(-.16)} ${X(.4)} ${Y(-.18)} ${X(.45)} ${Y(.08)} C${X(.52)} ${Y(-.22)} ${X(.74)} ${Y(-.18)} ${X(.77)} ${Y(.06)} C${X(.88)} ${Y(-.08)} ${X(1)} ${Y(.12)} ${X(.95)} ${Y(.34)} C${X(1.05)} ${Y(.48)} ${X(1.04)} ${Y(.74)} ${X(.94)} ${Y(.78)} C${X(.99)} ${Y(.94)} ${X(.94)} ${Y(1.02)} ${X(.84)} ${Y(1)} C${X(.66)} ${Y(1.06)} ${X(.5)} ${Y(.96)} ${X(.36)} ${Y(1)} C${X(.26)} ${Y(1.04)} ${X(.18)} ${Y(1)} ${X(.1)} ${Y(1)}Z`;
+  const fs=mode==='quote'?17:17,ty=((y0+y1)/2)+fs*.36;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" aria-hidden="true">${grad}<circle cx="${mx+34}" cy="${y1+9}" r="4" fill="${t.bot}" stroke="${t.border}" stroke-width="${t.sw*0.85}"/><circle cx="${mx+22}" cy="${y1+15}" r="2.4" fill="${t.bot}" stroke="${t.border}" stroke-width="${t.sw*0.75}"/><path d="${path}" fill="url(#${gid})" stroke="${t.border}" stroke-width="${t.sw}" stroke-linejoin="round"/>${bubbleDecorSvg(t,mx,y0,bw,h2)}${bubbleTextSvg(tx,W/2,(y0+y1)/2,fs,t.text,600)}</svg>`;
+ }
+ if(shape==='burst'){
+  const x0=18,y0=14,bw2=W-x0*2,bh2=H-y0*2;
+  const pts=[[.0,.32],[.13,.26],[.06,.02],[.27,.12],[.32,.0],[.48,.1],[.66,.01],[.7,.13],[.91,.04],[.87,.24],[1,.3],[.9,.46],[1,.62],[.88,.68],[.96,.94],[.75,.86],[.68,1],[.53,.9],[.36,.99],[.32,.86],[.11,.94],[.14,.73],[0,.66],[.1,.5]];
+  const poly=pts.map(([px,py])=>(x0+px*bw2).toFixed(1)+','+(y0+py*bh2).toFixed(1)).join(' ');
+  const fs=mode==='quote'?17.5:18,ty=y0+bh2/2+fs*.36;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" aria-hidden="true">${grad}<polygon points="${poly}" fill="url(#${gid})" stroke="${t.border}" stroke-width="${t.sw}" stroke-linejoin="round"/><polygon points="${poly}" fill="none" stroke="#ffffff" stroke-width="1.2" opacity=".28" transform="translate(0 3)"/>${bubbleDecorSvg(t,x0,y0,bw2,bh2)}${bubbleTextSvg(tx,W/2,y0+bh2/2,fs,t.text,800)}</svg>`;
+ }
+ if(shape==='note'){
+  const topY=21,bottom=H-18,fh=bottom-topY,fc=14,x1=mx+bw;
+  const fs=mode==='quote'?17.5:17.5,ty=topY+fh/2+fs*.36+2;
+  const tape=`<g transform="rotate(-4 ${mx+52} ${topY})"><rect x="${mx+22}" y="${topY-9}" width="62" height="17" rx="2" fill="${t.tape||'#f49ab8'}" opacity=".82"/><rect x="${mx+22}" y="${topY-9}" width="62" height="4" fill="#fff" opacity=".35"/></g>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" aria-hidden="true">${grad}<path d="M${mx} ${topY} H${x1} V${bottom-fc} L${x1-fc} ${bottom} H${mx}Z" fill="url(#${gid})" stroke="${t.border}" stroke-width="${t.sw}" stroke-linejoin="round"/><path d="M${x1-fc} ${bottom-fc} L${x1} ${bottom-fc} L${x1-fc} ${bottom}Z" fill="#fff" opacity=".65" stroke="${t.border}" stroke-width="${t.sw*0.7}" stroke-linejoin="round"/>${tape}${bubbleDecorSvg(t,mx,topY,bw,fh)}${bubbleTextSvg(tx,W/2,topY+fh/2+2,fs,t.text,600)}</svg>`;
+ }
+ if(shape==='fish'){
+  const topY=22,bottom=H-28,bh=bottom-topY,cy=topY+bh/2,fx0=mx+40,fw=mx+bw-fx0,cx=fx0+fw/2;
+  const tail=`<path d="M${fx0+12} ${cy} Q${mx+10} ${cy-28} ${mx+4} ${cy-31} Q${mx+12} ${cy} ${mx+4} ${cy+31} Q${mx+10} ${cy+28} ${fx0+12} ${cy}Z" fill="url(#${gid})" stroke="${t.border}" stroke-width="${t.sw}" stroke-linejoin="round"/>`;
+  const dorsal=`<path d="M${cx-34} ${topY+5} Q${cx-28} ${topY-15} ${cx-2} ${topY+2}Z" fill="${t.mid||t.top}" stroke="${t.border}" stroke-width="${t.sw}" stroke-linejoin="round"/>`;
+  const bodyEl=attrs=>`<ellipse cx="${cx}" cy="${cy}" rx="${fw/2}" ry="${bh/2}" ${attrs}/>`;
+  const clipId=gid+'_fc',clipDef=`<clipPath id="${clipId}">${bodyEl('')}</clipPath>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" aria-hidden="true"><defs>${clipDef}</defs>${grad}<circle cx="${mx+bw*.34}" cy="${bottom+9}" r="4.8" fill="${t.top}" stroke="${t.border}" stroke-width="${t.sw*0.75}"/><circle cx="${mx+bw*.27}" cy="${bottom+19}" r="2.8" fill="${t.top}" stroke="${t.border}" stroke-width="${t.sw*0.65}"/>${tail}${dorsal}${bodyEl(`fill="url(#${gid})" stroke="${t.border}" stroke-width="${t.sw}"`)}<g clip-path="url(#${clipId})"><path d="M${fx0+18} ${topY+8} Q${cx} ${topY-4} ${mx+bw-22} ${topY+14}" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity="${t.gloss??0.3}"/>${bubbleDecorSvg(t,fx0,topY,fw,bh)}</g>${bubbleTextSvg(tx,cx-4,cy,(mode==='hero'?15.5:17),t.text,600)}</svg>`;
+ }
+ const isBunny=t.ears==='bunny',isChamfer=shape==='chamfer';
+ const earsH=isBunny?22:((t.ears==='cat'||t.ears==='bear'||t.ears==='cow')?20:(t.ears==='capy'?12:0)),topperH=t.topper?(earsH?24:30):0,topY=isChamfer?16+topperH:15+earsH+topperH,bottom=H-(isBunny?19:(t.topper?21:23)),bh=bottom-topY,sw=t.sw,tp=t.tailPos??.22,tx0=mx+bw*tp,tw=isChamfer?11:14,x1=mx+bw;
+ const defsExtra=t.mid?`<stop offset=".52" stop-color="${t.mid}"/>`:'';
+ const gradAll=grad.replace('</linearGradient>',defsExtra+'</linearGradient>');
+ let ears='';
+ if(t.ears==='cat'){const ex=mx+22,rx=mx+bw-58;ears=`<path d="M${ex} ${topY+9} L${ex+8} ${topY-19} L${ex+36} ${topY+1}Z" fill="${t.top}" stroke="${t.border}" stroke-width="${sw}" stroke-linejoin="round"/><path d="M${ex+7} ${topY+4} L${ex+11} ${topY-12} L${ex+28} ${topY+1}Z" fill="${t.innerEar||'#ffb9d1'}"/><path d="M${rx} ${topY+1} L${rx+28} ${topY-19} L${rx+36} ${topY+9}Z" fill="${t.top}" stroke="${t.border}" stroke-width="${sw}" stroke-linejoin="round"/><path d="M${rx+8} ${topY+1} L${rx+25} ${topY-12} L${rx+29} ${topY+4}Z" fill="${t.innerEar||'#ffb9d1'}"/>`}
+ else if(t.ears==='bear'){ears=`<circle cx="${mx+32}" cy="${topY+1}" r="18" fill="${t.top}" stroke="${t.border}" stroke-width="${sw}"/><circle cx="${mx+32}" cy="${topY+1}" r="9.5" fill="${t.innerEar||'#f4b8a0'}"/><circle cx="${mx+bw-32}" cy="${topY+1}" r="18" fill="${t.top}" stroke="${t.border}" stroke-width="${sw}"/><circle cx="${mx+bw-32}" cy="${topY+1}" r="9.5" fill="${t.innerEar||'#f4b8a0'}"/>`}
+ else if(isBunny){
+  const ex=mx+38,rx=mx+bw-38,ic=t.innerEar||'#ffb7d5';
+  ears=`<g transform="rotate(-12 ${ex} ${topY})"><rect x="${ex-9.5}" y="${topY-24}" width="19" height="30" rx="9.5" fill="url(#${gid})" stroke="${t.border}" stroke-width="${sw}"/><rect x="${ex-4.5}" y="${topY-17}" width="9" height="19" rx="4.5" fill="${ic}"/></g><g transform="rotate(12 ${rx} ${topY})"><rect x="${rx-9.5}" y="${topY-24}" width="19" height="30" rx="9.5" fill="url(#${gid})" stroke="${t.border}" stroke-width="${sw}"/><rect x="${rx-4.5}" y="${topY-17}" width="9" height="19" rx="4.5" fill="${ic}"/></g>`;
+ }
+ if(t.ears==='capy'){ears=`<circle cx="${mx+34}" cy="${topY+1}" r="10" fill="#b98c63" stroke="${t.border}" stroke-width="${sw}"/><circle cx="${mx+34}" cy="${topY+1}" r="4.6" fill="#6e482b"/><circle cx="${mx+bw-34}" cy="${topY+1}" r="10" fill="#b98c63" stroke="${t.border}" stroke-width="${sw}"/><circle cx="${mx+bw-34}" cy="${topY+1}" r="4.6" fill="#6e482b"/>`}
+ else if(t.ears==='cow'){const ix=t.innerEar||'#ffb3c7';ears=`<ellipse cx="${mx+12}" cy="${topY-3}" rx="13" ry="7.2" transform="rotate(-24 ${mx+12} ${topY-3})" fill="#fff" stroke="${t.border}" stroke-width="${sw}"/><ellipse cx="${mx+11}" cy="${topY-3}" rx="7" ry="3.6" transform="rotate(-24 ${mx+12} ${topY-3})" fill="${ix}"/><ellipse cx="${mx+bw-12}" cy="${topY-3}" rx="13" ry="7.2" transform="rotate(24 ${mx+bw-12} ${topY-3})" fill="#fff" stroke="${t.border}" stroke-width="${sw}"/><ellipse cx="${mx+bw-11}" cy="${topY-3}" rx="7" ry="3.6" transform="rotate(24 ${mx+bw-12} ${topY-3})" fill="${ix}"/><path d="M${mx+44} ${topY+1} Q${mx+37} ${topY-20} ${mx+53} ${topY-21} Q${mx+50} ${topY-8} ${mx+56} ${topY}Z" fill="#fff3d6" stroke="${t.border}" stroke-width="${sw*0.85}" stroke-linejoin="round"/><path d="M${mx+bw-44} ${topY+1} Q${mx+bw-37} ${topY-20} ${mx+bw-53} ${topY-21} Q${mx+bw-50} ${topY-8} ${mx+bw-56} ${topY}Z" fill="#fff3d6" stroke="${t.border}" stroke-width="${sw*0.85}" stroke-linejoin="round"/>`}
+ else if(t.ears==='floppy'){ears=`<g transform="rotate(14 ${mx+16} ${topY+4})"><path d="M${mx+18} ${topY-1} C${mx-8} ${topY-10} ${mx-22} ${topY+12} ${mx-19} ${topY+40} C${mx-17} ${topY+58} ${mx+4} ${topY+62} ${mx+12} ${topY+46} C${mx+17} ${topY+32} ${mx+16} ${topY+10} ${mx+18} ${topY-1}Z" fill="#ffffff" stroke="${t.border}" stroke-width="${sw}" stroke-linejoin="round"/><path d="M${mx-6} ${topY+14} C${mx-10} ${topY+26} ${mx-9} ${topY+38} ${mx-5} ${topY+44}" fill="none" stroke="#ffc2d4" stroke-width="4.5" stroke-linecap="round"/></g><g transform="rotate(-14 ${mx+bw-16} ${topY+4})"><path d="M${mx+bw-18} ${topY-1} C${mx+bw+8} ${topY-10} ${mx+bw+22} ${topY+12} ${mx+bw+19} ${topY+40} C${mx+bw+17} ${topY+58} ${mx+bw-4} ${topY+62} ${mx+bw-12} ${topY+46} C${mx+bw-17} ${topY+32} ${mx+bw-16} ${topY+10} ${mx+bw-18} ${topY-1}Z" fill="#ffffff" stroke="${t.border}" stroke-width="${sw}" stroke-linejoin="round"/><path d="M${mx+bw+6} ${topY+14} C${mx+bw+10} ${topY+26} ${mx+bw+9} ${topY+38} ${mx+bw+5} ${topY+44}" fill="none" stroke="#ffc2d4" stroke-width="4.5" stroke-linecap="round"/></g>`}
+ const bodyD=isChamfer?chamferD(mx,topY,bw,bh,13):'';
+ const bodyShape=attrs=>isChamfer?`<path d="${bodyD}" ${attrs}/>`:`<rect x="${mx}" y="${topY}" width="${bw}" height="${bh}" rx="${t.r}" ${attrs}/>`;
+ const glow=t.neon?`${bodyShape(`fill="none" stroke="${t.border}" stroke-width="${sw+10}" stroke-opacity=".14" stroke-linejoin="round" `)}${bodyShape(`fill="none" stroke="${t.border}" stroke-width="${sw+5}" stroke-opacity=".3" stroke-linejoin="round" `)}`:'';
+ const ins=+(sw*2+1.4).toFixed(1),innerR=Math.max(2,Math.min(t.r-ins,(bh-2*ins)/2-0.5));
+ const innerEl=t.inner?(isChamfer?`<path d="${chamferD(mx+ins,topY+ins,bw-2*ins,bh-2*ins,Math.max(3,13-ins))}" fill="none" stroke="${t.inner}" stroke-width="1.35" opacity=".88" stroke-linejoin="round"/>`:`<rect x="${mx+ins}" y="${topY+ins}" width="${bw-2*ins}" height="${bh-2*ins}" rx="${innerR}" fill="none" stroke="${t.inner}" stroke-width="1.35" opacity=".88"/>`):'';
+ const clipId=gid+'_c',clipDef=`<clipPath id="${clipId}">${bodyShape('')}</clipPath>`;
+ const fs=mode==='quote'?(bubbleSplitLines(tx).length>1?17:18):(mode==='hero'?16:17.5),cyText=topY+bh/2;
+ const topX=t.topper==='dogeBadge'?mx+bw-38:(t.topper==='straw'?mx+bw-66:(t.topper==='sprout'||t.topper==='sweatFace'?mx+40:(t.topper==='orange'?mx+bw*.32:W/2)));
+ const topper=t.topper?bubbleTopperSvg(t.topper,topX,topY,t.border,sw):'';
+ return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" aria-hidden="true"><defs>${clipDef}</defs>${gradAll}${glow}${ears}${bodyShape(`fill="url(#${gid})" stroke="${t.border}" stroke-width="${sw}" stroke-linejoin="round"`)}<rect x="${tx0-tw+0.5}" y="${bottom-3.5}" width="${(tw-0.5)*2}" height="4.5" fill="url(#${gid})"/><path d="M${tx0-tw-0.8} ${bottom-4.2} L${tx0-tw*.7} ${bottom+14} L${tx0+tw+0.8} ${bottom-4.2}Z" fill="url(#${gid})" stroke="${t.border}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/><path d="M${tx0-tw+0.6} ${bottom-2} H${tx0+tw-0.6}" stroke="${t.bot}" stroke-width="3"/><rect x="${mx+14}" y="${topY+5}" width="${Math.max(20,bw-28)}" height="5.5" rx="2.75" fill="#fff" opacity="${t.gloss??0.32}"/><g clip-path="url(#${clipId})">${bubbleDecorSvg(t,mx,topY,bw,bh)}</g>${innerEl}${topper}${bubbleTextSvg(tx,W/2+(t.textDx??(t.inner?-4:0)),cyText,fs,t.text,600)}</svg>`;
+}
+function bubbleThemeGet(id){return BUBBLE_THEMES[id]||BUBBLE_THEMES['']}
+function shapeOfPreview(t){return t.shape||'round'}
+function bubbleSvgArt(id,text){
+ const tx=text||BUBBLE_SAMPLES[id]||BUBBLE_SAMPLES[''],t=bubbleThemeGet(id);
+ const vh=bubbleQuoteHeight(id),svg=bubbleSvgMarkup(id,tx,320,vh,'preview');
+ let minY=0,maxY=vh;
+ if(shapeOfPreview(t)==='fish'){minY=10;maxY=vh-28+22}
+ else if(shapeOfPreview(t)==='round'){const earsH=t.ears==='bunny'?22:((t.ears==='cat'||t.ears==='bear'||t.ears==='cow')?20:(t.ears==='capy'?12:0)),topperH=t.topper?(earsH?24:30):0,topY=15+earsH+topperH,bottom=vh-(t.ears==='bunny'?19:(t.topper?21:23));minY=topY-(t.topper==='straw'?43:(t.topper?35:(earsH?earsH+4:4)));maxY=bottom+15}
+ else return svg;
+ return svg.replace(`viewBox="0 0 320 ${vh}"`,`viewBox="0 ${minY} 320 ${maxY-minY}"`);
+}
+function syncHeroBubble(){
+ const el=document.querySelector('.hero-bubble');if(!el)return;
+ const id=webBubbleSkin(),q=el.dataset.quote||'今天也一起\n专注学习吧！';
+ el.dataset.quote=q;
+ const lines=bubbleSplitLines(q),ml=Math.max(...lines.map(l=>l.length));
+ const vw=Math.max(210,Math.ceil(ml*17.5+74)),vh=bubbleQuoteHeight(id);
+ el.classList.add('svg-bubble');el.style.aspectRatio=`${vw} / ${vh}`;
+ el.innerHTML=bubbleSvgMarkup(id,q,vw,vh,'hero');
+}
+function applyBubbleSkin(){const id=webBubbleSkin(),t=bubbleThemeGet(id),st=document.documentElement.style;st.setProperty('--bt-bg',t.mid?`linear-gradient(180deg,${t.top},${t.mid},${t.bot})`:`linear-gradient(180deg,${t.top},${t.bot})`);st.setProperty('--bt-border',t.border);st.setProperty('--bt-text',t.text);st.setProperty('--bt-tail',t.bot);st.setProperty('--bt-r',t.r+'px');st.setProperty('--bt-sw',t.sw+'px');document.body.dataset.bubbleSkin=id||'classic';if(typeof syncHeroBubble==='function')syncHeroBubble()}
+function shopBubbleCard(z){
+ const owned=d.inventory.includes(z.id),on=(d.bubbleStyle||'')===z.id;
+ return `<article class="panel shop-card bubble-shop-card ${on?'previewed':''}"><div class="bubble-preview-box">${bubbleSvgArt(z.id)}</div><div class="shop-info"><small><span class="bub-tag-pill g-${z.group||'cute'}">${BUBBLE_GROUP_NAMES[z.group]||'软萌可爱'}</span> 软件内 + 桌面</small><h3>${z.name}</h3><p>${z.desc}</p></div><div class="shop-price">${owned?(on?'正在使用':'已收藏'):`✦ ${z.price} 金币`}</div><div class="shop-actions">${owned?`<button class="${on?'outline':'primary'}" data-action="equip" data-value="${z.id}" ${on?'disabled':''}>${on?'使用中':'装备'}</button>`:`<button class="primary" data-action="buy" data-value="${z.id}" ${d.coins<z.price?'disabled':''}>${d.coins<z.price?'金币不足':'购买并装备'}</button>`}</div></article>`;
+}
+function shopBubbleDefaultCard(){
+ const on=!(d.bubbleStyle||'');
+ return `<article class="panel shop-card bubble-shop-card ${on?'previewed':''}"><div class="bubble-preview-box">${bubbleSvgArt('')}</div><div class="shop-info"><small>默认款 · 免费 · 软件内+桌面</small><h3>经典奶白气泡</h3><p>学宠伴读经典奶白气泡，软件内与桌面宠物气泡同步使用。</p></div><div class="shop-price">${on?'正在使用':'默认拥有'}</div><div class="shop-actions"><button class="${on?'outline':'primary'}" data-action="equipBubbleDefault" ${on?'disabled':''}>${on?'使用中':'恢复默认'}</button></div></article>`;
+}
+function showBubbleStudio(){
+ const dlg=$('modal');dlg.classList.remove('care-dialog');dlg.classList.add('bubble-studio-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
+ const cur=webBubbleSkin(),mix=d.bubbleMix!==false,ownedShop=shopItems.filter(x=>x.kind==='bubble'&&d.inventory.includes(x.id)).length,totalShopBub=shopItems.filter(x=>x.kind==='bubble').length;
+ const freeCards=FREE_BUBBLE_IDS.map(id=>{const on=cur===id&&(d.bubbleSkin||'')===id;return `<article class="bub-card ${on?'on':''}"><div class="bub-card-art">${bubbleSvgArt(id)}</div><div class="bub-card-info"><b>${FREE_BUBBLE_META[id][0]}</b><small>${FREE_BUBBLE_META[id][1]}</small></div><button class="${on?'outline':'primary'} full" data-action="bubbleSkinPick" data-value="${id}" ${on?'disabled':''}>${on?'正在使用':'立即换上'}</button></article>`}).join('');
+ const shopIds=['',...shopItems.filter(x=>x.kind==='bubble').map(x=>x.id)];
+ const shopCards=shopIds.map(id=>{
+  if(id===''){const on=!(d.bubbleStyle||'')&&!(d.bubbleSkin||'');return `<article class="bub-card ${on?'on':''}"><div class="bub-card-art">${bubbleSvgArt('')}</div><div class="bub-card-info"><b>经典奶白气泡</b><small>商店默认 · 同步桌面小猫</small></div><button class="${on?'outline':'primary'} full" data-action="bubbleShopUse" data-value="" ${on?'disabled':''}>${on?'正在使用':'使用默认款'}</button></article>`}
+  const owned=d.inventory.includes(id),on=cur===id&&!(d.bubbleSkin||''),item=shopItems.find(x=>x.id===id);
+  return `<article class="bub-card ${on?'on':''}"><div class="bub-card-art">${bubbleSvgArt(id)}</div><div class="bub-card-info"><b>${esc(BUBBLE_NAMES[id]||item.name)}</b><small>${owned?(on?'正在使用':'已拥有 · 同步桌面'):`${item.price} 金币 · 未拥有`}</small></div><button class="${owned&&!on?'primary':'outline'} full" data-action="${owned?'bubbleShopUse':'bubbleShopBuy'}" data-value="${id}" ${on||(!owned&&d.coins<item.price)?'disabled':''}>${on?'正在使用':owned?'装备并同步桌面':d.coins<item.price?'金币不足':'购买并装备'}</button></article>`;
+ }).join('');
+ $('modalContent').innerHTML=`<div class="dialog-hero bub-studio-hero"><div><div class="eyebrow">BUBBLE WARDROBE / 气泡衣橱</div><h2>气泡衣橱</h2><p>13 款全新免费气泡随心换 · 飘屏鸡汤还能开启多彩随机混搭</p></div><button class="dialog-close" data-action="close" aria-label="关闭">×</button></div>
+ <div class="bub-studio-body">
+  <div class="bub-mix-bar"><div class="bub-mix-left"><span class="bub-mix-ico">${FocusPet3D.iconImg('bubble','px')}</span><div><b>飘屏鸡汤 · 多彩混搭 <em class="bub-tag ${mix?'green':'gray'}">${mix?'已开启':'已关闭'}</em></b><p>${mix?'开启中：每条飘过的鸡汤随机穿一款漂亮气泡（免费新款 + 你已收藏的商店款）。':'关闭中：所有飘屏鸡汤统一使用当前选中的气泡皮肤。'}</p></div></div><button type="button" class="bub-switch ${mix?'on':''}" role="switch" aria-checked="${mix}" data-action="bubbleMixToggle" aria-label="切换飘屏多彩混搭"><i></i></button></div>
+  ${bubbleRangePickerHtml('studio')}
+  ${bubbleDensityPickerHtml('studio')}
+  <div class="bub-sec-head"><h3>免费新款 · 13 款</h3><span>网页内即点即换，作用于伙伴气泡与飘屏（不影响桌面小猫）</span></div>
+  <div class="bub-studio-grid">${freeCards}</div>
+  <div class="bub-sec-head"><h3>商店精选气泡 · 同步桌面</h3><span>已收藏商店气泡 ${ownedShop}/${totalShopBub} 款 · 装备后软件与桌面小猫一起换</span></div>
+  <div class="bub-studio-grid shop-grid">${shopCards}</div>
+ </div>`;
+ if(!dlg.open)dlg.showModal();
+}
+$('modal').addEventListener('close',()=>$('modal').classList.remove('bubble-studio-dialog'));
+
+function bubbleQuoteWidth(text,styleId){const t=bubbleThemeGet(styleId),lines=bubbleSplitLines(text),ml=Math.max(...lines.map(l=>l.length));if(t.shape==='fish')return Math.max(310,Math.ceil(ml*18+138));if(t.shape==='cloud'||t.shape==='burst')return Math.max(320,Math.ceil(ml*18+136));return Math.max(290,Math.ceil(ml*18+(t.inner?124:102)))}
+
+let introAutoShown=false;
+function introStoreKey(){return 'fpIntroNoMore_'+(user||'anon')}
+function getIntroNoMore(){try{return localStorage.getItem(introStoreKey())==='1'}catch{return false}}
+function setIntroNoMore(v){try{localStorage.setItem(introStoreKey(),v?'1':'0')}catch{}}
+function ensureIntroDialog(){
+ let dlg=$('introDialog');if(dlg)return dlg;
+ dlg=document.createElement('dialog');dlg.id='introDialog';dlg.className='intro-dialog';
+ dlg.innerHTML='<div id="introDialogBody"></div>';document.body.append(dlg);
+ dlg.addEventListener('close',()=>{const cb=$('introNoMore');if(cb)setIntroNoMore(cb.checked)});
+ dlg.addEventListener('click',e=>{if(e.target!==dlg)return;const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close()});
+ return dlg;
+}
+function showIntroDialog(){
+ const dlg=ensureIntroDialog(),petIdx=[0,12,6];
+ const feats=[
+  ['clock','#e8f0ff','专注计时 · 边学边养','定好科目和时长开始专注，每分钟攒金币与食物，把学习时间变成小猫的成长。'],
+  ['home','#fff0da','萌宠家园 · 换装农场','领养 8 种像素伙伴，自由搭配服装背景、布置小屋，还能去农场播种收获。'],
+  ['friends','#ffe9f1','每日心得 · 好友相伴','写下今天的心得发到社区，和同学互相点赞评论，去好友家园串门浇水。'],
+  ['bubble','#e5f7ee','气泡衣橱 · 桌面陪伴','20+ 款气泡随心换，飘屏鸡汤多彩混搭；桌面小猫同步你的伙伴一起努力。']
+ ];
+ $('introDialogBody').innerHTML=`<div class="intro-shell">
+  <aside class="intro-brand">
+   <div class="intro-brand-top"><img src="logo.png?v=070" alt="学宠伴读"><div><b>学宠伴读</b><small>FOCUS PET · 像素小镇</small></div><span class="intro-ver">V0.15</span></div>
+   <h3 class="intro-slogan">把每一分钟，<br>都变成<em>看得见的成长</em></h3>
+   <p class="intro-sub">和一只像素小猫一起，认真生活，慢慢变强。</p>
+   <div class="intro-art-wrap">
+    <div class="intro-art-bubble">${bubbleSvgArt('bub_cat','一起加油喵~')}</div>
+    <div class="intro-polaroids">${petIdx.map((pi,i)=>`<div class="intro-polaroid p${i}"><img src="${FocusPet3D.portrait(pi)}" alt="${esc(species[pi]?.name||'伙伴')}"><small>${esc(species[pi]?.name||'伙伴')}</small></div>`).join('')}</div>
+   </div>
+   <div class="intro-badges"><span>萌宠养成</span><span>专注计时</span><span>农场家园</span><span>小镇社交</span></div>
+  </aside>
+  <section class="intro-main">
+   <button type="button" class="intro-close-x" data-action="closeIntro" aria-label="关闭软件介绍">×</button>
+   <div class="eyebrow intro-eyebrow">WELCOME TO FOCUS PET · 软件介绍</div>
+   <h2>你好呀，欢迎来到学习小镇</h2>
+   <p class="intro-lead">「学宠伴读」是一款把<b>专注计时</b>、<b>萌宠养成</b>和<b>好友社区</b>放在一起的学习伙伴软件。你专注学习的每一分钟，都会变成金币、能量和食物，用来照顾属于你的像素小猫。</p>
+   <div class="intro-feat-grid">${feats.map(([ic,bg,t,p])=>`<div class="intro-feat"><span class="intro-feat-ico" style="background:${bg}">${FocusPet3D.iconImg(ic,'px')}</span><div><b>${t}</b><p>${p}</p></div></div>`).join('')}</div>
+   <div class="intro-steps"><div class="intro-step"><i>1</i><span>开启一段专注</span></div><em>→</em><div class="intro-step"><i>2</i><span>喂养装扮伙伴</span></div><em>→</em><div class="intro-step"><i>3</i><span>记录今日成长</span></div></div>
+   <div class="intro-foot">
+    <label class="intro-nomore"><input type="checkbox" id="introNoMore" ${getIntroNoMore()?'checked':''}> 以后打开软件不再自动弹出</label>
+    <div class="intro-actions"><button type="button" class="outline intro-ghost" data-action="closeIntro">随便看看</button><button type="button" class="primary intro-go" data-action="introStart">开始专注学习 →</button></div>
+   </div>
+   <p class="intro-tip">小提示：左侧边栏底部的「软件介绍」随时可以再次打开这里。</p>
+  </section>
+ </div>`;
+ if(!dlg.open)dlg.showModal();
+}
+function closeIntroDialog(){const dlg=$('introDialog');if(dlg?.open)dlg.close()}
+function scheduleIntroAutoShow(){
+ if(introAutoShown||!user||$('app').hidden)return;introAutoShown=true;
+ if(getIntroNoMore())return;
+ const tryOpen=()=>{if($('app').hidden||$('introDialog')?.open)return;if($('modal')?.open){setTimeout(tryOpen,2400);return}showIntroDialog()};
+ setTimeout(tryOpen,550);
+}
+
+const APP_SOUP_QUOTES=['你只管努力，剩下的交给时间。','看似不起波澜的日复一日，终会让你看到坚持的意义。','追光的人，终会光芒万丈。','你今天的努力，是幸运的伏笔。','那些披星戴月走过的路，终会繁花满地。','所有的横空出世，都是蓄谋已久的厚积薄发。','你的坚持，终将美好。','熬过无人问津的日子，才有诗和远方。','半山腰太挤了，我们山顶见。','总有人要赢的，为什么不能是你？','乾坤未定，你我皆是黑马。','没有白走的路，每一步都算数。','你想要的未来，藏在当下的每一分努力里。','与其担心未来，不如现在好好努力。','世界上最亮的光芒，一个是太阳，一个是你努力的模样。','慢慢来，谁还没有一个努力的过程。','所有逆袭，都是有备而来；所有光芒，都需要时间被看到。','每一次认真的积累，都在悄悄改变你的人生。','愿你合上笔盖的那一刻，有着战士收刀入鞘的骄傲。','你现在的气质里，藏着你走过的路、读过的书。','坚持不下去的时候，想想当初为什么开始。','努力不是为了超越别人，而是成为更好的自己。','花会沿路盛开，你以后的路也是。','那些你独自努力的时光，会让你变成闪闪发光的人。','你的负担将变成礼物，你受的苦将照亮你的路。','与其羡慕别人的光芒，不如点亮自己的灯。','每一道错题都是台阶，每一次复盘都在靠近答案。','你只管悄悄拔尖，然后惊艳所有人。','专注当下这一题，剩下的交给时间。','认真学习的你，真的在发光喵~','休息是为了走更长远的路，加油喵~','别怕，你走的每一步都在靠近想要的生活。','今天也很棒呀，比昨天又多懂了一点点。','生活不会辜负每一个认真努力的人。','心里有光，脚下有路，未来可期。','把普通的日子过得认真，就是不普通。','你只管向阳生长，时间会给你答案。','那些熬过的夜，终会变成照亮你的光。','努力的意义，是拥有选择生活的底气。','你远比自己想象的更强大，再坚持一下下。','别着急，美好的东西都值得等待，包括你的蜕变。','愿你眼里有光，心中有梦，笔下有力量。','此刻的每一分专注，都在为未来积攒好运。','累了就歇一歇，但千万别放弃，喵会一直陪着你。','认真生活的人，运气都不会太差。','小小的进步乘以每一天，就是大大的奇迹。','别怕暂时的落后，人生是一场自己的马拉松。','星光不负赶路人，你走的每一步都算数。','愿你所有的努力，都能开花结果。','把喜欢的事做到极致，生活自会温柔以待。','今天也在好好长大，给你一朵小红花。','心里的火永远不要灭，哪怕别人只能看到烟。','你要悄悄努力，然后惊艳所有人。','风很温柔，花很浪漫，认真努力的你很好看。','只要还在往前走，就离梦想越来越近。','别怕题目难，你多算的每一步都在变强。','你的努力里，藏着父母晚年的欢喜和自己的底气。','不为模糊的未来担忧，只为清晰的现在努力。','每一次想要放弃却又坚持下来的瞬间，都很了不起。','时间会回答成长，成长会回答梦想。','保持热爱，奔赴山海，忠于自己，热爱生活。','万物皆有裂痕，那是光照进来的地方。','当你真心渴望一件事，全世界都会来帮你。','你未来的样子，藏在你现在的努力里。','人生值得，未来可期，今天的你也要加油鸭。','把不开心丢掉，腾出地方装鲜花和知识。','做自己的太阳，无需借谁的光。','温柔半两，从容一生，认真读书的你最美。','所有温柔浪漫，都值得你努力向前去遇见。','日子渺小重复，却因奋斗而闪闪发光。','慢慢来，别着急，你正在一点点变成更好的自己。','今天的汗水，是明天惊喜的铺垫。','相信尘埃里会开出一朵花，因为曾有漫天星光。','专注的你最可爱，继续加油喵~','喝完这碗鸡汤，咱们接着元气满满地冲喵~'];
+function appQuoteSvg(text,styleId){const vw=bubbleQuoteWidth(text,styleId);return bubbleSvgMarkup(styleId,text,vw,bubbleQuoteHeight(styleId),'quote')}
+let bubbleSvgSeq=0,appQuoteSeq=0,appQuoteLayer=null;
+const APP_QUOTE_TOP_H=164;
+const APP_QUOTE_LANES=[0,1,2,3,4,5,6,7].map(i=>({baseTop:12,active:false,text:'',vw:360,vh:96,x:0,oy:0,lastTs:0,nextAt:Date.now()+500+i*1300,lastIdx:-1,styleId:'',mixMode:false,drag:null,moved:false,el:null,phase:i*1.37,range:''}));
+function bubbleRangeMode(){return d&&d.bubbleRange==='top'?'top':'full'}
+const BUBBLE_DENSITY_CONF={
+ low:{label:'稀疏',cap:'同屏 ≤2 条',maxActive:2,gapMin:6000,gapMax:10000,gapX:460,desc:'安静不打扰，飘完歇一会儿再来'},
+ medium:{label:'适中',cap:'同屏 ≤4 条',maxActive:4,gapMin:3200,gapMax:6000,gapX:300,desc:'疏密刚刚好，学习陪伴推荐'},
+ high:{label:'密集',cap:'同屏 ≤7 条',maxActive:7,gapMin:800,gapMax:1800,gapX:190,desc:'热闹弹幕感，鸡汤接二连三'}
+};
+function bubbleDensityMode(){return d&&BUBBLE_DENSITY_CONF[d.bubbleDensity]?d.bubbleDensity:'medium'}
+function bubbleDensityConf(){return BUBBLE_DENSITY_CONF[bubbleDensityMode()]}
+function bubbleDensityPickerHtml(where='studio'){
+ const cur=bubbleDensityMode(),cols=['#ff9fb8','#8cc9ff','#ffd36b','#7fd8a8','#c5a8ff','#ffa875','#8be0d8'];
+ const dotPos={low:[[24,52],[74,50]],medium:[[16,28],[52,24],[84,30],[38,74]],high:[[12,20],[35,18],[60,20],[86,18],[22,76],[50,72],[80,76]]};
+ const opt=key=>{
+  const c=BUBBLE_DENSITY_CONF[key],on=cur===key,dots=dotPos[key];
+  return `<button type="button" class="bub-density-opt d-${key} ${on?'on':''}" data-action="bubbleDensitySet" data-value="${key}" aria-pressed="${on}"><div class="bro-preview bdo-preview">${dots.map(([x,y],i)=>`<i style="left:${x}%;top:${y}%;background:${cols[(i+(key==='high'?2:0))%cols.length]}"></i>`).join('')}</div><div class="bdo-info"><b>${c.label}<span class="bro-check">${on?'✓ 当前使用':'点击切换'}</span></b><div><span class="bdo-cap">${c.cap}</span></div><p>${c.desc}</p></div></button>`;
+ };
+ return `<div class="bub-range-bar bub-density-bar ${where==='settings'?'in-settings':''}" data-bubble-density-box="${where}"><div class="brr-head"><div><b>飘屏气泡密度</b><span class="brr-cur">当前：${BUBBLE_DENSITY_CONF[cur].label} · ${BUBBLE_DENSITY_CONF[cur].cap}</span></div><small>控制同屏气泡数量与出现频率</small></div><div class="bub-density-opts">${opt('low')}${opt('medium')}${opt('high')}</div></div>`;
+}
+function applyBubbleDensity(){
+ const layer=appQuoteLayer&&appQuoteLayer.isConnected?appQuoteLayer:null,mode=bubbleDensityMode(),conf=bubbleDensityConf(),now=Date.now();
+ if(layer)layer.dataset.density=mode;
+ APP_QUOTE_LANES.forEach((lane,i)=>{
+  if(i<conf.maxActive&&!lane.active&&lane.nextAt>now+600+i*900)lane.nextAt=now+600+i*900;
+ });
+}
+function bubbleRangePickerHtml(where='studio'){
+ const r=bubbleRangeMode(),cols=['#ff9fb8','#8cc9ff','#ffd36b','#7fd8a8','#c5a8ff'];
+ const opt=(key,title,desc)=>{
+  const on=r===key,full=key==='full';
+  const dots=full?[[13,18],[40,40],[66,14],[86,54],[24,70],[56,84],[82,90]]:[[12,13],[34,13],[58,13],[80,13]];
+  return `<button type="button" class="bub-range-opt ${on?'on':''} ${full?'ro-full':'ro-top'}" data-action="bubbleRangeSet" data-value="${key}" aria-pressed="${on}"><div class="bro-preview">${full?'':'<span class="bro-band"></span>'}${dots.map(([x,y],i)=>`<i style="left:${x}%;top:${y}%;background:${cols[i%cols.length]}"></i>`).join('')}</div><div class="bro-info"><b>${title}<span class="bro-check">${on?'✓ 当前使用':'点击切换'}</span></b><p>${desc}</p></div></button>`;
+ };
+ return `<div class="bub-range-bar ${where==='settings'?'in-settings':''}" data-bubble-range-box="${where}"><div class="brr-head"><div><b>飘屏扩散范围</b><span class="brr-cur">当前：${r==='full'?'全屏':'只在最上方'}</span></div><small>控制鸡汤气泡在屏幕上的分布区域</small></div><div class="bub-range-opts">${opt('full','全屏','鸡汤气泡在整个屏幕高度内自然散开飘过')}${opt('top','只在最上方','鸡汤气泡只聚集在屏幕最上方的条带飘过')}</div></div>`;
+}
+function applyBubbleRange(){const layer=appQuoteLayer&&appQuoteLayer.isConnected?appQuoteLayer:null;if(layer)layer.dataset.range=bubbleRangeMode()}
+function quoteLaneYBounds(range,vh){if(range==='top')return [12,Math.max(12,APP_QUOTE_TOP_H-vh)];const top=12,bot=Math.max(top+50,window.innerHeight-vh-22);return [top,bot]}
+function pickQuoteLaneY(lane,range,vh){const [lo,hi]=quoteLaneYBounds(range,vh);let best=(lo+hi)/2,bestScore=-1;for(let k=0;k<14;k++){const y=lo+Math.random()*Math.max(0,hi-lo);let minD=1e9;for(const o of APP_QUOTE_LANES){if(o===lane||!o.active)continue;const dy=Math.abs(y-o.baseTop);if(dy<minD)minD=dy}if(minD>bestScore){bestScore=minD;best=y}}return Math.round(Math.max(lo,Math.min(hi,best)))}
+function bubbleMixPool(){if(!d)return ['',...FREE_BUBBLE_IDS];const own=shopItems.filter(x=>x.kind==='bubble'&&d.inventory.includes(x.id)).map(x=>x.id);return ['',...FREE_BUBBLE_IDS,...own]}
+function pickMixStyle(avoidA,avoidB){const pool=bubbleMixPool();let id=pool[Math.floor(Math.random()*pool.length)];for(let i=0;i<14&&(id===avoidA||id===avoidB);i++)id=pool[Math.floor(Math.random()*pool.length)];return id}
+function placeQuoteBubble(lane,now){
+ const [lo,hi]=quoteLaneYBounds(lane.range,lane.vh);
+ if(lane.range==='top')lane.baseTop=Math.max(lo,Math.min(hi,lane.baseTop));
+ else lane.baseTop=Math.max(2,Math.min(Math.max(2,window.innerHeight-lane.vh-6),lane.baseTop));
+ lane.el.style.transform=`translate(${Math.round(lane.x)}px,${Math.round(lane.baseTop+lane.oy)}px)`;
+}
+function getAppQuoteLayer(){
+ if(appQuoteLayer&&appQuoteLayer.isConnected)return appQuoteLayer;
+ appQuoteLayer=document.createElement('div');appQuoteLayer.id='appQuoteLayer';
+ appQuoteLayer.dataset.range=bubbleRangeMode();
+ appQuoteLayer.dataset.density=bubbleDensityMode();
+ document.body.appendChild(appQuoteLayer);
+ APP_QUOTE_LANES.forEach((lane,li)=>{
+  const el=document.createElement('div');el.className='app-quote-bubble';el.style.top='0px';el.style.display='none';el.title='点一下收下这句鸡汤 · 按住可拖动';
+  el.addEventListener('pointerdown',e=>{
+   if(!lane.active)return;e.preventDefault();e.stopPropagation();
+   lane.drag={px:e.clientX,py:e.clientY,x0:lane.x,y0:lane.baseTop};lane.moved=false;lane.lastTs=0;lane.oy=0;el.classList.add('dragging');
+   try{el.setPointerCapture(e.pointerId)}catch{}
+  });
+  el.addEventListener('pointermove',e=>{
+   if(!lane.drag)return;
+   const dx=e.clientX-lane.drag.px,dy=e.clientY-lane.drag.py;
+   if(Math.hypot(dx,dy)>5)lane.moved=true;
+   lane.x=Math.max(-lane.vw*0.4,Math.min(window.innerWidth-lane.vw*0.6,lane.drag.x0+dx));
+   lane.baseTop=Math.max(4,Math.min(Math.max(4,window.innerHeight-lane.vh-6),lane.drag.y0+dy));
+   el.style.transform=`translate(${Math.round(lane.x)}px,${Math.round(lane.baseTop)}px)`;
+  });
+  const finish=e=>{if(!lane.drag)return;lane.drag=null;el.classList.remove('dragging');if(!lane.moved){lane.active=false;el.style.display='none';lane.nextAt=Date.now()+bubbleDensityConf().gapMin;toast('鸡汤收下啦，继续加油喵~')}};
+  el.addEventListener('pointerup',finish);el.addEventListener('pointercancel',finish);
+  lane.el=el;appQuoteLayer.appendChild(el);
+ });
+ return appQuoteLayer;
+}
+function tickAppQuote(){
+ const layer=getAppQuoteLayer(),now=Date.now();
+ if(!d||$('app').hidden||document.visibilityState!=='visible'||$('modal')?.open||$('introDialog')?.open){
+  if(layer.style.display!=='none')layer.style.display='none';
+  APP_QUOTE_LANES.forEach(l=>{l.lastTs=0});
+  return;
+ }
+ layer.style.display='block';
+ const range=bubbleRangeMode(),conf=bubbleDensityConf(),bdMode=bubbleDensityMode();
+ if(layer.dataset.range!==range)layer.dataset.range=range;
+ if(layer.dataset.density!==bdMode)layer.dataset.density=bdMode;
+ APP_QUOTE_LANES.forEach((lane,li)=>{
+  const dt=lane.lastTs?Math.max(0,Math.min(0.5,(now-lane.lastTs)/1000)):0.05;lane.lastTs=now;
+  if(lane.range!==range){lane.range=range;if(lane.active&&!lane.drag){lane.baseTop=pickQuoteLaneY(lane,range,lane.vh);placeQuoteBubble(lane,now)}}
+  if(!lane.active){
+   if(now<lane.nextAt||li>=conf.maxActive)return;
+   const other=APP_QUOTE_LANES.find(o=>o!==lane&&o.active);
+   let idx=Math.floor(Math.random()*APP_SOUP_QUOTES.length);
+   for(let k=0;k<8&&(idx===lane.lastIdx||(other&&APP_SOUP_QUOTES[idx]===other.text));k++)idx=(idx+1)%APP_SOUP_QUOTES.length;
+   const mixMode=d.bubbleMix!==false,styleId=mixMode?pickMixStyle(other?.styleId,lane.styleId):webBubbleSkin(),text=APP_SOUP_QUOTES[idx];
+   const vw=bubbleQuoteWidth(text,styleId),vh=bubbleQuoteHeight(styleId),y=pickQuoteLaneY(lane,range,vh);
+   const blocked=APP_QUOTE_LANES.some(o=>o!==lane&&o.active&&(range==='top'?o.x+o.vw>window.innerWidth-conf.gapX*0.55:o.x>window.innerWidth-conf.gapX));
+   if(blocked){lane.nextAt=now+450;return}
+   lane.lastIdx=idx;lane.text=APP_SOUP_QUOTES[idx];lane.mixMode=mixMode;lane.styleId=styleId;
+   lane.vw=vw;lane.vh=vh;lane.baseTop=y;lane.x=window.innerWidth+20;lane.oy=0;lane.active=true;
+   lane.el.style.width=lane.vw+'px';lane.el.style.height=lane.vh+'px';lane.el.innerHTML=appQuoteSvg(lane.text,lane.styleId);lane.el.style.display='block';
+   placeQuoteBubble(lane,now);
+  }
+  const mixNow=d.bubbleMix!==false,fixed=webBubbleSkin();
+  if(lane.mixMode!==mixNow||(!mixNow&&lane.styleId!==fixed)){
+   lane.mixMode=mixNow;lane.styleId=mixNow?pickMixStyle():fixed;lane.vw=bubbleQuoteWidth(lane.text,lane.styleId);
+   lane.vh=bubbleQuoteHeight(lane.styleId);lane.el.style.width=lane.vw+'px';lane.el.style.height=lane.vh+'px';lane.el.innerHTML=appQuoteSvg(lane.text,lane.styleId);
+  }
+  if(!lane.drag){
+   lane.x-=dt*105;lane.oy=Math.sin(now/1700+lane.phase)*7;
+   placeQuoteBubble(lane,now);
+  }
+  if(!lane.drag&&lane.x<-lane.vw-40){lane.active=false;lane.el.style.display='none';lane.nextAt=now+conf.gapMin+Math.random()*(conf.gapMax-conf.gapMin)}
+ });
+ if(!APP_QUOTE_LANES.some(l=>l.active)){const soonest=APP_QUOTE_LANES.reduce((a,b)=>a.nextAt<=b.nextAt?a:b);if(soonest.nextAt>now+1000)soonest.nextAt=now+1000}
+}
+setInterval(tickAppQuote,50);
+let shopBubbleGroup='all';
+function shopCatIconSvg(cat){const svgs={
+ '服装':'<path d="M4 2h3v2h4V2h3l3 3-2 2v8H3V7L1 5z" fill="#f7a8c4" stroke="#232848" stroke-width="1.5" stroke-linejoin="round"/><path d="M7 4h4" stroke="#232848" stroke-width="1.3"/><rect x="8" y="9" width="2" height="2" fill="#fffdf8"/>',
+ '饰品':'<path d="M7 8L2 4v10l5-4zM11 8l5-4v10l-5-4z" fill="#ffb3cc" stroke="#232848" stroke-width="1.4" stroke-linejoin="round"/><rect x="7" y="7" width="4" height="4" fill="#ffd86b" stroke="#232848" stroke-width="1.4"/>',
+ '背景':'<rect x="2" y="3" width="14" height="12" fill="#bfe3ff" stroke="#232848" stroke-width="1.5"/><rect x="5" y="5" width="3" height="3" fill="#ffd86b"/><path d="M2 13l5-4 4 3 3-2 2 2v3H2z" fill="#9fd9a8" stroke="#232848" stroke-width="1.2"/>',
+ '农作物':'<path d="M9 15v-6" stroke="#232848" stroke-width="1.6"/><path d="M9 10C5 10 3 7 3 4c4 0 6 2 6 6zM9 9c0-4 2-6 6-6 0 3-2 6-6 6z" fill="#8ad9ab" stroke="#232848" stroke-width="1.2"/><rect x="5" y="14" width="8" height="3" fill="#e0a368" stroke="#232848" stroke-width="1.2"/>',
+ '气泡':'<rect x="2" y="3" width="14" height="10" rx="3" fill="#a8dcff" stroke="#232848" stroke-width="1.5"/><path d="M5 13v3l4-3z" fill="#a8dcff" stroke="#232848" stroke-width="1.5" stroke-linejoin="round"/><rect x="5" y="7" width="2" height="2" fill="#fff"/><rect x="11" y="7" width="2" height="2" fill="#fff"/>'
+};return `<svg class="cat-svg" viewBox="0 0 18 18" aria-hidden="true">${svgs[cat]||svgs['服装']}</svg>`}
+function shopHeroBgSvg(){return `<svg class="sh-bg" viewBox="0 0 1000 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+ <g opacity=".85" fill="#ffffff" stroke="#d8e5f5" stroke-width="3">
+  <path d="M120 52h18V38h26v-8h30v8h22v14h16v14H120z"/>
+  <path d="M330 20h12V11h18V6h20v5h14v9h12v9H330z" opacity=".5"/>
+  <path d="M690 118h12v-10h18v-6h22v6h14v10h12v12H690z"/>
+ </g>
+ <g fill="#f6c84b" opacity=".8">
+  <rect x="356" y="96" width="8" height="22"/><rect x="349" y="103" width="22" height="8"/>
+  <rect x="598" y="40" width="6" height="18"/><rect x="592" y="46" width="18" height="6"/>
+  <rect x="640" y="172" width="6" height="16"/><rect x="635" y="177" width="16" height="6"/>
+ </g>
+ <g opacity=".9">
+  <rect x="520" y="142" width="22" height="22" rx="4" fill="#f6c84b" stroke="#c98a2a" stroke-width="3"/><rect x="528" y="148" width="6" height="10" fill="#fff3c4"/>
+  <rect x="556" y="112" width="16" height="16" rx="3" fill="#f6c84b" stroke="#c98a2a" stroke-width="3"/>
+  <rect x="806" y="34" width="18" height="18" rx="4" fill="#ffd86b" stroke="#c98a2a" stroke-width="3"/>
+ </g>
+ <g fill="#b9e6cf" opacity=".7"><rect x="900" y="196" width="46" height="18"/><rect x="912" y="180" width="22" height="16"/></g>
+</svg>`}
+function shop(){
+ const ownedPet=d.pets.find(p=>p.id===shopPet)||d.pets.find(p=>p.id===choice)||d.pets[0],demo=!ownedPet;
+ const pet=ownedPet||{id:'',type:shopDemoType,name:species[shopDemoType].name,seconds:0,xp:0};shopPet=pet.id;
+ const eligible=x=>!x.archived&&(x.petType===undefined||x.petType===pet.type),z=shopItems.find(x=>x.id===shopPreview&&eligible(x)),preview={...pet,...trial};
+ const catMatch=x=>shopCategory==='服装'?x.kind==='outfit':shopCategory==='饰品'?x.kind==='head':shopCategory==='背景'?x.kind==='background':shopCategory==='农作物'?x.kind==='seed':shopCategory==='气泡'?x.kind==='bubble':false;
+ const groupBase=shopItems.filter(x=>x.kind==='bubble'&&(!shopOwned||d.inventory.includes(x.id))),available=shopItems.filter(x=>eligible(x)&&catMatch(x)&&(!shopOwned||(x.kind!=='seed'&&d.inventory.includes(x.id)))&&(shopCategory!=='气泡'||shopBubbleGroup==='all'||(x.group||'cute')===shopBubbleGroup));
+ const archived=shopItems.filter(x=>x.archived&&d.inventory.includes(x.id));
+ const wearName=k=>shopItems.find(x=>eligible(x)&&x.id===pet[k])?.name||(k==='outfit'?(plainTypes.includes(pet.type)?'未装备':outfitNames[pet.type]||'原装'):'原装');
+ const catMeta=['服装','饰品','背景','农作物','气泡'],catKind={服装:'outfit',饰品:'head',背景:'background',农作物:'seed',气泡:'bubble'};
+ const catCount=c=>shopItems.filter(x=>eligible(x)&&x.kind===catKind[c]).length;
+ const todayMin=Math.floor(today()/60),goalMin=Math.max(1,Number(d.goal)||60),goalPct=Math.min(100,Math.round(todayMin/goalMin*100));
+ const affordOutfits=shopItems.filter(x=>eligible(x)&&x.kind==='outfit'&&!d.inventory.includes(x.id)&&x.price<=d.coins).length;
+ return `<div class="shop-hero shop-hero-v2">${shopHeroBgSvg()}<div class="sh-left"><div class="sh-badge">${FocusPet3D.iconImg('shop')}<span>PET MARKET · 萌宠百货</span></div><h2>萌宠百货商店</h2><p class="sh-desc">装扮支持免费试穿，满意再兑换；农作物种子与萌系气泡也能用学习金币直接购买。</p><div class="sh-perks"><span class="sp-pink">${FocusPet3D.iconImg('heart')}免费试穿搭配</span><span class="sp-mint">${FocusPet3D.iconImg('coin')}专注学习赚金币</span><span class="sp-sky">${FocusPet3D.iconImg('sprout')}种子 · 服饰 · 气泡一站购</span></div></div><button type="button" class="shop-wallet wallet-v2" data-resource="coins" aria-label="查看金币详情" aria-haspopup="dialog"><span class="w-top"><span class="w-coin-ico">${FocusPet3D.iconImg('coin')}</span><span class="w-title"><small>我的学习金币</small><b><em>✦</em>${d.coins}</b></span><span class="w-go">明细 ↗</span></span><span class="w-goal"><span class="w-goal-lab"><span>今日专注赚币</span><b>${todayMin} / ${goalMin} 分钟</b></span><span class="w-bar"><i style="width:${goalPct}%"></i></span></span><span class="w-stats"><span class="w-stat"><b>${affordOutfits}</b><small>件新装可兑换</small></span><i class="w-div"></i><span class="w-stat"><b class="w-rate">1 分钟 ≈ 1 币</b><small>纯学习赚取 · 无充值</small></span></span><span class="w-foot">点击查看金币明细与获取攻略 →</span></button></div><div class="wardrobe-layout shop8"><section class="panel fitting"><div class="panel-head"><h3>试衣间</h3><span class="tag">${z?'免费试穿':'当前装扮'}</span></div><select id="shopPet">${demo?approved.map(i=>`<option value="demo:${i}" ${i===shopDemoType?'selected':''}>${esc(species[i].name)} · 试穿样模</option>`).join(''):d.pets.map(p=>`<option value="${esc(p.id)}" ${p.id===pet.id?'selected':''}>${esc(p.name)} · Lv.${level(p)}</option>`).join('')}</select>${demo?'<p class="muted">未领养也可浏览和试穿；种子商品无需领养即可购买。</p><button class="outline full" data-page="focus">开始学习 · 领养伙伴</button>':''}<div class="scene">${art(pet.type,pet.seconds,true,preview)}</div><h3>${esc(pet.name)} · Lv.${level(pet)}</h3>${z?`<p>搭配中 · ${Object.values(trial).map(id=>esc(shopItems.find(t=>t.id===id)?.name||"")).join(" + ")}</p><button class="outline full" data-action="clearPreview">取消试穿</button>`:'<p class="muted">点击服装、饰品或背景卡片即可免费试穿预览；农作物种子请切换到「农作物」分类。</p>'}<div class="wear-slots">${[['outfit','服装'],['head','饰品'],['background','背景']].map(([k,n])=>{const nm=wearName(k);return `<div class="wear-slot"><span class="slot-tag">${n}</span><b title="${esc(nm)}">${esc(nm)}</b><button type="button" class="link wear-reset" data-action="unequip" data-value="${k}" ${!pet[k]?'disabled':''}>恢复</button></div>`}).join('')}</div><small class="muted fitting-note">可同时预览服装、饰品和背景；购买只结算所选单品。</small></section><section><div class="panel default-suit ds-strip"><div class="ds-main"><span class="ds-ico">${shopCatIconSvg('服装')}</span><div class="ds-txt"><div class="ds-title"><b>初始外观 · ${plainTypes.includes(pet.type)?'未装备服装':'角色原装'}</b><span class="ds-tag">随时可还原</span></div><p class="muted">${plainTypes.includes(pet.type)?'所有宠物初始不穿衣，兑换后可装备独立三维服装，也可随时脱下。':'此角色暂缺无装扮素材，保留原始造型。'}</p></div></div><div class="ds-side"><div class="ds-wears">${[['outfit','服装'],['head','饰品'],['background','背景']].map(([k,n])=>`<span class="ds-chip"><small>${n}</small><b title="${esc(wearName(k))}">${esc(wearName(k))}</b></span>`).join('')}</div><button type="button" class="outline ds-reset" data-action="unequip" data-value="outfit" ${demo||!pet.outfit?'disabled':''}>恢复初始外观</button></div></div><div class="shop-filter"><div class="tabs shop-cat-tabs">${catMeta.map(c=>`<button type="button" data-action="shopCategory" data-value="${c}" class="${shopCategory===c?'selected':''}">${shopCatIconSvg(c)}<span>${c}</span><em class="cat-cnt">${catCount(c)}</em></button>`).join('')}</div><div class="sf-right"><span class="sf-count">共 ${available.length} 件${shopOwned?'收藏':''}</span><button class="outline ${shopOwned?'selected':''}" data-action="shopOwned">${shopOwned?'✓ 我的收藏':'我的收藏'}</button></div></div>${shopCategory==='气泡'?`<div class="bubble-shop-tip"><div><b>抖音风新气泡来啦！</b> 狗头保命、流汗黄豆、摸鱼、吃瓜、卡皮巴拉、珍珠奶茶、线条修勾…… 商店款装备后同步桌面小猫；衣橱内另有 <b>13 款免费气泡</b>与飘屏混搭。</div><button type="button" class="primary bubble-shop-open-btn" data-action="bubbleStudio">打开气泡衣橱</button></div><div class="bubble-group-tabs">${[['all','全部气泡'],['funny','搞怪有梗'],['cute','软萌可爱'],['fancy','颜值典藏']].map(([g,n])=>{const cnt=g==='all'?groupBase.length:groupBase.filter(x=>(x.group||'cute')===g).length;return `<button type="button" class="bg-tab g-${g} ${shopBubbleGroup===g?'selected':''}" data-action="shopBubbleGroup" data-value="${g}">${n}<span>${cnt}</span></button>`}).join('')}</div>`:''}<div class="shop-items">${shopCategory==='气泡'&&shopBubbleGroup==='all'?shopBubbleDefaultCard():''}${available.map(z=>{if(z.kind==='seed')return shopCropCard(z);if(z.kind==='bubble')return shopBubbleCard(z);const owned=d.inventory.includes(z.id),on=pet[z.kind]===z.id,locked=level(pet)<z.level;return `<article class="panel shop-card ${trial[z.kind]===z.id?'previewed':''}"><button class="shop-sample theme-${z.id}" data-action="previewItem" data-value="${z.id}" aria-label="试穿${z.name}">${garmentArt(z)}</button><div class="shop-info"><small>${z.category} · Lv.${z.level}</small><h3>${z.name}</h3><p>${z.desc}</p></div><div class="shop-price">${owned?'已收藏':`✦ ${z.price} 金币`}</div><div class="shop-actions"><button class="outline" data-action="previewItem" data-value="${z.id}">预览</button><button class="${on?'outline':'primary'}" data-action="${owned?'equip':'buy'}" data-value="${z.id}" ${demo||on||locked||(!owned&&d.coins<z.price)?'disabled':''}>${demo?'领养后兑换':on?'使用中':locked?'等级不足':owned?'装备':d.coins<z.price?'金币不足':'购买'}</button></div></article>`}).join('')||'<div class="panel empty">此分类暂时没有可用商品。</div>'}</div>${archived.length?`<div class="panel"><h3>旧版收藏（保留）</h3><p class="muted">旧版贴图商品暂时归档，购买记录仍保留。</p><p>${archived.map(x=>esc(x.name)).join(' · ')}</p></div>`:''}</section></div>`;
+}
+function download(name,body,mime){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:mime}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+document.addEventListener('click',e=>{const resource=e.target.closest('[data-resource]');if(resource&&d&&!resource.closest('#modal')){showResource(resource.dataset.resource);return}if(d){const inPop=e.target.closest('#farmSeedPop'),pickSoil=e.target.closest('[data-action="farmPlot"]'),inTip=e.target.closest('#seedTip'),inCrop=e.target.closest('#farmCropPop'),cropSoil=e.target.closest('[data-action="cropInfo"]'),inFarmerPop=e.target.closest('#farmFarmerPop'),farmerBtn=e.target.closest('[data-action="myFarmer"],[data-action="npcFarmer"],[data-action="openFarmerWardrobe"]');if(!inPop&&!pickSoil&&!inTip)closeFarmSeedPop();if(!inCrop&&!cropSoil&&!inTip)closeFarmCropPop();if(!inFarmerPop&&!farmerBtn)closeFarmFarmerPop()}const b=e.target.closest('button');if(!b||!d)return;if(b.dataset.page){page=b.dataset.page;render();return}const a=b.dataset.action,v=b.dataset.value;if(!a)return;if(a==='closePlanCelebration'){$('planCelebration')?.remove();return}if(a==='openIntro'){showIntroDialog();return}if(a==='closeIntro'){closeIntroDialog();return}if(a==='introStart'){closeIntroDialog();page='focus';render();window.scrollTo(0,0);return}if(a==='bubbleStudio'){showBubbleStudio();return}if(a==='close'){$('modal').close();return}if(a==='roomHeroNext'){const list=d.pets.filter(x=>!x.archived);if(list.length>1){const cur=list.find(x=>x.id===roomHeroPetId)||list.find(x=>x.id===choice)||list[0];roomHeroPetId=list[(list.indexOf(cur)+1)%list.length].id;const box=$('roomHeroStage');if(box)box.innerHTML=roomHeroStageHtml()}return}if(a==='editGoal'){showGoalEditor();return}if(a==='planViewFilter'){planViewFilter=v;render();return}if(a==='ciMode'){ciMode=v;ciDictErr='';ciDictHint=false;ciDictPeek=false;refreshCiDialog(v==='dict');return}if(a==='poemQuizOpen'){ciPreviewDate='';ciReciteOpen=new Set();ciReciteFull=false;showCheckinDialog('recite');return}if(a==='recitePeekLine'){const idx=Number(v);if(ciReciteOpen.has(idx))ciReciteOpen.delete(idx);else ciReciteOpen.add(idx);refreshCiDialog(false);return}if(a==='reciteToggleAll'){ciReciteFull=!ciReciteFull;refreshCiDialog(false);return}if(a==='dictHintLine'){ciDictHint=!ciDictHint;refreshCiDialog(true);return}if(a==='dictPeekLine'){ciDictPeek=!ciDictPeek;refreshCiDialog(true);return}if(a==='dictPrevLine'){if(ciDictDraft&&ciDictDraft.idx>0){const inp=$('poemDictInput');if(inp)ciDictDraft.answers[ciDictDraft.idx]=inp.value;ciDictDraft.idx--;ciDictErr='';ciDictHint=false;ciDictPeek=false;refreshCiDialog(true)}return}if(a==='dictPractice'){const poem=ciCache?.todayPoem;ciPracticing=true;ciDictDraft=poem?{date:isoDayKey(),poemId:poem.id,idx:0,answers:[]}:null;ciDictErr='';ciMode='dict';refreshCiDialog(true);return}if(a==='openProfile'){if($('modal').open)$('modal').close();openProfilePage(v);return}if(a==='profileBack'){page=profileBack||'journal';render();return}if(a==='journalMood'){journalMood=v;document.querySelectorAll('.j-mood').forEach(x=>x.classList.toggle('selected',x.dataset.value===v));return}if(a==='journalTagPick'){if(journalTags.includes(v))journalTags=journalTags.filter(t=>t!==v);else if(journalTags.length>=3){toast('一篇记录最多选 3 个话题');return}else journalTags.push(v);document.querySelectorAll('.j-tagpick').forEach(x=>x.classList.toggle('selected',journalTags.includes(x.dataset.value)));return}run(async()=>{switch(a){case'mode':mode=v;render();break;case'start':minutes=Math.max(1,Math.min(720,Math.round(Number($('minutes').value)||25)));subject=$('subject').value.trim()||'自主学习';await act('start',null,{choice,mode,minutes,subject});render();break;case'pause':await act(a);render();break;case'finish':{const old=d.active?.choice;await act(a);choice=old?.startsWith('new:')?(d.pets.at(-1)?.id||'new:0'):old||'new:0';render();break}case'cancel':if(confirm('放弃本次学习？')){await act(a);render()}break;case'continue':case'new':if(d.active)return toast('请先结束当前学习');{const own=a==='new'?d.pets.find(x=>x.type===+v&&!x.archived):null;choice=a==='new'?(own?own.id:'new:'+v):v}page='focus';render();break;case'pet':showPet(v);break;case'checkinDialog':ciPreviewDate='';await showCheckinDialog('read');break;case'checkin':{ciPreviewDate='';await act('checkin');ciCache=null;ciMode='recite';ciReciteOpen=new Set();ciReciteFull=false;ciDictDraft=null;ciPracticing=false;render();await showCheckinDialog('recite');break}case'checkinMonth':shiftCiMonth(Number(v));renderCheckinDialog();break;case'checkinDay':case'checkinHistory':ciPreviewDate=v;renderCheckinDialog();break;case'checkinTodayPoem':ciPreviewDate='';renderCheckinDialog();break;case'profile':showProfile();break;case'heroBubble':{const el=document.querySelector('.hero-bubble');if(el){let t=APP_SOUP_QUOTES[Math.floor(Math.random()*APP_SOUP_QUOTES.length)];if(t===el.dataset.quote)t=APP_SOUP_QUOTES[(APP_SOUP_QUOTES.indexOf(t)+1)%APP_SOUP_QUOTES.length];el.dataset.quote=t;applyBubbleSkin()}}break;case'cropDetail':showCrop(v);break;case'close':$('modal').close();break;case'resourceGo':$('modal').close();page=v;render();break;case'wardrobe':shopPreview='';trial={};shopCategory='服装';shopPet=v;$('modal').close();page='shop';render();break;case'shopCategory':shopCategory=v;shopBubbleGroup='all';render();break;case'shopBubbleGroup':shopBubbleGroup=v;render();break;case'shopOwned':shopOwned=!shopOwned;render();break;case'previewItem':trial[shopItems.find(t=>t.id===v).kind]=v;shopPreview=v;render();break;case'clearPreview':shopPreview='';trial={};render();break;case'buy':case'equip':{const item=shopItems.find(t=>t.id===v);if(item?.kind==='bubble'){await act(a,null,{item:v});render();break}await act(a,shopPet,{item:v});shopPreview='';trial={};render();if(a==='buy'&&item?.kind==='seed')showCrop(item.crop);break}case'equipBubbleDefault':await act('equip',null,{item:'',kind:'bubble'});render();break;case'unequip':if(!shopPet){shopPreview='';trial={};render();break}await act('equip',shopPet,{item:'',kind:v});shopPreview='';trial={};render();break;case'careContinue':if(d.active)return toast('请先结束当前学习');$('modal').close();choice=v;page='focus';render();break;case'feed10':case'train10':await act(a==='feed10'?'feed':'train',v,{amount:10});render();showPet(v);careReact(a==='feed10'?'feed':'train');break;case'bath':case'rest':case'train':case'touch':case'play':case'feed':case'rename':{let name;if(a==='rename'){name=prompt('宠物新名字（最多16字）',d.pets.find(x=>x.id===v)?.name);if(!name?.trim())return}await act(a,v,{name});render();showPet(v);careReact(a);break}case'choosePlanFile':$('planFile')?.click();break;case'planTemplate':download('每日计划导入模板.md','# 我的每日规划\n\n| 时间 | 任务 |\n| --- | --- |\n| 08:00-09:00 | 起床、洗漱、早餐 |\n| 09:00-10:30 | 学习时段 A：填写具体科目和任务 |\n| 10:30-10:45 | 休息 |\n- [ ] 14:00-15:00 阅读 30 页\n','text/markdown;charset=utf-8');toast('模板已下载，填写后可以重新导入');break;case'planSample':await act('planImport',null,{fileName:'内置示例规划.md',text:planSampleText,date:planDate});render();break;case'importPlanText':{const text=$('planPasteText')?.value.trim();if(!text){toast('请先粘贴计划内容');break}await act('planImport',null,{fileName:'粘贴的计划文本',text,date:planDate});render();break}case'planAddItem':showPlanItemEditor();break;case'planEditItem':showPlanItemEditor(v);break;case'planTitleEdit':showPlanTitleEditor();break;case'planDeleteItem':if(confirm('删除这项每日安排？历史日期的这项打卡记录也会一并清理。')){await act('planItemDelete',v);render()}break;case'planDateShift':shiftPlanDate(Number(v));render();break;case'planDateToday':planDate=isoDayKey();planViewFilter='now';render();break;case'planDelete':if(confirm('确定删除这份规划吗？')){await act('planDelete',v);render()}break;case'closePlanCelebration':$('planCelebration')?.remove();break;case'goal':await act(a,Math.max(1,Math.min(1440,Math.round(Number($('goal').value)||60))));render();break;case'backup':download('FocusPet-backup.json',JSON.stringify({version:3,data:d},null,2),'application/json');break;case'csv':{const q=x=>'"'+String(x).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';download('学习记录.csv','\ufeff日期,科目,秒数,宠物\n'+d.records.map(r=>[new Date(r.end).toISOString(),r.subject,r.seconds,r.pet].map(q).join(',')).join('\n'),'text/csv');break}case'copyFpid':await copyText(userFpid);break;case'bindWx':openWxBindModal();break;case'refreshWx':await loadWxSocial();toast('已刷新微信好友状态');break;case'clearWxQuery':wxQuery='';render();break;case'rankPeriod':rankPeriod=v;render();break;case'statsFilter':statsFilter=v||'all';statsExpanded=false;render();break;case'statsToggleMore':statsExpanded=!statsExpanded;render();break;case'friendReset':friendQuery='';render();break;case'friendAdd':case'friendAccept':case'friendRemove':await api('friend',{id:v,op:{friendAdd:'request',friendAccept:'accept',friendRemove:'remove'}[a]});toast('好友关系已更新');render();break;case'visit':visitId=v;page='visit';render();break;case'gift':case'water':case'steal':{let x=await api('visit',{id:visitId,kind:a,pet:v,plot:Number(v)});toast(x.message);const mine=await api('me');if(user===mine.id)d=mine.data;render();break}case'farmPlot':farmPlot=Number(v);render();openFarmSeedPop(farmPlot,e.clientX,e.clientY);break;case'closeSeedPop':closeFarmSeedPop();break;case'closeCropPop':closeFarmCropPop();break;
+case'myFarmer':openFarmFarmerPop(e.clientX,e.clientY);break;
+case'npcFarmer':npcDoEmote();break;
+case'closeFarmerPop':closeFarmFarmerPop();break;
+case'openFarmerWardrobe':showFarmerWardrobe();break;
+case'farmerWardrobeTab':farmerWardrobeTab=v;document.querySelectorAll('#modal .fw-tabs button').forEach(x=>x.classList.toggle('active',x.dataset.value===v));refreshFwSurfaces();break;
+case'fwStagePose':fwStagePose=v;fwEmoteKind='';fwEmoteUntil=0;clearTimeout(fwEmoteTimer);{const b=document.querySelector('#modal .fw-stage-bubble');if(b){b.textContent='';b.style.display='none'}}applyFwStageVisual();break;
+case'fwPreviewItem':{const it=FARMER_ITEM_MAP[v];if(!it)break;fwPreview={...(fwPreview||{}),[it.slot]:it.id};refreshFwSurfaces();break}
+case'fwResetPreview':fwPreview=null;refreshFwSurfaces();break;
+case'farmerEmote':farmerDoEmote(v);if($('modal')?.open&&$('modal').classList.contains('farmer-wardrobe-dialog'))playFwStageEmote(v);break;
+case'buyFarmerItem':{await act('buyFarmer',v);const slot=FARMER_ITEM_MAP[v]?.slot;if(fwPreview&&slot){delete fwPreview[slot];if(!Object.keys(fwPreview).length)fwPreview=null}render();refreshFwSurfaces();playFwStageEmote('confetti');farmerDoEmote('confetti');break}
+case'equipFarmerItem':{await act('equipFarmer',v);const slot=FARMER_ITEM_MAP[v]?.slot;if(fwPreview&&slot){delete fwPreview[slot];if(!Object.keys(fwPreview).length)fwPreview=null}render();refreshFwSurfaces();playFwStageEmote('wave');farmerDoEmote('wave');break}case'cropInfo':openFarmCropPop(Number(v),e.clientX,e.clientY);break;case'speedGrowPlot':{const idx=Number(v),mins=Math.max(1,Number(b.dataset.minutes)||1);await act('speedGrow',idx,{minutes:mins});render();const gNow=d.garden[idx];if(gNow)openFarmCropPop(idx,cropPopPos.x,cropPopPos.y);else closeFarmCropPop();break;}case'expandFarm':await act('expandFarm');render();break;case'farmPetOpen':showPet(v);break;case'farmFollow':farmCam.follow=!farmCam.follow;render();break;case'farmCamReset':farmCam.manualUntil=performance.now()+1500;farmCam.tx=farmCam.homeX;farmCam.ty=farmCam.homeY;break;case'sow':if(farmPlot===null)return toast('先点击一块空地');hideSeedTip();closeFarmCropPop();closeFarmSeedPop();await act('plant',farmPlot,{crop:v});farmPlot=null;render();break;
+case'seedBuyOpen':{const aEl=document.querySelector(`#farmSeedPop [data-seed-tip="${v}"]`)||b;showSeedTip(aEl);break}
+case'seedBuyOnly':{const item=shopItems.find(z=>z.kind==='seed'&&z.crop===v);if(!item)break;await act('buy',null,{item:item.id});refreshSeedSurfaces(v);const next=document.querySelector(`#farmSeedPop [data-seed-tip="${v}"]`)||document.querySelector(`.seed-btn[data-seed-tip="${v}"]`);if(next)showSeedTip(next);break}
+case'seedBuyPlant':{const item=shopItems.find(z=>z.kind==='seed'&&z.crop===v),tipPlot=b.dataset.plot===''?null:Number(b.dataset.plot),target=tipPlot===null?farmPlot:tipPlot;if(!item)break;if(d.coins<item.price)return toast(`金币不足，还差 ${item.price-d.coins} 金币`);if(target===null||target===undefined||d.garden[target]!==null){await act('buy',null,{item:item.id});refreshSeedSurfaces(v);const next=document.querySelector(`#farmSeedPop [data-seed-tip="${v}"]`)||document.querySelector(`.seed-btn[data-seed-tip="${v}"]`);if(next)showSeedTip(next);break}await act('buy',null,{item:item.id});farmPlot=target;hideSeedTip();closeFarmSeedPop();await act('plant',target,{crop:v});farmPlot=null;render();break}case'sell':await act('sell',v,{amount:b.dataset.amount==='all'?'all':Math.max(1,Number(b.dataset.amount)||1)});render();break;case'plant':await act(a,Number(v),{crop:($('crop'+v)||{}).value||'clover'});render();break;case'harvest':{const hIdx=Number(v),hCrop=d.garden[hIdx]?.crop||'clover',hQty=Math.max(1,2-(d.garden[hIdx]?.stolen||0));farmPlot=null;closeFarmSeedPop();closeFarmCropPop();hideSeedTip();await act('harvest',hIdx);render();playHarvestFx(hIdx,hCrop,hQty);break;}case'journalFilter':journalFilter=v;render();break;case'journalTagFilter':journalTag=v;if(page==='profile'){journalFilter='all';journalDayFilter='';page='journal';window.scrollTo(0,0)}render();break;case'journalDayFilter':journalDayFilter=v;render();break;case'journalRefresh':await loadJournal();break;case'journalMore':await loadJournal(true);break;case'journalMood':journalMood=v;document.querySelectorAll('.j-mood').forEach(x=>x.classList.toggle('selected',x.dataset.value===v));break;case'journalTagPick':if(journalTags.includes(v))journalTags=journalTags.filter(t=>t!==v);else if(journalTags.length>=3)toast('一篇记录最多选 3 个话题');else journalTags.push(v);document.querySelectorAll('.j-tagpick').forEach(x=>x.classList.toggle('selected',journalTags.includes(x.dataset.value)));break;case'journalPrompt':{const inp=$('journalText');if(inp){if(inp.value.trim())toast('顺着现在的思路接着写就好');else{inp.value=J_PROMPTS[Math.floor(Math.random()*J_PROMPTS.length)];journalDraft=inp.value;journalDirty=true;if($('jCount'))$('jCount').textContent=String(inp.value.length);inp.focus()}}break}case'journalBackToday':journalEditDay='';journalDirty=false;{const m=journalMeta?.myToday;journalDraft=m?m.content:'';journalMood=m?.mood||'充实';journalTags=m?[...m.tags]:[]}$('jComposerBox').innerHTML=journalComposerInner();break;case'journalBackComposer':if(journalDayFilter){journalDayFilter='';render()}$('journalText')?.focus();$('jComposerBox')?.scrollIntoView({behavior:'smooth',block:'start'});break;case'journalPublish':{const txt=($('journalText')?.value||'').trim();if(!txt){toast('先写一小段今天的心得吧');$('journalText')?.focus();break}const x=await api('journal',{op:'publish',day:journalEditDay||undefined,content:txt,mood:journalMood,tags:journalTags});journalDraft='';journalDirty=false;journalMood='充实';journalTags=[];journalEditDay='';journalHydrated=true;journalFilter='all';journalDayFilter='';journalTag='';if(x.post?.day===isoDayKey())journalTodayDone=true;toast(x.message);render();break}case'journalEdit':{const p=findJPost(v);if(!p)break;journalEditDay=p.day===isoDayKey()?'':p.day;journalDraft=p.content;journalMood=p.mood||'充实';journalTags=[...(p.tags||[])];journalDirty=true;if(page!=='journal'){journalFilter='all';journalTag='';journalDayFilter='';page='journal';render();window.scrollTo(0,0);setTimeout(()=>{$('journalText')?.focus();$('jComposerBox')?.scrollIntoView({behavior:'smooth',block:'start'})},400);break}render();$('journalText')?.focus();$('jComposerBox')?.scrollIntoView({behavior:'smooth',block:'start'});break}case'journalDelete':if(confirm('确定删除这篇记录吗？下面的点赞和评论也会一起删除。')){const x=await api('journal',{op:'delete',id:v});toast(x.message);render()}break;case'journalLike':{const r=await api('journal',{op:'like',id:v});document.querySelectorAll(`.j-like[data-value="${v}"]`).forEach(btn=>{btn.classList.toggle('liked',r.liked);btn.setAttribute('aria-pressed',String(r.liked));btn.querySelector('.j-heart').textContent=r.liked?'♥':'♡';btn.querySelector('b').textContent=r.likeCount;btn.querySelector('.j-like-word').textContent=r.liked?'已赞':'点赞';if(r.liked){btn.classList.remove('pop');void btn.offsetWidth;btn.classList.add('pop')}});const p=findJPost(v);if(p){if(profileData?.rows&&p.liked!==r.liked&&page==='profile'&&p.uid===profileData.profile.id){profileData.stats.likeTotal+=r.liked?1:-1;if($('hpStatLikes'))$('hpStatLikes').textContent=profileData.stats.likeTotal}p.liked=r.liked;p.likeCount=r.likeCount}break}case'journalFocusInput':{const inp=$('jin-'+v);if(inp){inp.focus();inp.scrollIntoView({behavior:'smooth',block:'center'})}break}case'journalCommentSend':await sendJournalComment(v);break;case'journalDelComment':{const [pid,cid]=String(v).split('|'),r=await api('journal',{op:'delComment',id:pid,cid}),p=findJPost(pid);if(p){p.comments=r.comments;p.commentCount=r.commentCount}const box=$('jc-'+pid);if(box)box.innerHTML=journalCommentsInner(p||{id:pid,mine:profileData?.isMe||false,comments:r.comments});const cb=document.querySelector(`.j-cbtn[data-value="${pid}"] b`);if(cb)cb.textContent=r.commentCount;break}case'avatarUploadBtn':$('avatarFile')?.click();break;case'avatarPreset':await act('profileUpdate',{avatar:'pet:'+Number(v)});header();if($('modal').open)showProfile();if(page==='profile')await loadProfilePage();else if(page==='journal')loadJournal();break;case'avatarDefault':await act('profileUpdate',{avatar:''});header();if($('modal').open)showProfile();if(page==='profile')await loadProfilePage();else if(page==='journal')loadJournal();break;case'bioSave':{const val=($('bioInput')?.value||'').trim();if(val.length>60){toast('个性签名最多 60 字');break}await act('profileUpdate',{bio:val});if(page==='profile')await loadProfilePage();break}case'bubbleSkinPick':await act('profileUpdate',{bubbleSkin:v});applyBubbleSkin();render();showBubbleStudio();break;case'bubbleMixToggle':await act('profileUpdate',{bubbleMix:d.bubbleMix===false});showBubbleStudio();break;case'bubbleRangeSet':if(v!=='full'&&v!=='top')break;d.bubbleRange=v;applyBubbleRange();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();else if(page==='settings')render();await act('profileUpdate',{bubbleRange:v});applyBubbleRange();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();break;case'bubbleDensitySet':if(!BUBBLE_DENSITY_CONF[v])break;d.bubbleDensity=v;applyBubbleDensity();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();else if(page==='settings')render();await act('profileUpdate',{bubbleDensity:v});applyBubbleDensity();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();break;case'bubbleShopUse':await act('equip',null,{item:v,kind:'bubble'});applyBubbleSkin();render();showBubbleStudio();break;case'bubbleShopBuy':await act('buy',null,{item:v});applyBubbleSkin();render();showBubbleStudio();break;case'goMyProfile':$('modal').close();openProfilePage(user);break;case'copyProfileFpid':await copyText(v);break}},['friendAdd','friendAccept','friendRemove'].includes(a))});
+{const avIn=document.createElement('input');avIn.type='file';avIn.id='avatarFile';avIn.accept='image/png,image/jpeg,image/webp';avIn.hidden=true;document.body.append(avIn)}
+document.addEventListener('change',e=>{
+ if(e.target.id==='avatarFile'){const f=e.target.files?.[0];e.target.value='';if(f)handleAvatarFile(f);return}
+ if(e.target.id==='planFile'){const file=e.target.files?.[0];importPlanFile(file);return}
+ if(!d)return;
+ if(e.target.dataset.planCheck){const id=e.target.dataset.planCheck,done=e.target.checked,date=e.target.dataset.planDate;queueCheck(async()=>{const x=await act('planCheck',id,{done,date});$('toast').classList.remove('show');render();if(x.celebrate)showPlanCelebration()})}
+ if(e.target.id==='planSelect')run(async()=>{await act('planSelect',e.target.value);render()});
+ if(e.target.id==='planDateInput'&&e.target.value){planDate=e.target.value;render()}
+ if(e.target.id==='shopPet'){if(e.target.value.startsWith('demo:'))shopDemoType=Number(e.target.value.slice(5));else shopPet=e.target.value;shopPreview='';trial={};render()}
+ if(e.target.id==='visibility')run(async()=>{await act('visibility',e.target.checked);render()})
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('planCelebration')?.remove();if(e.key==='Enter'&&!e.shiftKey&&e.target.dataset&&e.target.dataset.jcomment){e.preventDefault();run(()=>sendJournalComment(e.target.dataset.jcomment))}});
+document.addEventListener('input',e=>{if(e.target.id==='journalText'){journalDraft=e.target.value;journalDirty=true;if($('jCount'))$('jCount').textContent=String(e.target.value.length)}});
+setInterval(tick,500);setInterval(async()=>{if(!d||busy)return;try{const x=await api('me');if(!busy&&user===x.id){const had=!!d.active;d=x.data;serverOffset=x.serverNow-Date.now();header();if(!document.querySelector('.actor-pressing,.actor-grabbing,.farm-viewport.dragging')&&(page==='room'||page==='farm'||(page==='focus'&&had!==!!d.active)))render()}}catch{}},30000);window.addEventListener('storage',e=>{if(e.key==='fpPetLookUpdated'&&user&&d)api('me').then(x=>{if(!busy&&user===x.id){d=x.data;serverOffset=x.serverNow-Date.now();header();render()}}).catch(()=>{})});loadMe().catch(()=>{});
+
+// Gallery filtering and full-size 3D preview, independent of gameplay state.
+function filterDex(){const q=$('dexSearch')?.value.trim().toLowerCase()||'',r=$('dexRarity')?.value||'';document.querySelectorAll('[data-dex-index]').forEach(el=>{const p=species[+el.dataset.dexIndex];el.hidden=!( (!r||p.rarity===r)&&(!q||(p.name+p.title+p.rarity).toLowerCase().includes(q)) );});}
+document.addEventListener('input',e=>{if(e.target.id==='dexSearch')filterDex()});document.addEventListener('change',e=>{if(e.target.id==='dexRarity')filterDex()});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-preview]');if(!b)return;const i=+b.dataset.preview,p=species[i];if(!p)return;const dlg=document.createElement('dialog');dlg.className='dex-detail';dlg.innerHTML=`<div class="dex-detail-head"><div><div class="eyebrow">TURNAROUND / ${p.rarity}</div><h2>${p.name} · ${p.title}</h2></div><button class="outline">关闭</button></div><div class="scene">${art(i,7200)}</div><p class="muted" style="margin-top:12px">像素视角 · 拖动 / 自动旋转 / Ctrl+滚轮缩放，轻点伙伴会回应你。此预览不改变学习或解锁进度。</p>`;dlg.querySelector('button').onclick=()=>dlg.close();dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();});
+setInterval(()=>{if(user&&d)fetch('/api/ping',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{})},20000);

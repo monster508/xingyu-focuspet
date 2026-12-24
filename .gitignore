@@ -1,0 +1,19 @@
+# 密钥与本地私有配置（不要提交）
+config.json
+
+# 用户数据、数据库与运行时状态
+data/
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 桌面小猫编译产物（由 DesktopCat.swift 生成）
+desktop-pet/FocusPetCat.app/
+
+# macOS 系统文件
+.DS_Store

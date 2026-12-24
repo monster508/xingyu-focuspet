@@ -1,0 +1,7 @@
+{
+  "wechat": {
+    "appid": "",
+    "secret": "",
+    "redirect_uri": "https://your-domain.example/api/wechat/callback"
+  }
+}
