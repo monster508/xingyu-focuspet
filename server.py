@@ -9,6 +9,25 @@ import sys as _sys
 if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
 import user_store
 mimetypes.add_type('model/gltf-binary','.glb')
+UI_BG_PAGE_KEYS=('focus','room','farm','friends','rank','dex','shop','journal','stats','tasks','settings','profile','manage','visit')
+WEATHER_CITY_NAMES=('北京','上海','杭州','成都','广州','深圳','武汉','西安','南京','苏州','无锡','宁波','温州','合肥','福州','厦门','南昌','济南','青岛','烟台','郑州','洛阳','长沙','天津','重庆','石家庄','太原','沈阳','大连','长春','哈尔滨','南宁','桂林','海口','三亚','贵阳','昆明','拉萨','兰州','西宁','银川','乌鲁木齐','呼和浩特','香港','澳门','台北','徐州','佛山','东莞','珠海')
+_DAILY_BG_IDS_CACHE=None
+def _ui_bg_pref_ok(v):
+ global _DAILY_BG_IDS_CACHE
+ if not isinstance(v,str):return False
+ if v in ('daily','off','default'):return True
+ z=SHOP.get(v)
+ if z and z.get('kind')=='background':return True
+ if _DAILY_BG_IDS_CACHE is None:
+  try:
+   raw=json.loads((PUB/'daily-bg.json').read_text(encoding='utf-8'))
+   if isinstance(raw,list):_DAILY_BG_IDS_CACHE={x['id'] for x in raw if isinstance(x,dict) and 'id' in x}
+   elif isinstance(raw,dict):
+    if isinstance(raw.get('items'),list):_DAILY_BG_IDS_CACHE={x['id'] for x in raw['items'] if isinstance(x,dict) and 'id' in x}
+    else:_DAILY_BG_IDS_CACHE=set(raw.keys())
+   else:_DAILY_BG_IDS_CACHE=set()
+  except Exception:_DAILY_BG_IDS_CACHE=set()
+ return v in _DAILY_BG_IDS_CACHE
 SHOP={x["id"]:x for x in json.loads((PUB/"shop.json").read_text(encoding="utf-8"))}
 SPEC=json.loads((PUB/'species.json').read_text(encoding='utf-8'))
 POEMS=json.loads((PUB/'poems.json').read_text(encoding='utf-8'))
@@ -681,6 +700,40 @@ def action(c,u,b):
    msg={'off':'已关闭悬浮气泡生成','low':'飘屏密度已切换为稀疏（同屏最多 2 条）','medium':'飘屏密度已切换为适中（同屏最多 4 条）','high':'飘屏密度已切换为密集（同屏最多 7 条）'}[bd]
   if 'dailyPageBg' in src:
    d['dailyPageBg']=bool(src.get('dailyPageBg'));msg='偏好设置已保存'
+  if 'stageBgMode' in src:
+   sm=str(src.get('stageBgMode') or '').strip()
+   require(sm in ('daily','shop'),'舞台背景来源取值无效')
+   d['stageBgMode']=sm;msg='伙伴舞台背景来源已更新'
+  if 'uiBgGlobal' in src:
+   require(_ui_bg_pref_ok(src.get('uiBgGlobal')),'界面背景取值无效')
+   d['uiBgGlobal']=src.get('uiBgGlobal');msg='界面背景设置已保存'
+  if 'uiBgPages' in src:
+   up=src.get('uiBgPages')
+   require(isinstance(up,dict) and len(up)<=14,'单页界面背景设置无效')
+   clean_up={}
+   for pk,pv in up.items():
+    require(pk in UI_BG_PAGE_KEYS and _ui_bg_pref_ok(pv),'单页界面背景设置无效')
+    clean_up[pk]=pv
+   d['uiBgPages']=clean_up;msg='界面背景设置已保存'
+  if 'weatherCity' in src:
+   wc=src.get('weatherCity')
+   require(isinstance(wc,str) and (wc.strip() in WEATHER_CITY_NAMES or wc.strip()=='自动定位'),'天气城市取值无效')
+   d['weatherCity']=wc.strip();msg='天气氛围设置已保存'
+  if 'weatherGeo' in src:
+   wg=src.get('weatherGeo')
+   require(isinstance(wg,str),'定位坐标格式无效')
+   wg=wg.strip()
+   if wg:
+    m=re.fullmatch(r'(-?\d{1,2}(?:\.\d{1,6})?)\s*,\s*(-?\d{1,3}(?:\.\d{1,6})?)',wg)
+    require(m is not None,'定位坐标格式无效')
+    lat,lon=float(m.group(1)),float(m.group(2))
+    require(-90<=lat<=90 and -180<=lon<=180,'定位坐标超出有效范围')
+    wg=f'{lat:.4f},{lon:.4f}'
+   d['weatherGeo']=wg;msg='天气氛围设置已保存'
+  if 'weatherFx' in src:
+   wf=str(src.get('weatherFx') or '').strip()
+   require(wf in ('auto','sun','cloud','rain','snow','storm','fog','off'),'天气动效模式无效')
+   d['weatherFx']=wf;msg='天气氛围设置已保存'
   if 'farmMbti' in src:
    fm=str(src.get('farmMbti') or '').upper()
    require(fm=='' or fm in ('ISTJ','ISFJ','INFJ','INTJ','ISTP','ISFP','INFP','INTP','ESTP','ESFP','ENFP','ENTP','ESTJ','ESFJ','ENFJ','ENTJ'),'MBTI 类型无效')

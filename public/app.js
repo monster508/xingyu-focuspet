@@ -38,106 +38,355 @@ function visitOwnerMbti(){
 }
 
 const MBTI_FARMER_LOOKS={
- INTJ:{style:'suit',skin:'#f3cba6',hair:'#2c3252',hi:'#4a5280',top:'#3b4370',pants:'#2b3150',shoe:'#22263d',collar:'#e8eefc',acc:'#7ea8ff',blush:'#eba59b',mouth:'#9c5f52'},
- INTP:{style:'hoodie',skin:'#ffe0c2',hair:'#5b4d49',hi:'#7f6d67',top:'#6d7a8c',pants:'#49566b',shoe:'#353f52',collar:'#dbe6f5',acc:'#9fd3ff',blush:'#f3b2a6',mouth:'#a56b60'},
- ENTJ:{style:'suit',skin:'#f0c49c',hair:'#232a45',hi:'#3e4a75',top:'#2f3f6e',pants:'#243256',shoe:'#1b2238',collar:'#ffffff',acc:'#5cc8ff',blush:'#e8a192',mouth:'#945448'},
- ENTP:{style:'jacket',skin:'#f7cfaa',hair:'#7a422b',hi:'#a05f3e',top:'#5a3e85',pants:'#3d2c5c',shoe:'#2b1f44',collar:'#f3e8ff',acc:'#d59bff',blush:'#f2a59b',mouth:'#a95b50'},
- INFJ:{style:'coat',skin:'#ffe3c8',hair:'#2f3d45',hi:'#4e646e',top:'#3f8f86',pants:'#2d625d',shoe:'#244b48',collar:'#e6f7f4',acc:'#b8fff1',blush:'#f0aea4',mouth:'#9d5e55'},
- INFP:{style:'overalls',skin:'#ffd8b5',hair:'#6f4c3d',hi:'#966d57',top:'#7db8a8',pants:'#4f8d80',shoe:'#3a685f',collar:'#fff3d9',acc:'#ffe8a3',blush:'#f59fa8',mouth:'#b0626b'},
- ENFJ:{style:'coat',skin:'#f5caa4',hair:'#7d4e33',hi:'#a36e4b',top:'#4a9e8c',pants:'#337065',shoe:'#27544d',collar:'#eefbf7',acc:'#fff0b3',blush:'#f2a69c',mouth:'#a85c50'},
- ENFP:{style:'hoodie',skin:'#ffd6ae',hair:'#b55e36',hi:'#d98352',top:'#3f7d78',pants:'#2e5d59',shoe:'#244744',collar:'#fff4d8',acc:'#ffe28a',blush:'#f89aa0',mouth:'#b25355'},
- ISTJ:{style:'jacket',skin:'#f4cfa8',hair:'#383b47',hi:'#585d6e',top:'#3b6ea5',pants:'#2b4f78',shoe:'#1f3a5a',collar:'#e3eefc',acc:'#a8d0ff',blush:'#eca89e',mouth:'#9c6256'},
- ISFJ:{style:'vest',skin:'#ffe0bf',hair:'#8c6248',hi:'#b08362',top:'#4a7fa5',pants:'#355d7d',shoe:'#284963',collar:'#f0f7ff',acc:'#d8efff',blush:'#f4a8ad',mouth:'#a96464'},
- ESTJ:{style:'suit',skin:'#efc39b',hair:'#2d2c36',hi:'#4f4d5e',top:'#3d5a80',pants:'#2c4260',shoe:'#1e2d43',collar:'#ffffff',acc:'#8ec2ff',blush:'#e8a395',mouth:'#98574a'},
- ESFJ:{style:'overalls',skin:'#ffdab8',hair:'#9b5f3a',hi:'#bf8056',top:'#5878a8',pants:'#3d5880',shoe:'#2c415e',collar:'#fff5e6',acc:'#ffe9b8',blush:'#f79da8',mouth:'#b35a66'},
- ISTP:{style:'jacket',skin:'#f2c8a0',hair:'#3d424c',hi:'#626978',top:'#c96f3b',pants:'#5a4638',shoe:'#3d2f25',collar:'#f8efe6',acc:'#ffd39e',blush:'#eb9f93',mouth:'#9d5d4c'},
- ISFP:{style:'hoodie',skin:'#ffe2c6',hair:'#6e5268',hi:'#92748b',top:'#d9574f',pants:'#7d3634',shoe:'#5b2625',collar:'#fff0ee',acc:'#ffd6c2',blush:'#f79ea6',mouth:'#ad5a60'},
- ESTP:{style:'vest',skin:'#f0c195',hair:'#4a3228',hi:'#6e4d3e',top:'#d98a2b',pants:'#5d4426',shoe:'#3f2e1b',collar:'#fff6e5',acc:'#fff0ad',blush:'#eea08e',mouth:'#a05944'},
- ESFP:{style:'coat',skin:'#ffd4b0',hair:'#7c3f52',hi:'#a35e73',top:'#c9486b',pants:'#8a2d46',shoe:'#642033',collar:'#fff0f5',acc:'#ffc2d9',blush:'#ff9eb3',mouth:'#b54560'}
+ INTJ:{skin:'#f6d3b3',hair:'#323c66',hi:'#5b6ea6',top:'#3d4d82',pants:'#2e3a63',shoe:'#232c4b',collar:'#eef4ff',acc:'#6fb1ff',eye:'#4f86d8',style:'suit',blush:'#f2a9b4',glasses:1,hairMode:'side'},
+ INTP:{skin:'#ffe2c8',hair:'#5c5364',hi:'#8b7f96',top:'#5f88b8',pants:'#3f5678',shoe:'#2b3c56',collar:'#e4f0ff',acc:'#9fd8ff',eye:'#4a90b8',style:'hoodie',blush:'#f4b4bc',hairMode:'messy'},
+ ENTJ:{skin:'#f2c8a4',hair:'#232a45',hi:'#4e5c8a',top:'#2f4378',pants:'#24335a',shoe:'#1b2440',collar:'#ffffff',acc:'#58b8ff',eye:'#3d78c8',style:'suit',blush:'#eda6b2',hairMode:'slick'},
+ ENTP:{skin:'#f7d0ae',hair:'#8a4b32',hi:'#c07852',top:'#6c56a8',pants:'#473d78',shoe:'#2f284f',collar:'#f5eeff',acc:'#d8a8ff',eye:'#8b5cd6',style:'jacket',blush:'#f5a9b8',hairMode:'spiky'},
+ INFJ:{skin:'#ffe4cd',hair:'#2f4858',hi:'#5c7f92',top:'#3f968c',pants:'#2c6b66',shoe:'#214d4a',collar:'#eafaf6',acc:'#7ef0dc',eye:'#2e9c92',style:'coat',blush:'#f4b0b4',hairMode:'long',pin:'moon'},
+ INFP:{skin:'#ffdfc2',hair:'#7d5846',hi:'#ad8065',top:'#f3ead8',pants:'#5a9e92',shoe:'#3d7369',collar:'#fff8ee',acc:'#f2b866',eye:'#4a9e88',style:'overall',blush:'#f9a8b8',hairMode:'soft',pin:'leaf'},
+ ENFJ:{skin:'#f6cda9',hair:'#7c5238',hi:'#ad7d59',top:'#439e8c',pants:'#2f6e64',shoe:'#24524b',collar:'#effcf8',acc:'#f5c86e',eye:'#3a9c86',style:'coat',blush:'#f4a8a8',hairMode:'swept'},
+ ENFP:{skin:'#ffdab8',hair:'#c2683c',hi:'#ec9a62',top:'#3f8d88',pants:'#2d6662',shoe:'#224a47',collar:'#fff6e2',acc:'#f5b942',eye:'#d88432',style:'hoodie',blush:'#ffa3ad',hairMode:'fluffy',pin:'star'},
+ ISTJ:{skin:'#f5d0ac',hair:'#3a3f52',hi:'#6a728c',top:'#3f74ad',pants:'#2d527e',shoe:'#203b5e',collar:'#eaf3ff',acc:'#9fd0ff',eye:'#4678b4',style:'jacket',blush:'#f0aba8',glasses:1,hairMode:'neat'},
+ ISFJ:{skin:'#ffe3c6',hair:'#8f6650',hi:'#bc906f',top:'#5b8fc0',pants:'#3c6488',shoe:'#2a4866',collar:'#f2f9ff',acc:'#6ec6ff',eye:'#558fc8',style:'vest',blush:'#f7aeb8',hairMode:'bob',pin:'clip'},
+ ESTJ:{skin:'#efc6a2',hair:'#32303e',hi:'#615d72',top:'#3d608c',pants:'#2d4668',shoe:'#1f3049',collar:'#ffffff',acc:'#7ec4ff',eye:'#4672aa',style:'suit',blush:'#eca9a8',hairMode:'slick'},
+ ESFJ:{skin:'#ffdcc0',hair:'#a66840',hi:'#d29264',top:'#6b8ec4',pants:'#476d99',shoe:'#314d70',collar:'#fff6ea',acc:'#f5c76e',eye:'#6a8fd0',style:'overall',blush:'#ffa8b4',hairMode:'twin'},
+ ISTP:{skin:'#f4cca6',hair:'#454b58',hi:'#767f90',top:'#c87445',pants:'#53667c',shoe:'#364352',collar:'#f5f9ff',acc:'#ffd39e',eye:'#5f7f9c',style:'jacket',blush:'#eea8a0',hairMode:'wolf'},
+ ISFP:{skin:'#ffe4ca',hair:'#7d5f78',hi:'#ab8ba3',top:'#e08972',pants:'#53749e',shoe:'#3b5478',collar:'#fff3ec',acc:'#ffd6a8',eye:'#b87b9a',style:'hoodie',blush:'#ffaab8',hairMode:'ponytail',pin:'clip'},
+ ESTP:{skin:'#f2c59c',hair:'#52392e',hi:'#7e5c4b',top:'#d99238',pants:'#46586e',shoe:'#2f3c4c',collar:'#fff7ea',acc:'#fff0b3',eye:'#c88432',style:'vest',blush:'#f0a898',hairMode:'spiky'},
+ ESFP:{skin:'#ffd6b6',hair:'#8a455f',hi:'#bc6e8b',top:'#d4537b',pants:'#5b4a78',shoe:'#3a3358',collar:'#fff2f7',acc:'#ffc9dd',eye:'#d45c88',style:'coat',blush:'#ff9eb8',hairMode:'wavy',pin:'star'}
 };
+function mbtiShade(hex,f){
+ const n=parseInt(hex.slice(1),16),r=n>>16,g=(n>>8)&255,b=n&255;
+ const c=v=>Math.max(0,Math.min(255,Math.round(v*f))).toString(16).padStart(2,'0');
+ return '#'+c(r)+c(g)+c(b);
+}
+function mbtiLayerGrid(w=24,h=34){return Array.from({length:h},()=>Array(w).fill(null))}
+function mbtiStampRows(grid,rows,x0,y0,map,outline){
+ const pts=[];
+ rows.forEach((row,ry)=>{for(let rx=0;rx<row.length;rx++){const ch=row[rx];if(ch==='.'||ch===' ')continue;const c=map[ch];if(c)pts.push([x0+rx,y0+ry,c])}});
+ if(outline){
+  const filled=new Set(pts.map(p=>p[0]+','+p[1]));
+  const outs=new Set();
+  for(const [x,y] of pts)for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy,k=nx+','+ny;if(!filled.has(k))outs.add(k)}
+  for(const k of outs){const [nx,ny]=k.split(',').map(Number);if(nx>=0&&ny>=0&&nx<grid[0].length&&ny<grid.length)grid[ny][nx]=outline}
+ }
+ for(const [x,y,c] of pts)if(x>=0&&y>=0&&x<grid[0].length&&y<grid.length)grid[y][x]=c;
+}
+function mbtiGridToSvgPaths(grid){
+ const byColor=new Map();
+ for(let y=0;y<grid.length;y++){
+  let x=0;const row=grid[y];
+  while(x<row.length){
+   const c=row[x];if(!c){x++;continue}
+   let x2=x+1;while(x2<row.length&&row[x2]===c)x2++;
+   let d=byColor.get(c);if(!d){d='';byColor.set(c,d)}
+   byColor.set(c,d+`M${x} ${y}h${x2-x}v1h-${x2-x}z`);
+   x=x2;
+  }
+ }
+ let out='';for(const [c,d] of byColor)out+=`<path fill="${c}" d="${d}"/>`;
+ return out;
+}
+const MBTI_HAIR_FRONT={
+ side:[
+  '.....HHHHHHHHHH.....',
+  '...HHHHHHHHHHHHHH...',
+  '..HHHHhhhhHHHHHHHH..',
+  '..HHHhhhHHHHHHHHHH..',
+  '..HHHHHHdHHHHHHHHH..',
+  '..HHHHHd..HHHHHHHH..',
+  '..HHHHd....dHHHHHH..',
+  '..HHHd......HHHHHH..',
+  '..HHd..........HHH..',
+  '..HH...........HHH..'
+ ],
+ messy:[
+  '....H..HHHHHH..H....',
+  '..HHHHHHHHHHHHHHHH..',
+  '.HHHHHhhhHHHHHHHHHH.',
+  '.HHHHhhhHHHHHHHHHHH.',
+  'HHHHHHHHHHHHHHHHHHHH',
+  '.HHHHdHHHHHHdHHHHHH.',
+  '.HHHd.HHHHHd.HHHHH..',
+  '.HHH..HHHHd...HHHH..',
+  '.HH............HHH..',
+  '.HH............HHH..'
+ ],
+ slick:[
+  '....HHHHHHHHHHHH....',
+  '..HHHHHHHHHHHHHHHH..',
+  '.HHHHHHhhhHHHHHHHHH.',
+  '.HHHHHHHHHHHHHHHHHH.',
+  '..HHHHHHHHHHHHHHHH..',
+  '..HHHHHHHHdHHHHHHH..',
+  '..HHHHHHHd.HHHHHHH..',
+  '..HHHHHHd..HHHHHHH..',
+  '..HHH..........HHH..',
+  '..HHH..........HHH..'
+ ],
+ spiky:[
+  '...H...HH..HH...H...',
+  '..HHH.HHHHHHHH.HHH..',
+  '.HHHHHHHHHHHHHHHHHH.',
+  '.HHHHHHhhhHHHHHHHHH.',
+  'HHHHHHHhhHHHHHHHHHHH',
+  '.HHHHHHHHHHHHHHHHHH.',
+  '.HHHHdHHHHHHdHHHHHH.',
+  '.HHHd.HHHHHd.HHHHHH.',
+  '.HHH...........HHHH.',
+  '..H............HHH..'
+ ],
+ long:[
+  '.....HHHHHHHHHH.....',
+  '...HHHHHHHHHHHHHH...',
+  '..HHHHHHHHHHHHHHHH..',
+  '..HHHHhhhHHHHHHHHH..',
+  '.HHHHHhhHHHHHHHHHHH.',
+  '.HHHHHHHHHHHHHHHHHH.',
+  '.HHHHHHdHHHHdHHHHHH.',
+  '.HHHHHd..HH..dHHHHH.',
+  '.HHHH..........HHHH.',
+  '.HHHH..........HHHH.',
+  '.HHHd..........HHHH.',
+  '.HHH...........HHHH.'
+ ],
+ soft:[
+  '.....HHHHHHHHHH.....',
+  '...HHHHHHHHHHHHHH...',
+  '..HHHHHHHHHHHHHHHH..',
+  '..HHHhhhHHHHHHHHHH..',
+  '.HHHHHHhhHHHHHHHHHH.',
+  '.HHHHHHHHHHHHHHHHHH.',
+  '.HHHHHddHHHHddHHHHH.',
+  '.HHHHHH..HH..HHHHHH.',
+  '.HHHH..........HHHH.',
+  '.HHHH..........HHHH.',
+  '.HHHH..........HHHH.',
+  '.HHHH..........HHHH.'
+ ],
+ swept:[
+  '....HHHHHHHHHHHH....',
+  '..HHHHHHHHHHHHHHHH..',
+  '.HHHHHHhhhHHHHHHHHH.',
+  '.HHHHHHHHHHHHHHHHHH.',
+  '..HHHHHHHHHHHHHHHH..',
+  '..HHHHHHHHHHHHHHHHH.',
+  '..HHHHHHdHHHHHHHHH..',
+  '..HHHHHd..HHHHHHHH..',
+  '..HHH..........HHH..',
+  '..HHH..........HHH..'
+ ],
+ fluffy:[
+  '...HH..HHHHHH..HH...',
+  '.HHHHHHHHHHHHHHHHHH.',
+  'HHHHHHHhhhHHHHHHHHHH',
+  'HHHHHHhhhHHHHHHHHHHH',
+  '.HHHHHHHHHHHHHHHHHH.',
+  '.HHHHHHHHHHHHHHHHHH.',
+  '.HHHHdHHHHHHHHdHHHH.',
+  '.HHHd.HHHHHHHd.HHHH.',
+  '.HHH............HHH.',
+  '.HH..............HH.'
+ ],
+ neat:[
+  '.....HHHHHHHHHH.....',
+  '...HHHHHHHHHHHHHH...',
+  '..HHHHHHHHHHHHHHHH..',
+  '..HHHHhhhHHHHHHHHH..',
+  '..HHHHHHHHHHHHHHHH..',
+  '..HHHHHHHHHHHHHHHH..',
+  '..HHHHHHHHHHHHHHHH..',
+  '..HHHHHHHHHHHHHHHH..',
+  '..HHH..........HHH..',
+  '..HHH..........HHH..'
+ ],
+ bob:[
+  '.....HHHHHHHHHH.....',
+  '...HHHHHHHHHHHHHH...',
+  '..HHHHHHHHHHHHHHHH..',
+  '..HHHHhhhHHHHHHHHH..',
+  '.HHHHHhhHHHHHHHHHHH.',
+  '.HHHHHHHHHHHHHHHHHH.',
+  '.HHHHHddHHHHddHHHHH.',
+  '.HHHHH..HHHH..HHHHH.',
+  '.HHHH..........HHHH.',
+  '.HHHH..........HHHH.',
+  '.HHHH..........HHHH.',
+  '.HHHH..........HHHH.'
+ ],
+ twin:[
+  '.....HHHHHHHHHH.....',
+  '...HHHHHHHHHHHHHH...',
+  '..HHHHHHHHHHHHHHHH..',
+  '..HHHHhhhHHHHHHHHH..',
+  '.HHHHHHHHHHHHHHHHHH.',
+  'HHHHHHHHHHHHHHHHHHHH',
+  'HHHHHHdHHHHHHdHHHHHH',
+  'HHHHHH..HHHH..HHHHHH',
+  'HHHHH..........HHHHH',
+  'HHHH............HHHH',
+  'HHH..............HHH',
+  'HH................HH'
+ ],
+ wolf:[
+  '....HHHHHHHHHHHH....',
+  '..HHHHHHHHHHHHHHHH..',
+  '.HHHHHHhhhHHHHHHHHH.',
+  '.HHHHHHHHHHHHHHHHHH.',
+  'HHHHHHHHHHHHHHHHHHHH',
+  '.HHHHHHHHHHHHHHHHHH.',
+  '.HHHHdHHHHHHdHHHHHH.',
+  '.HHHd..HHHHd..HHHHH.',
+  '.HHH...........HHHH.',
+  '.HHH...........HHHH.',
+  '.HH.............HHH.',
+  '.HH.............HHH.'
+ ],
+ ponytail:[
+  '.....HHHHHHHHHH..HH.',
+  '...HHHHHHHHHHHHHHHHH',
+  '..HHHHHHHHHHHHHHHHHH',
+  '..HHHHhhhHHHHHHHHHH.',
+  '.HHHHHhhHHHHHHHHHHH.',
+  '.HHHHHHHHHHHHHHHHHH.',
+  '.HHHHHHdHHHHdHHHHHH.',
+  '.HHHHHd..HH..dHHHHH.',
+  '.HHHH..........HHHH.',
+  '.HHHH..........HHHH.',
+  '.HHH...........HHHH.',
+  '.HHH...........HHHH.'
+ ],
+ wavy:[
+  '....HHHHHHHHHHHH....',
+  '..HHHHHHHHHHHHHHHH..',
+  '.HHHHHHhhhHHHHHHHHH.',
+  'HHHHHHHhhHHHHHHHHHHH',
+  'HHHHHHHHHHHHHHHHHHHH',
+  '.HHHHHHHHHHHHHHHHHH.',
+  '.HHHHHddHHHHddHHHHH.',
+  'HHHHHH..HHHH..HHHHHH',
+  'HHHHHH..HHHH..HHHHHH',
+  '.HHHHH...HH...HHHHH.',
+  'HHHHH..........HHHHH',
+  'HHHH...........HHHHH'
+ ]
+};
+const MBTI_HAIR_BACK={
+ long:['..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','...HHHHHHHHHHHHHH...','...HHHHHHHHHHHHHH...'],
+ soft:['..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','...HHHHHHHHHHHHHH...'],
+ bob:['..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','...HHHHHHHHHHHHHH...'],
+ twin:['..HHHHHHHHHHHHHHHH..','.HHHHHHHHHHHHHHHHHH.','HHHHHHHHHHHHHHHHHHHH','aaaHHHHHHHHHHHHHHaaa','HHH..............HHH','HHH..............HHH','HHH..............HHH','HH................HH','HH................HH'],
+ ponytail:['..HHHHHHHHHHHHHHHHHH','..HHHHHHHHHHHHHHHHaa','..HHHHHHHHHHHHHHHHHH','..HHHHHHHHHHHHHHHHHH','...HHHHHHHHHHHHHHHHH','....HHHHHHHHHHHHHHHH','..................HH','..................HH','..................HH'],
+ wavy:['.HHHHHHHHHHHHHHHHHH.','.HHHHHHHHHHHHHHHHHH.','HHHHHHHHHHHHHHHHHHHH','.HHHHHHHHHHHHHHHHHH.','HHHHHHHHHHHHHHHHHHHH','.HHHHHHHHHHHHHHHHHH.','HHHHHHHHHHHHHHHHHHHH','.HHHHHHHHHHHHHHHHHH.'],
+ fluffy:['..HHHHHHHHHHHHHHHH..','.HHHHHHHHHHHHHHHHHH.','.HHHHHHHHHHHHHHHHHH.','..HHHHHHHHHHHHHHHH..'],
+ messy:['..HHHHHHHHHHHHHHHH..','.HHHHHHHHHHHHHHHHHH.','..HHHHHHHHHHHHHHHH..'],
+ spiky:['..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..'],
+ wolf:['..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..'],
+ side:['..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..'],
+ slick:['..HHHHHHHHHHHHHHHH..'],
+ swept:['..HHHHHHHHHHHHHHHH..','..HHHHHHHHHHHHHHHH..'],
+ neat:['..HHHHHHHHHHHHHHHH..']
+};
+function mbtiFillR(grid,x0,y0,w,h,c){for(let y=y0;y<y0+h;y++)for(let x=x0;x<x0+w;x++)if(x>=0&&y>=0&&y<grid.length&&x<grid[0].length)grid[y][x]=c}
+function mbtiBox(grid,x,y,w,h,c){mbtiFillR(grid,x-1,y-1,w+2,h+2,'#232848');mbtiFillR(grid,x,y,w,h,c)}
 function mbtiFarmerSvgHtml(code,w=48,h=68){
  const mc=MBTI_FARMER_LOOKS[code]?code:'INFP',L=MBTI_FARMER_LOOKS[mc];
- const R=(x,y,rw,rh,c)=>`<rect x="${x}" y="${y}" width="${rw}" height="${rh}" fill="${c}"/>`;
- let hairPre='',hairTop='',mouthSvg=R(11,15,2,1,L.mouth),bodyExtra='';
- const collar=R(10,18,4,2,L.collar);
- switch(mc){
-  case'INTJ':
-   hairPre=R(5,9,2,6,L.hair)+R(17,9,2,5,L.hair);
-   hairTop=R(5,5,14,4,L.hair)+R(6,9,7,2,L.hair)+R(6,11,3,1,L.hair)+R(14,5,2,4,L.hi)+R(17,9,2,2,L.hair);
-   bodyExtra=R(9,18,2,5,L.collar)+R(13,18,2,5,L.collar)+R(11,19,2,5,L.acc);break;
-  case'INTP':
-   hairPre=R(4,6,16,7,L.hair)+R(4,10,2,6,L.hair)+R(18,10,2,6,L.hair);
-   hairTop=R(4,4,3,3,L.hair)+R(8,3,4,3,L.hair)+R(14,4,4,3,L.hair)+R(5,6,14,3,L.hair)+R(6,9,4,2,L.hair)+R(11,9,3,3,L.hair)+R(15,9,3,2,L.hair)+R(8,5,3,1,L.hi);
-   bodyExtra=R(8,22,8,3,L.pants)+R(10,21,4,1,L.collar);break;
-  case'ENTJ':
-   hairPre=R(5,7,14,5,L.hair);
-   hairTop=R(6,3,12,4,L.hair)+R(5,5,14,4,L.hair)+R(8,4,8,1,L.hi)+R(6,9,12,1,L.hair)+R(5,9,1,5,L.hair)+R(18,9,1,5,L.hair);
-   bodyExtra=R(10,18,4,5,L.collar)+R(11,19,2,5,L.acc)+R(11,23,2,2,L.acc);break;
-  case'ENTP':
-   hairPre=R(3,6,18,5,L.hair)+R(4,3,3,4,L.hair)+R(9,1,3,5,L.hair)+R(15,2,3,5,L.hair);
-   hairTop=R(5,6,14,3,L.hair)+R(6,9,4,2,L.hair)+R(12,9,5,1,L.hair)+R(10,3,2,3,L.hi)+R(16,4,2,2,L.hi);
-   bodyExtra=R(8,18,2,7,L.collar)+R(14,18,2,7,L.collar)+R(11,20,2,6,L.hi);break;
-  case'INFJ':
-   hairPre=R(4,6,16,20,L.hair)+R(5,12,1,12,L.hi)+R(18,12,1,12,L.hi);
-   hairTop=R(5,5,14,4,L.hair)+R(6,9,5,2,L.hair)+R(13,9,5,2,L.hair)+R(4,10,2,9,L.hair)+R(18,10,2,9,L.hair)+R(11,5,2,4,L.hi);
-   bodyExtra=R(6,24,12,2,L.collar)+R(11,21,2,4,L.acc);break;
-  case'INFP':
-   hairPre=R(4,7,16,14,L.hair)+R(3,14,2,5,L.hair)+R(19,14,2,5,L.hair);
-   hairTop=R(5,6,14,4,L.hair)+R(6,10,3,2,L.hair)+R(10,9,3,2,L.hair)+R(14,10,4,2,L.hair)+R(6,9,12,1,L.hair)+R(7,7,4,1,L.hi)+R(4,12,2,6,L.hair)+R(18,12,2,6,L.hair);
-   bodyExtra=R(8,20,8,6,L.pants)+R(8,18,2,4,L.pants)+R(14,18,2,4,L.pants);break;
-  case'ENFJ':
-   hairPre=R(5,7,14,7,L.hair);
-   hairTop=R(5,5,14,4,L.hair)+R(7,4,10,2,L.hair)+R(6,9,8,2,L.hair)+R(6,11,4,1,L.hair)+R(17,9,2,4,L.hair)+R(8,5,6,1,L.hi);
-   bodyExtra=R(8,18,3,5,L.collar)+R(13,18,3,5,L.collar)+R(11,22,2,4,L.acc);break;
-  case'ENFP':
-   hairPre=R(3,6,18,10,L.hair)+R(2,10,3,7,L.hair)+R(19,10,3,7,L.hair);
-   hairTop=R(4,3,16,5,L.hair)+R(3,5,3,3,L.hair)+R(18,4,3,4,L.hair)+R(8,2,4,3,L.hair)+R(6,8,3,3,L.hair)+R(10,8,3,2,L.hair)+R(14,8,3,3,L.hair)+R(5,4,2,2,L.hi)+R(14,3,3,1,L.hi);
-   bodyExtra=R(7,18,10,2,L.collar)+R(9,23,6,3,L.pants);mouthSvg=R(10,15,4,1,L.mouth);break;
-  case'ISTJ':
-   hairPre=R(5,7,14,5,L.hair);
-   hairTop=R(5,6,14,4,L.hair)+R(6,5,12,2,L.hair)+R(6,10,12,1,L.hair)+R(5,10,1,4,L.hair)+R(18,10,1,4,L.hair)+R(8,6,8,1,L.hi);
-   bodyExtra=R(9,18,6,3,L.collar)+R(6,21,2,2,L.collar)+R(16,21,2,2,L.collar);break;
-  case'ISFJ':
-   hairPre=R(4,6,16,14,L.hair)+R(3,12,3,7,L.hair)+R(18,12,3,7,L.hair);
-   hairTop=R(5,5,14,4,L.hair)+R(6,9,12,2,L.hair)+R(4,11,2,8,L.hair)+R(18,11,2,8,L.hair)+R(7,6,10,1,L.hi);
-   bodyExtra=R(8,20,8,6,L.pants)+R(8,18,2,3,L.pants)+R(14,18,2,3,L.pants)+R(10,19,4,2,L.collar);break;
-  case'ESTJ':
-   hairPre=R(5,7,14,4,L.hair);
-   hairTop=R(5,4,14,5,L.hair)+R(6,9,12,1,L.hair)+R(5,9,1,5,L.hair)+R(18,9,1,5,L.hair)+R(6,4,12,1,L.hi);
-   bodyExtra=R(10,18,4,5,L.collar)+R(11,19,2,5,L.acc)+R(8,24,8,1,L.hi);break;
-  case'ESFJ':
-   hairPre=R(1,10,5,8,L.hair)+R(18,10,5,8,L.hair)+R(5,7,14,6,L.hair);
-   hairTop=R(5,5,14,4,L.hair)+R(6,9,12,2,L.hair)+R(2,12,2,3,L.hi)+R(20,12,2,3,L.hi)+R(8,6,8,1,L.hi);
-   bodyExtra=R(8,20,8,6,L.pants)+R(8,18,2,4,L.pants)+R(14,18,2,4,L.pants)+R(6,19,2,2,L.collar);break;
-  case'ISTP':
-   hairPre=R(4,6,16,8,L.hair)+R(4,12,2,5,L.hair);
-   hairTop=R(5,5,14,4,L.hair)+R(6,9,9,2,L.hair)+R(6,11,5,1,L.hair)+R(16,9,2,3,L.hair)+R(15,3,3,3,L.hair)+R(7,6,6,1,L.hi);
-   bodyExtra=R(8,18,2,8,L.collar)+R(14,18,2,8,L.collar)+R(6,22,2,2,L.pants)+R(16,22,2,2,L.pants);break;
-  case'ISFP':
-   hairPre=R(4,6,16,13,L.hair)+R(3,17,3,3,L.hair)+R(18,17,3,3,L.hair);
-   hairTop=R(5,5,14,4,L.hair)+R(6,9,4,3,L.hair)+R(14,9,4,3,L.hair)+R(4,12,2,6,L.hair)+R(18,12,2,6,L.hair)+R(9,6,6,1,L.hi);
-   bodyExtra=R(9,23,6,3,L.collar)+R(11,18,2,4,L.collar);break;
-  case'ESTP':
-   hairPre=R(5,7,14,5,L.hair);
-   hairTop=R(5,5,14,4,L.hair)+R(6,2,10,4,L.hair)+R(10,1,7,3,L.hair)+R(6,9,12,1,L.hair)+R(7,4,8,1,L.hi);
-   bodyExtra=R(7,18,3,3,L.collar)+R(14,18,3,3,L.collar)+R(11,21,2,4,L.collar);break;
-  case'ESFP':
-   hairPre=R(3,5,18,15,L.hair)+R(2,11,3,9,L.hair)+R(19,11,3,9,L.hair);
-   hairTop=R(4,2,16,6,L.hair)+R(6,8,10,3,L.hair)+R(6,11,6,1,L.hair)+R(3,12,3,8,L.hair)+R(18,12,3,8,L.hair)+R(7,4,8,1,L.hi)+R(16,5,2,2,L.hi);
-   bodyExtra=R(6,25,12,3,L.top)+R(11,18,2,6,L.collar);mouthSvg=R(10,15,4,1,L.mouth);break;
+ const OL='#232848',hairD=mbtiShade(L.hair,.66),topD=mbtiShade(L.top,.8),pantD=mbtiShade(L.pants,.8),skinS=mbtiShade(L.skin,.88),irisD=mbtiShade(L.eye,.62),mouthC='#c46a6a',blushC=L.blush||'#f6aeba';
+ const hm=L.hairMode||'side';
+ const hmap={H:L.hair,h:L.hi||mbtiShade(L.hair,1.35),d:hairD,a:L.acc},g=mbtiLayerGrid(),hb=mbtiLayerGrid(),legL=mbtiLayerGrid(),legR=mbtiLayerGrid(),armL=mbtiLayerGrid(),armR=mbtiLayerGrid();
+
+ if(MBTI_HAIR_BACK[hm])mbtiStampRows(hb,MBTI_HAIR_BACK[hm],2,10,hmap,OL);
+
+ mbtiBox(legL,8,27,3,5,L.pants);mbtiFillR(legL,8,27,3,1,pantD);mbtiFillR(legL,8,28,1,4,pantD);
+ mbtiBox(legL,7,32,4,2,L.shoe);mbtiFillR(legL,8,32,2,1,mbtiShade(L.shoe,1.35));
+ mbtiBox(legR,13,27,3,5,L.pants);mbtiFillR(legR,13,27,3,1,pantD);mbtiFillR(legR,15,28,1,4,pantD);
+ mbtiBox(legR,13,32,4,2,L.shoe);mbtiFillR(legR,14,32,2,1,mbtiShade(L.shoe,1.35));
+
+ mbtiBox(armL,3,19,3,6,L.top);mbtiFillR(armL,5,20,1,4,topD);mbtiFillR(armL,3,24,3,1,L.collar);mbtiBox(armL,3,25,3,2,L.skin);
+ mbtiBox(armR,18,19,3,6,L.top);mbtiFillR(armR,18,20,1,4,topD);mbtiFillR(armR,18,24,3,1,L.collar);mbtiBox(armR,18,25,3,2,L.skin);
+
+ mbtiFillR(g,10,17,4,2,skinS);
+ mbtiBox(g,6,19,12,8,L.top);
+ mbtiFillR(g,7,25,10,1,topD);
+ mbtiFillR(g,7,20,1,4,mbtiShade(L.top,1.12));
+
+ const P=(x,y,c)=>{if(x>=0&&x<24&&y>=0&&y<34)g[y][x]=c};
+ const tmap={t:L.top,d:topD,c:L.collar,a:L.acc,p:L.pants,pd:pantD};
+ if(L.style==='overall'){
+  mbtiFillR(g,9,20,6,6,L.pants);
+  mbtiFillR(g,8,19,2,3,L.pants);mbtiFillR(g,14,19,2,3,L.pants);
+  P(8,21,L.acc);P(15,21,L.acc);
+  mbtiFillR(g,10,22,4,2,pantD);mbtiFillR(g,11,22,2,1,L.pants);
+  mbtiFillR(g,9,19,6,1,L.collar);P(11,19,L.top);P(12,19,L.top);
+  P(11,24,topD);P(12,24,topD);
+ }else if(L.style==='vest'){
+  mbtiFillR(g,9,19,6,2,L.collar);mbtiFillR(g,10,21,4,2,L.collar);mbtiFillR(g,11,23,2,1,L.collar);
+  P(10,21,topD);P(13,21,topD);P(11,23,topD);P(12,23,topD);
+  mbtiFillR(g,7,23,2,1,topD);mbtiFillR(g,15,23,2,1,topD);
+  mbtiFillR(g,7,25,10,1,topD);P(11,25,L.acc);P(12,25,L.acc);
+ }else if(L.style==='hoodie'){
+  mbtiStampRows(g,['.tttttttttt.','ttd..tt..dtt','tdd.tttt.ddt'],6,18,{t:L.top,d:topD},null);
+  P(9,20,topD);P(14,20,topD);
+  P(10,20,L.collar);P(13,20,L.collar);P(10,21,L.collar);P(13,21,L.collar);
+  mbtiFillR(g,9,23,6,3,topD);mbtiFillR(g,10,24,4,1,L.top);
+ }else if(L.style==='jacket'){
+  mbtiStampRows(g,['t.tttttt.t','tttttttttt'],7,18,tmap,null);
+  for(let y=19;y<=26;y++)P(11,y,L.collar);
+  P(12,19,topD);P(12,20,topD);
+  mbtiFillR(g,7,21,2,2,topD);mbtiFillR(g,7,21,2,1,L.collar);
+  mbtiFillR(g,14,21,2,2,topD);mbtiFillR(g,14,21,2,1,L.collar);
+  P(15,24,topD);P(7,24,topD);
+ }else if(L.style==='coat'){
+  P(9,19,L.collar);P(10,19,L.collar);P(13,19,L.collar);P(14,19,L.collar);P(11,20,L.collar);P(12,20,L.collar);
+  for(const y of [21,22]){P(9,y,L.acc);P(14,y,L.acc)}
+  mbtiFillR(g,7,24,10,1,topD);P(11,24,L.acc);P(12,24,L.acc);
+ }else{
+  for(const [x,y] of [[10,19],[13,19],[9,19],[14,19],[10,20],[13,20],[11,19],[12,19],[11,20],[12,20]])P(x,y,L.collar);
+  mbtiFillR(g,11,21,2,4,L.acc);
+  P(9,20,topD);P(14,20,topD);P(10,21,topD);P(13,21,topD);
+  mbtiFillR(g,7,22,2,1,L.collar);mbtiFillR(g,14,24,2,1,topD);
  }
- const legL=R(8,27,3,5,L.pants)+R(7,32,4,2,L.shoe),legR=R(13,27,3,5,L.pants)+R(13,32,4,2,L.shoe);
- const armLs=R(3,19,3,6,L.top)+R(3,25,3,2,L.skin),armRs=R(18,19,3,6,L.top)+R(18,25,3,2,L.skin);
- const body=R(5,18,14,9,L.top)+bodyExtra+collar+R(10,20,1,1,L.acc)+R(11,20,1,1,L.collar)+R(10,21,1,1,L.collar)+R(11,21,1,1,L.acc);
- const face=R(6,9,12,8,L.skin)+R(8,12,2,2,'#262238')+R(14,12,2,2,'#262238')+R(8,12,1,1,'#ffffff')+R(14,12,1,1,'#ffffff')+R(7,14,2,1,L.blush)+R(15,14,2,1,L.blush)+mouthSvg;
- return `<svg viewBox="0 0 24 34" width="${w}" height="${h}" shape-rendering="crispEdges" aria-hidden="true" data-mbti-svg="${mc}">${hairPre}<g class="fl1">${legL}</g><g class="fl2">${legR}</g>${body}<g class="armL">${armLs}</g><g class="armR">${armRs}</g>${face}${hairTop}</svg>`;
+
+ mbtiBox(g,7,8,10,9,L.skin);
+ mbtiFillR(g,8,7,8,1,L.skin);mbtiFillR(g,9,16,6,1,skinS);
+ P(7,16,skinS);P(16,16,skinS);
+
+ if(L.glasses){
+  for(const gx of [7,13]){
+   mbtiFillR(g,gx,10,4,1,OL);mbtiFillR(g,gx,14,4,1,OL);
+   mbtiFillR(g,gx,11,1,3,OL);mbtiFillR(g,gx+3,11,1,3,OL);
+   P(gx+1,12,'#ffffff');
+  }
+  mbtiFillR(g,11,11,2,1,OL);P(6,11,OL);P(17,11,OL);
+  P(9,12,OL);P(8,13,L.eye);P(9,13,irisD);
+  P(15,12,OL);P(14,13,L.eye);P(15,13,irisD);
+ }else{
+  for(const ex of [8,14]){
+   P(ex,11,OL);P(ex+1,11,OL);
+   P(ex,12,'#ffffff');P(ex+1,12,OL);
+   P(ex,13,L.eye);P(ex+1,13,irisD);
+  }
+ }
+ P(6,14,blushC);P(17,14,blushC);
+ if(!L.glasses){P(7,14,blushC);P(16,14,blushC)}
+ P(11,15,mouthC);P(12,15,mouthC);
+ if(mc==='ENFP'||mc==='ESFP'){P(10,14,mouthC);P(13,14,mouthC);P(11,15,'#e86a80');P(12,15,'#e86a80')}
+
+ mbtiStampRows(g,MBTI_HAIR_FRONT[hm]||MBTI_HAIR_FRONT.side,2,3,hmap,OL);
+ const pmap={a:L.acc,w:'#f4fbff',m:'#d8f6ff',l:'#8ee6b4'};
+ if(L.pin==='star')mbtiStampRows(g,['.a.','awa','.a.'],16,6,pmap,OL);
+ else if(L.pin==='moon')mbtiStampRows(g,['.mm.','mm..','mm..','.mm.'],15,5,pmap,OL);
+ else if(L.pin==='leaf')mbtiStampRows(g,['.ll','lll','.l.'],4,7,{l:'#8ee6b4'},OL);
+ else if(L.pin==='clip')mbtiBox(g,4,10,2,3,L.acc);
+
+ return `<svg viewBox="0 0 24 34" width="${w}" height="${h}" shape-rendering="crispEdges" aria-hidden="true" data-mbti-svg="${mc}">${mbtiGridToSvgPaths(hb)}<g class="fl1">${mbtiGridToSvgPaths(legL)}</g><g class="fl2">${mbtiGridToSvgPaths(legR)}</g>${mbtiGridToSvgPaths(g)}<g class="armL">${mbtiGridToSvgPaths(armL)}</g><g class="armR">${mbtiGridToSvgPaths(armR)}</g></svg>`;
 }
 function mbtiFarmerDialogHtml(){
  const cur=myFarmMbti(),prof=normFarmMbti(d&&d.profileInfo&&d.profileInfo.mbti);
  const modeTxt=d&&d.farmMbti?'专属指定形象':(prof&&prof===cur?'跟随资料 MBTI':'默认推荐形象');
  return `<div class="mbti-dlg">
   <div class="mbti-dlg-head">
-   <div><span class="eyebrow">MBTI PERSONA · 16 型专属形象</span><h3>MBTI 专属农场小人</h3><p>农场分身以 16 型人格专属形象呈现，纯净无帽子与装饰叠加；可随时固定某一型，或跟随个人资料中的 MBTI。</p></div>
+   <div><span class="eyebrow">MBTI PERSONA · 16 型专属形象</span><h3>MBTI 专属农场小人</h3><p>农场分身以 16 型人格专属像素造型呈现，内置专属像素五官与衣装细节；可随时固定某一型，或跟随个人资料中的 MBTI。</p></div>
    <button type="button" class="outline mbti-dlg-close" data-action="close">关闭</button>
   </div>
   <div class="mbti-current-bar">
@@ -165,46 +414,108 @@ let visitProfileCache={},visitKindsCache={},visitLoadSeq=0;
 let planTplPreview='';
 let mgAddPoemDraft={title:'',author:'',kind:'modern',dynasty:'',lines:''},mgAddPoemMsg=null,mgAddPoemBusy=false;
 let mgFbStats=null,mgReplyDrafts={},mgReplyBusy={};
-async function savePrefs(patch){
+const UI_BG_PAGES={focus:'学习专注',room:'家园小屋',farm:'农场',friends:'好友',rank:'排行',dex:'图鉴',shop:'商店',journal:'每日心得',stats:'学习统计',tasks:'计划',settings:'设置',profile:'个人主页',manage:'管理中心',visit:'好友拜访'};
+async function savePrefs(patch,opts={}){
  if(!user||!d)throw Error('请先登录后再修改设置');
  const r=await hubApi('hub/profile/prefs',patch);
  const next=Object.assign({},d);
  if(r&&r.data){
-  ['dailyPageBg','farmMbti','bubbleDensity','bubbleOff','bubbleLastDensity','bubbleRange','bubbleMix'].forEach(k=>{if(Object.prototype.hasOwnProperty.call(r.data,k))next[k]=r.data[k];else delete next[k];});
+  ['dailyPageBg','farmMbti','bubbleDensity','bubbleOff','bubbleLastDensity','bubbleRange','bubbleMix','stageBgMode','uiBgGlobal','uiBgPages','weatherCity','weatherGeo','weatherFx'].forEach(k=>{if(Object.prototype.hasOwnProperty.call(r.data,k))next[k]=r.data[k];else delete next[k];});
  }else if(r&&r.prefs)Object.assign(next,r.prefs);
  d=next;
  applyDailyPageBg();applyBubbleDensity();
  if(typeof applyBubbleRange==='function')applyBubbleRange();
  applyBubbleSkin();
  header();
- if(r&&r.message)toast(r.message);
+ if(!opts.silent&&r&&r.message)toast(r.message);
  return r;
 }
-function dailyPageBgOn(){return !!(user&&d)&&d.dailyPageBg!==false}
-function dailyPageBgSceneId(){
- try{const id=typeof dailyBgTodayId==='function'?dailyBgTodayId():'';if(id)return id}catch{}
- return 'sky';
+function uiBgRawValue(pg){
+ if(!d)return 'off';
+ const up=d.uiBgPages;
+ if(up&&typeof up==='object'&&Object.prototype.hasOwnProperty.call(up,pg))return up[pg];
+ if(typeof d.uiBgGlobal==='string'&&d.uiBgGlobal)return d.uiBgGlobal;
+ return d.dailyPageBg!==false?'daily':'off';
 }
+function resolveUiBgScene(val){
+ if(!val||val==='off')return '';
+ if(val==='daily')return dailyBgTodayId()||'sky';
+ if(val==='default')return 'default';
+ return String(val);
+}
+function uiBgSceneLabel(val){
+ if(!val||val==='off')return '经典浅色';
+ if(val==='daily')return '今日天幕';
+ if(val==='default')return '冰蓝影棚';
+ const id=String(val);
+ try{const c=dailyBgCatalogList().find(x=>x.id===id);if(c)return c.name}catch{}
+ const z=shopItems.find(x=>x.id===id&&x.kind==='background');
+ if(z)return z.name;
+ return id;
+}
+function dailyPageBgOn(pg){return !!(user&&d)&&!!resolveUiBgScene(uiBgRawValue(pg||page||'focus'))}
+function dailyPageBgSceneId(){return resolveUiBgScene(uiBgRawValue(page||'focus'))||dailyBgTodayId()||'sky'}
 function ensureDailyPageBgCanvas(){
  let c=document.getElementById('dailyPageBgCanvas');
  if(!c){c=document.createElement('canvas');c.id='dailyPageBgCanvas';c.setAttribute('aria-hidden','true');document.body.insertBefore(c,document.body.firstChild)}
  return c;
 }
 function applyDailyPageBg(){
- const on=dailyPageBgOn();
+ const pg=page||'focus',on=!!(user&&d)&&dailyPageBgOn(pg);
  if(document.body)document.body.classList.toggle('daily-page-bg-on',on);
- if(!on)return;
- const c=ensureDailyPageBgCanvas(),id=dailyPageBgSceneId();
- if(c.dataset.pageBg!==id){c.dataset.pageBg=id;c.dataset.theme=id}
- if(window.FocusPet3D&&typeof FocusPet3D.pageBg==='function'){try{FocusPet3D.pageBg(c,id,performance.now()/1000)}catch{}}
- if(!dailyHub&&!dailyHubPromise)loadDailyHub();
+ const c=ensureDailyPageBgCanvas();
+ if(on){
+  const id=dailyPageBgSceneId();
+  if(c.dataset.pageBg!==id){c.dataset.pageBg=id;c.dataset.theme=id}
+  if(window.FocusPet3D&&typeof FocusPet3D.pageBg==='function'){try{FocusPet3D.pageBg(c,id,performance.now()/1000)}catch{}}
+  if(!dailyHub&&!dailyHubPromise&&user&&d)loadDailyHub();
+ }else{c.dataset.pageBg='';c.dataset.theme=''}
+ syncShowcaseScenes();
 }
 function dailyPageBgSyncPillHtml(){
- const on=dailyPageBgOn();
- return `<button type="button" class="dpb-sync-pill ${on?'on':'off'}" data-action="dailyPageBgToggle" aria-pressed="${on}" title="开关今日限定页面背景，图鉴与排行榜同步生效"><i></i><span>今日限定背景</span><b>${on?'已开启':'已关闭'}</b></button>`;
+ const on=!!(user&&d)&&dailyPageBgOn(page||'focus'),cur=uiBgRawValue(page||'focus');
+ return `<button type="button" class="dpb-sync-pill ${on?'on':'off'}" data-action="dailyPageBgToggle" aria-pressed="${on}" title="开关当前页面像素背景，图鉴与排行榜舞台同步生效"><i></i><span>界面像素背景</span><b>${on?esc(uiBgSceneLabel(cur)):'已关闭'}</b></button>`;
+}
+let uiBgScope='global',uiBgPickedScene=null;
+function uiBgOptHtml(v,label,cur){return `<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(label)}</option>`}
+function shopBgApplyPanelHtml(){
+ if(!d)return '';
+ const bgItems=shopItems.filter(x=>x.kind==='background'&&!x.archived),zItems=bgItems.filter(x=>x.zodiac),cItems=bgItems.filter(x=>!x.zodiac),dailyList=dailyBgCatalogList();
+ const scope=uiBgScope&&uiBgScope.startsWith('page:')&&Object.prototype.hasOwnProperty.call(UI_BG_PAGES,uiBgScope.slice(5))?uiBgScope:'global';
+ uiBgScope=scope;
+ let curVal=uiBgPickedScene;
+ if(!curVal){
+  if(scope==='global')curVal=(typeof d.uiBgGlobal==='string'&&d.uiBgGlobal)?d.uiBgGlobal:(d.dailyPageBg!==false?'daily':'off');
+  else{const pk=scope.slice(5);curVal=(d.uiBgPages&&Object.prototype.hasOwnProperty.call(d.uiBgPages,pk))?d.uiBgPages[pk]:((typeof d.uiBgGlobal==='string'&&d.uiBgGlobal)?d.uiBgGlobal:(d.dailyPageBg!==false?'daily':'off'))}
+ }
+ const known=['daily','default','off',...bgItems.map(x=>x.id),...dailyList.map(x=>x.id)];
+ if(!known.includes(curVal))curVal='daily';
+ const prevScene=resolveUiBgScene(curVal)||'default';
+ const overrides=Object.keys(d.uiBgPages||{}).filter(k=>Object.prototype.hasOwnProperty.call(UI_BG_PAGES,k));
+ const baseOpts=uiBgOptHtml('daily','跟随今日天幕（每日自动更新）',curVal)+uiBgOptHtml('default','冰蓝影棚（简约浅色）',curVal)+uiBgOptHtml('off','关闭像素背景（经典浅色）',curVal);
+ const shopGroup='<optgroup label="商店背景 · 十二星座">'+zItems.map(x=>uiBgOptHtml(x.id,x.name,curVal)).join('')+'</optgroup><optgroup label="商店背景 · 经典场景">'+cItems.map(x=>uiBgOptHtml(x.id,x.name,curVal)).join('')+'</optgroup>';
+ const dailyGroup=dailyList.length?'<optgroup label="每日天幕场景">'+dailyList.map(x=>uiBgOptHtml(x.id,x.name,curVal)).join('')+'</optgroup>':'';
+ return `<section class="panel shop-bg-apply-panel" id="shopBgApplyPanel"><div class="sba-head"><div><b>界面背景搭配</b><small>背景既可装备到伙伴舞台，也可应用到网页界面背景；界面搭配无需拥有该背景。</small></div><span class="sba-badge">舞台 / 界面双用途</span></div><div class="sba-body"><div class="sba-preview"><canvas class="uib-panel-live" data-live-scene="${esc(prevScene)}" aria-hidden="true"></canvas><span>所选界面背景预览</span></div><div class="sba-form"><div class="sba-selects"><label>应用范围<select id="uiBgScope"><option value="global" ${scope==='global'?'selected':''}>全部界面（全局统一）</option>${Object.entries(UI_BG_PAGES).map(([k,n])=>`<option value="page:${k}" ${scope==='page:'+k?'selected':''}>「${n}」页</option>`).join('')}</select></label><label>界面背景<select id="uiBgScene">${baseOpts}${shopGroup}${dailyGroup}</select></label></div><div class="sba-btns"><button type="button" class="primary" data-action="uiBgApplyPanel">应用到所选范围</button><button type="button" class="outline" data-action="uiBgQuick" data-value="daily">全部跟随今日天幕</button><button type="button" class="outline" data-action="uiBgQuick" data-value="off">全部关闭界面背景</button></div>${overrides.length?`<div class="sba-overrides"><span>单页覆盖：</span>${overrides.map(k=>`<span class="uib-ov-chip">${esc(UI_BG_PAGES[k])}：${esc(uiBgSceneLabel(d.uiBgPages[k]))}<button type="button" class="link" data-action="uiBgClearPage" data-value="${k}">恢复全局</button></span>`).join('')}</div>`:''}</div></div></section>`;
+}
+async function applyUiBgValue(scope,val){
+ if(!user||!d)return;
+ val=String(val||'daily');
+ if(scope==='global'){
+  const patch=val==='daily'?{uiBgGlobal:'daily',uiBgPages:{},dailyPageBg:true}:val==='off'?{uiBgGlobal:'off',uiBgPages:{},dailyPageBg:false}:{uiBgGlobal:val,dailyPageBg:true};
+  await savePrefs(patch,{silent:true});
+  applyDailyPageBg();
+  toast('界面背景已应用到全部界面：'+uiBgSceneLabel(val));
+ }else if(typeof scope==='string'&&scope.startsWith('page:')){
+  const pk=scope.slice(5);
+  if(!Object.prototype.hasOwnProperty.call(UI_BG_PAGES,pk))return;
+  const nextPages=Object.assign({},d.uiBgPages||{});nextPages[pk]=val;
+  await savePrefs({uiBgPages:nextPages},{silent:true});
+  applyDailyPageBg();
+  toast('界面背景已应用到「'+UI_BG_PAGES[pk]+'」页：'+uiBgSceneLabel(val));
+ }
 }
 
-const adminBadgeHtml=uid=>uid===ADMIN_ACCOUNT_ID?'<em class="mgr-title-badge" title="拾光伴读管理者">管理者</em>':'';
+const adminBadgeHtml=uid=>uid===ADMIN_ACCOUNT_ID?'<em class="mgr-title-badge" title="星屿伴读管理者">管理者</em>':'';
 const MG_KIND_LABEL={outfit:'服装',head:'头饰',background:'背景',seed:'种子',bubble:'气泡',accessory:'旧版配饰'};
 const FB_KIND_META={idea:{label:'功能构想',desc:'对功能玩法、界面布局与使用体验的建议'},model:{label:'新伙伴建模',desc:'期待加入的新伙伴形象、性格与设定构想'},ref:{label:'建模参考',desc:'提供可供建模参考的素材、风格与图稿链接'},poem:{label:'小诗投稿',desc:'呈递原创小诗，经管理者采用后收入全站共享诗库'}};
 const MG_BUBBLE_SAMPLES=['今天也一起专注学习吧！','把每一分钟，都变成看得见的成长。','这套气泡皮肤清爽耐看，陪伴每一次沉浸学习。'];
@@ -611,7 +922,7 @@ function mgFeedbackTabHtml(){
  return `<section class="panel mg-email-banner">
   <div class="mg-email-ic">${FocusPet3D.iconImg('bubble','px')}</div>
   <div class="mg-email-info"><b>邮件投递渠道（全体用户可见于反馈窗口与软件介绍）</b><span class="mg-email-addr">${esc(managerEmail||ADMIN_EMAIL_FALLBACK)}</span><p>篇幅较长、包含建模参考图稿附件，或不便于在平台内发布的建议，均可通过电子邮件直接投递给您。</p></div>
-  <div class="mg-email-btns"><button type="button" class="mg-soft-btn sm" data-fb="copyEmail">复制邮箱</button><a class="mg-blue-btn sm link-btn" href="mailto:${esc(managerEmail||ADMIN_EMAIL_FALLBACK)}?subject=${encodeURIComponent('拾光伴读 · 意见与建议')}" target="_blank" rel="noopener">打开邮件客户端 ↗</a></div>
+  <div class="mg-email-btns"><button type="button" class="mg-soft-btn sm" data-fb="copyEmail">复制邮箱</button><a class="mg-blue-btn sm link-btn" href="mailto:${esc(managerEmail||ADMIN_EMAIL_FALLBACK)}?subject=${encodeURIComponent('星屿伴读 · 意见与建议')}" target="_blank" rel="noopener">打开邮件客户端 ↗</a></div>
  </section>
  <section class="panel mg-toolbar-panel">
   <div class="mg-fb-toolbar">
@@ -800,7 +1111,7 @@ async function mgAdoptPoem(id,adopt){
 function ensureFeedbackDialog(){
  let dlg=$('feedbackDialog');if(dlg)return dlg;
  dlg=document.createElement('dialog');dlg.id='feedbackDialog';dlg.className='fb-dialog';
- dlg.innerHTML=`<div class="fb-head"><div><div class="fb-eyebrow">FEEDBACK · 共筑拾光小镇</div><h3>意见反馈</h3><p>诚邀您提出功能构想、新伙伴建模设想或建模参考素材，也欢迎投稿小诗供全站共读。</p></div><button type="button" class="fb-close" data-fb="close" aria-label="关闭意见反馈">×</button></div>
+ dlg.innerHTML=`<div class="fb-head"><div><div class="fb-eyebrow">FEEDBACK · 共筑星屿小镇</div><h3>意见反馈</h3><p>诚邀您提出功能构想、新伙伴建模设想或建模参考素材，也欢迎投稿小诗供全站共读。</p></div><button type="button" class="fb-close" data-fb="close" aria-label="关闭意见反馈">×</button></div>
  <div class="fb-body-pad">
   <form id="fbForm" novalidate>
    <div class="fb-label">建言类别</div>
@@ -825,7 +1136,7 @@ function ensureFeedbackDialog(){
   <details class="fb-mine" id="fbMineDetails" open><summary>我的近期呈递记录</summary><div class="fb-mine-bar"><small>展开记录后将展示管理者回复；新回复会在阅读后自动标为已读。</small><button type="button" class="mg-soft-btn sm" data-fb="refreshMine">刷新回复</button></div><div id="fbMineList" class="fb-mine-list"></div></details>
   <div class="fb-email-box">
    <div class="fb-email-txt"><b>较长篇幅或附带图稿素材的建议</b><span>不便于在平台内提交的详细构想或附件资料，欢迎直接发送至管理者邮箱：</span><strong>${ADMIN_EMAIL_FALLBACK}</strong></div>
-   <div class="fb-email-btns"><button type="button" class="mg-soft-btn sm" data-fb="copyEmail">复制邮箱</button><a class="mg-blue-btn sm link-btn" href="mailto:${ADMIN_EMAIL_FALLBACK}?subject=${encodeURIComponent('拾光伴读 · 意见与建议')}" target="_blank" rel="noopener">邮件投递 ↗</a></div>
+   <div class="fb-email-btns"><button type="button" class="mg-soft-btn sm" data-fb="copyEmail">复制邮箱</button><a class="mg-blue-btn sm link-btn" href="mailto:${ADMIN_EMAIL_FALLBACK}?subject=${encodeURIComponent('星屿伴读 · 意见与建议')}" target="_blank" rel="noopener">邮件投递 ↗</a></div>
   </div>
  </div>`;
  document.body.append(dlg);
@@ -1014,6 +1325,7 @@ function resetAccountScope(){
  mgReplyDrafts={};mgReplyBusy={};mgFbStats=null;mgAddPoemDraft={title:'',author:'',kind:'modern',dynasty:'',lines:''};mgAddPoemMsg=null;mgAddPoemBusy=false;
  dailyHub=null;dailyHubFetchedAt=0;dailyHubPromise=null;rebindTried=new Set();rebindInflight=null;wxQuery='';peTags=[];peBusy=false;
  if(typeof syncFbReplyDot==='function')syncFbReplyDot();
+ resetWeatherForAccount();
  document.querySelectorAll('dialog[open]').forEach(el=>{try{el.close()}catch{}});
 }
 async function act(action,value,extra={}){
@@ -1028,11 +1340,13 @@ async function act(action,value,extra={}){
 }
 async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){toast(e.message)}finally{busy=false}}
 async function loadMe(){const x=await api('me');if(x.role==='admin'){await api('logout',{});$('app').hidden=true;$('auth').hidden=false;$('authError').textContent='管理端与用户端已分开，请在这里登录普通用户账号。';return}if(user!==x.id)resetAccountScope();setRegister(false);user=x.id;userFpid=x.fpid||'';userWx=!!x.wx;userName=x.name;shopPreview='';shopOwned=false;trial={};shopPet='';shopCategory='服装';mgResetState();d=x.data;serverOffset=x.serverNow-Date.now();hydrateDailyHub();applyDailyPageBg();
- refreshManagerSummary();rebindTried=new Set();$('auth').hidden=true;$('app').hidden=false;$('greeting').textContent=`你好，${x.name}！`;$('avatar').textContent=x.name[0];$('dateLabel').textContent=new Date().toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'});{const sp=new URLSearchParams(location.search),qp=sp.get('page');if(qp==='profile'&&sp.get('uid')){profileUid=sp.get('uid');page='profile'}else page=['tasks','journal'].includes(qp)?qp:'focus'}choice=d.active?.choice||d.pets[0]?.id||'new:0';refreshManagerSummary();render();loadDailyHub();tick();scheduleIntroAutoShow()}
+ refreshManagerSummary();rebindTried=new Set();$('auth').hidden=true;$('app').hidden=false;$('greeting').textContent=`你好，${x.name}！`;$('avatar').textContent=x.name[0];$('dateLabel').textContent=new Date().toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'});{const sp=new URLSearchParams(location.search),qp=sp.get('page');if(qp==='profile'&&sp.get('uid')){profileUid=sp.get('uid');page='profile'}else page=['tasks','journal'].includes(qp)?qp:'focus'}choice=d.active?.choice||d.pets[0]?.id||'new:0';refreshManagerSummary();render();loadDailyHub();tick();scheduleIntroAutoShow();initWeatherForUser()}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9), dateKey=(t=Date.now())=>{const a=new Date(t);return `${a.getFullYear()}-${a.getMonth()+1}-${a.getDate()}`}, duration=s=>`${Math.floor(s/60)} 分 ${Math.floor(s%60)} 秒`, total=()=>d.records.reduce((a,r)=>a+r.seconds,0), today=()=>d.records.filter(r=>dateKey(r.end)===dateKey()).reduce((a,r)=>a+r.seconds,0), unlocked=i=>!species[i].legacy&&total()>=species[i].min*60&&d.records.length>=species[i].n;
 const stage=s=>thresholds.reduce((a,v,i)=>s>=v?i:a,0),  clock=s=>{s=Math.max(0,Math.floor(s));return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(x=>String(x).padStart(2,'0')).slice(s>=3600?0:1).join(':')};
 function toast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(toastId);toastId=setTimeout(()=>$('toast').classList.remove('show'),2400)}
 const approved=[0,1,2,3,4,5,6,12], angles=['正面','左侧','背面','右侧'];
+const RARITY_ORDER={'常见':0,'稀有':1,'珍贵':2,'超稀有':3,'典藏':4};
+function dexSortedIndices(){return approved.slice().sort((a,b)=>(RARITY_ORDER[species[a].rarity]??9)-(RARITY_ORDER[species[b].rarity]??9))}
 const level=p=>1+Math.floor(Math.sqrt(Math.max(0,p?.xp||0)/60));
 const plainTypes=approved;
 const outfitNames={0:'星月针织衫',1:'焦糖绅士马甲',2:'青海浪人袍',3:'森林魔法斗篷',4:'蓝色连帽衫',5:'金秋针织背心',6:'花语针织套装',12:'牧场背带裤'};
@@ -1055,7 +1369,7 @@ api('config').then(c=>{wxOfficial=!!c.wechat;updateWxLoginHint()}).catch(()=>{up
 $('logout').onclick=()=>run(async()=>{try{await api('logout',{})}catch{}resetAccountScope();setRegister(false);user=null;d=null;dailyHub=null;fbReplyUnread=0;applyDailyPageBg();applyBubbleDensity();if(typeof syncFbReplyDot==='function')syncFbReplyDot();$('app').hidden=true;$('auth').hidden=false;$('password').value='';$('confirmPass').value=''});
 function elapsed(a=d.active){return a?Math.max(0,Math.floor(a.elapsed+(a.started?(Date.now()+serverOffset-a.started)/1000:0))):0}
 function selected(){const c=d.active?.choice||choice;const pet=d.pets.find(p=>p.id===c);return pet||{type:Number(c.split(':')[1])||0,seconds:0,name:species[Number(c.split(':')[1])||0].name}}
-function header(){ document.body.dataset.page=page;$('coins').textContent=d.coins;$('energy').textContent=d.energy;$('food').textContent=d.food;$('petCount').textContent=d.pets.length;document.querySelectorAll('#nav [data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));const avEl=$('avatar'),avKey=(d.avatar||'')+'|'+(userName||'');if(avEl&&avEl.dataset.avKey!==avKey){avEl.dataset.avKey=avKey;const hasImg=isCustomAv(d.avatar),isPet=typeof d.avatar==='string'&&d.avatar.startsWith('pet:');avEl.classList.toggle('has-img',hasImg||isPet);avEl.innerHTML=(hasImg||isPet)?`<img class="${hasImg?'custom':''}" src="${hasImg?esc(d.avatar):avatarImgSrc(d.avatar)}" alt="">`:esc((userName||'萌')[0])}avEl&&(avEl.title='查看资料 · 更换头像 / 进入我的主页');const tw=$('topWardrobeAva');if(tw){const mc=myFarmMbti(),lk='mbti:'+mc;if(tw.dataset.lk!==lk){tw.dataset.lk=lk;tw.innerHTML=mbtiFarmerSvgHtml(mc,26,37)}}applyBubbleSkin();applyDailyPageBg();if(typeof syncFbReplyDot==='function')syncFbReplyDot();syncManagerUi()}
+function header(){ document.body.dataset.page=page;$('coins').textContent=d.coins;$('energy').textContent=d.energy;$('food').textContent=d.food;$('petCount').textContent=d.pets.length;document.querySelectorAll('#nav [data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));const avEl=$('avatar'),avKey=(d.avatar||'')+'|'+(userName||'');if(avEl&&avEl.dataset.avKey!==avKey){avEl.dataset.avKey=avKey;const hasImg=isCustomAv(d.avatar),isPet=typeof d.avatar==='string'&&d.avatar.startsWith('pet:');avEl.classList.toggle('has-img',hasImg||isPet);avEl.innerHTML=(hasImg||isPet)?`<img class="${hasImg?'custom':''}" src="${hasImg?esc(d.avatar):avatarImgSrc(d.avatar)}" alt="">`:esc((userName||'萌')[0])}avEl&&(avEl.title='查看资料 · 更换头像 / 进入我的主页');const tw=$('topWardrobeAva');if(tw){const mc=myFarmMbti(),lk='mbti:'+mc;if(tw.dataset.lk!==lk){tw.dataset.lk=lk;tw.innerHTML=mbtiFarmerSvgHtml(mc,26,37)}}applyBubbleSkin();applyDailyPageBg();if(typeof syncFbReplyDot==='function')syncFbReplyDot();syncManagerUi();renderWxPill();syncStudioLinks()}
 const resourceInfo={
  energy:{name:'能量',icon:'bolt',unit:'点',target:'focus',targetName:'去学习赚能量',get:'每累计完成 2 分钟有效学习，获得 1 点能量（每小时约 30 点）。',use:'在宠物养护中选择「注入能量」，每 1 点能量增加 3 XP，帮助宠物升级。'},
  food:{name:'食物',icon:'heart',unit:'份',target:'focus',targetName:'去学习赚食物',get:'每累计完成 10 分钟有效学习，获得 1 份食物（每小时约 6 份）。',use:'在宠物养护中选择「喂食」，每份食物增加 15 XP、恢复饱食度并提升亲密度。'},
@@ -1223,12 +1537,12 @@ function showProfile(){
  const bioTxt=d.bio?String(d.bio):'认真学习，也别忘了照料自己的小小家园。';
  const petBtns=[0,1,2,3,4,5,6,12].map(t=>`<button type="button" class="pass-pet-pick ${!isCustomAv(av)&&av==='pet:'+t?'on':''}" data-action="avatarPreset" data-value="${t}" title="${esc(species[t].name)}" aria-label="换为${esc(species[t].name)}头像"><img src="${FocusPet3D.portrait(t)}" alt=""></button>`).join('');
  $('modalContent').innerHTML=`<div class="pass-wrap">
- <div class="dialog-hero pass-hero"><div><div class="eyebrow">MY TOWN PASS · 小镇居民证</div><h2>${esc(userName)}${adminBadgeHtml(user)}</h2><p>拾光伴读 · 专属学习居民身份卡</p></div><button class="dialog-close" data-action="close" aria-label="关闭">×</button></div>
+ <div class="dialog-hero pass-hero"><div><div class="eyebrow">MY TOWN PASS · 小镇居民证</div><h2>${esc(userName)}${adminBadgeHtml(user)}</h2><p>星屿伴读 · 专属学习居民身份卡</p></div><button class="dialog-close" data-action="close" aria-label="关闭">×</button></div>
  <div class="pass-body">
   <section class="pass-idcard">
    <span class="pass-stamp" aria-hidden="true">FOCUS<br>PET</span>
    <div class="pass-ava-col"><span class="avatar profile-avatar has-img"><img class="${isCustomAv(av)?'custom':''}" src="${avatarImgSrc(av)}" alt="我的头像"></span><button type="button" class="pass-ava-mini" data-action="avatarUploadBtn" title="上传本地图片更换头像">点击换头像</button></div>
-   <div class="pass-idinfo"><small class="pass-kicker">FOCUS PET RESIDENT · 小镇认证居民</small><h3>${esc(userName)}${adminBadgeHtml(user)}</h3><p class="pass-bio" title="${esc(bioTxt)}">${esc(bioTxt)}</p><div class="pass-idline"><span class="pass-idnum">ID ${esc(userFpid)}</span><button type="button" class="pass-chip-btn" data-action="copyFpid">复制</button><button type="button" class="pass-chip-btn ${userWx?'wx-ok':''}" data-action="bindWx">${userWx?'已绑微信 · 重绑':'绑定微信'}</button></div></div>
+   <div class="pass-idinfo"><small class="pass-kicker">XINGYU RESIDENT · 星屿认证居民</small><h3>${esc(userName)}${adminBadgeHtml(user)}</h3><p class="pass-bio" title="${esc(bioTxt)}">${esc(bioTxt)}</p><div class="pass-idline"><span class="pass-idnum">ID ${esc(userFpid)}</span><button type="button" class="pass-chip-btn" data-action="copyFpid">复制</button><button type="button" class="pass-chip-btn ${userWx?'wx-ok':''}" data-action="bindWx">${userWx?'已绑微信 · 重绑':'绑定微信'}</button></div></div>
   </section>
   <div class="pass-stats"><div><b>${mins}<em>分钟</em></b><small>累计专注时长</small></div><div><b>${d.records.length}<em>次</em></b><small>完成专注次数</small></div><div><b>${d.pets.length}<em>只</em></b><small>我的学习伙伴</small></div></div>
   <section class="pass-avatar-box">
@@ -1620,8 +1934,8 @@ function petPopularityList(){
  return out;
 }
 function dexShowcaseInnerHtml(){
- const top4=petPopularityList().slice(0,4);
- return `<div class="dhx-show-head"><span class="dhx-sh-title">人气伙伴展示</span><span class="dhx-live-pill"><i></i>实时 TOP 4</span></div><div class="dhx-pet-grid">${top4.map((r,k)=>`<div class="dhx-pet${k===0?' top1':''}"><div class="dhx-ava"><em class="dhx-rk">${k+1}</em><img src="${FocusPet3D.sticker(r.type)}" alt="${esc(species[r.type].name)}"></div><span>${esc(species[r.type].name)}</span></div>`).join('')}</div><div class="dhx-show-foot"><span>明星舞台 · 专属场景</span><b>查看排行 →</b></div>`;
+ const top4=petPopularityList().slice(0,4),bg=showcaseBgId();
+ return `<div class="dhx-show-head"><span class="dhx-sh-title">人气伙伴展示</span><span class="dhx-live-pill"><i></i>实时 TOP 4</span></div><div class="dhx-mini-stage"><canvas class="dhx-mini-stage-canvas" data-live-scene="${esc(bg)}" aria-hidden="true"></canvas><span class="dhx-stage-tag" data-dhx-bg-label>舞台背景 · ${esc(uiBgSceneLabel(bg))}</span></div><div class="dhx-pet-grid">${top4.map((r,k)=>`<div class="dhx-pet${k===0?' top1':''}"><div class="dhx-ava"><em class="dhx-rk">${k+1}</em><img src="${FocusPet3D.sticker(r.type)}" alt="${esc(species[r.type].name)}"></div><span>${esc(species[r.type].name)}</span></div>`).join('')}</div><div class="dhx-show-foot"><span>明星舞台 · 背景同步</span><b>查看排行 →</b></div>`;
 }
 function petModelArt(type,pet){return art(type,7200,false,pet||null).replace('data-pet3d=','data-nobg="1" data-pet3d=')}
 function popStagePedsHtml(){
@@ -1635,7 +1949,8 @@ function popRankListHtml(){
  return list.map(r=>`<button type="button" class="pp-rank-row${r.rank<=3?' rk-'+r.rank:''}" data-ptype="${r.type}" data-pop-pet="${r.type}" title="查看${esc(species[r.type].name)}的专属场景"><span class="pp-rk ${r.rank<=3?'r'+r.rank:''}">${r.rank}</span><span class="pp-rava"><img src="${FocusPet3D.sticker(r.type)}" alt=""></span><span class="pp-rmain"><b>${esc(species[r.type].name)}<em>${esc(species[r.type].rarity)}</em></b><span class="pp-rbar"><i style="width:${Math.max(3,Math.round(r.score/maxS*100))}%"></i></span></span><span class="pp-rstats"><b data-pp-score="${r.type}">${r.score.toLocaleString()}</b><small>人气值</small></span><span class="pp-rmeta"><b data-pp-mains="${r.type}">主推 ${r.mains} 人</b><small data-pp-own="${r.type}">我的陪伴 ${popDurText(r.ownSec)}</small></span><span class="pp-rgo">›</span></button>`).join('');
 }
 function popRankViewHtml(){
- return `<div class="pp-dialog-in"><div class="pp-head"><div><div class="eyebrow">REAL-TIME POPULARITY / 实时人气排行</div><h2>人气伙伴殿堂</h2><p class="pp-sub">全服人气前三正在星光舞台亮相 · 点击任意伙伴进入它的专属主题场景（统一展示品种名，个人昵称仅主人本人可见）</p></div><button type="button" class="pp-btn pp-btn-close" data-pop-close>关闭</button></div><div class="pp-rank-scroll"><div class="pp-live-bar"><span class="pp-live-dot"></span><span>实时同步全服榜单 · 每 15 秒自动刷新</span><span class="pp-live-time" data-pop-live-time>${popCache.at?'更新于 '+new Date(popCache.at).toLocaleTimeString('zh-CN',{hour12:false}):'正在同步全服数据…'}</span><button type="button" class="pp-mini-btn" data-pop-refresh>立即刷新</button></div><div class="pp-stage">${petGroupStageSvg()}<div class="pp-stage-badge">CLOUD STAGE · 明星伙伴群像舞台</div><div class="pp-pedestals">${popStagePedsHtml()}</div></div><div class="pp-sec-head"><h3>人气排行榜 TOP ${approved.length}</h3><span>前几名实时揭晓 · 点击行查看专属场景</span></div><div class="pp-list">${popRankListHtml()}</div><p class="pp-note">排名按全服公开用户「主推伙伴人数 × 120 + 关联学习分钟数」综合计算，并叠加你与该物种伙伴的实时学习时长（含正在进行的专注）。你的参与和全服数据每 15 秒自动刷新一次。殿堂与图鉴均展示伙伴原本的品种名，主人设定的个人昵称不在此处公开。</p></div></div>`;
+ const sbg=popStageBgId();
+ return `<div class="pp-dialog-in"><div class="pp-head"><div><div class="eyebrow">REAL-TIME POPULARITY / 实时人气排行</div><h2>人气伙伴殿堂</h2><p class="pp-sub">全服人气前三正在星光舞台亮相 · 点击任意伙伴进入它的专属主题场景（统一展示品种名，个人昵称仅主人本人可见）</p></div><button type="button" class="pp-btn pp-btn-close" data-pop-close>关闭</button></div><div class="pp-rank-scroll"><div class="pp-live-bar"><span class="pp-live-dot"></span><span>实时同步全服榜单 · 每 15 秒自动刷新</span><span class="pp-live-time" data-pop-live-time>${popCache.at?'更新于 '+new Date(popCache.at).toLocaleTimeString('zh-CN',{hour12:false}):'正在同步全服数据…'}</span><button type="button" class="pp-mini-btn" data-pop-refresh>立即刷新</button></div><div class="pp-stage"><canvas class="pp-stage-canvas" data-live-scene="${esc(sbg)}" aria-hidden="true"></canvas><div class="pp-stage-badge" data-pp-bg-label>明星舞台 · ${esc(uiBgSceneLabel(sbg))}</div><div class="pp-pedestals">${popStagePedsHtml()}</div></div><div class="pp-sec-head"><h3>人气排行榜 TOP ${approved.length}</h3><span>前几名实时揭晓 · 点击行查看专属场景</span></div><div class="pp-list">${popRankListHtml()}</div><p class="pp-note">排名按全服公开用户「主推伙伴人数 × 120 + 关联学习分钟数」综合计算，并叠加你与该物种伙伴的实时学习时长（含正在进行的专注）。你的参与和全服数据每 15 秒自动刷新一次。殿堂与图鉴均展示伙伴原本的品种名，主人设定的个人昵称不在此处公开。</p></div></div>`;
 }
 function popSceneViewHtml(type){
  if(!approved.includes(type))type=0;
@@ -1651,7 +1966,7 @@ async function refreshPetPopularity(force=false){
  const now=Date.now();if(popCache.loading||!d)return;
  if(!force&&now-popCache.lastTry<15000)return;
  popCache.loading=true;popCache.lastTry=now;
- try{const r=await api('rank?period=all');popCache.rows=r.rows||[];popCache.at=Date.now();const sc=$('dhxShowcase');if(sc)sc.innerHTML=dexShowcaseInnerHtml();const dlg=$('petPopDialog');if(dlg&&dlg.open&&popDlgState.view==='rank')refreshPopRankDomInPlace()}catch(e){}
+ try{const r=await api('rank?period=all');popCache.rows=r.rows||[];popCache.at=Date.now();refreshDexShowcaseDom();const dlg=$('petPopDialog');if(dlg&&dlg.open&&popDlgState.view==='rank')refreshPopRankDomInPlace()}catch(e){}
  finally{popCache.loading=false}
 }
 function refreshPopRankDomInPlace(){
@@ -1662,6 +1977,7 @@ function refreshPopRankDomInPlace(){
 }
 function updatePopLiveNumbers(){
  const dlg=$('petPopDialog');if(!dlg||!dlg.open)return;
+ syncShowcaseScenes();
  const tEl=dlg.querySelector('[data-pop-live-time]');if(tEl)tEl.textContent=popCache.at?('更新于 '+new Date(popCache.at).toLocaleTimeString('zh-CN',{hour12:false})):'本地实时计算中';
  const list=petPopularityList(),maxScore=Math.max(1,list[0]?.score||1);
  if(popDlgState.view==='rank'){
@@ -1712,18 +2028,17 @@ function openPetPopularityDialog(){
 }
 document.addEventListener('click',e=>{const sc=e.target.closest('#dhxShowcase');if(!sc)return;e.preventDefault();openPetPopularityDialog()});
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target&&e.target.id==='dhxShowcase'){e.preventDefault();openPetPopularityDialog()}});
-setInterval(()=>{if(!user||!d)return;const dlg=$('petPopDialog'),open=!!(dlg&&dlg.open);if(page==='dex'||open){refreshPetPopularity(false);if(open)updatePopLiveNumbers();else if(Date.now()-popCache.lastUi>12000){popCache.lastUi=Date.now();const sc=$('dhxShowcase');if(sc)sc.innerHTML=dexShowcaseInnerHtml()}}},1000);
+setInterval(()=>{if(!user||!d)return;const dlg=$('petPopDialog'),open=!!(dlg&&dlg.open);if(page==='dex'||open){refreshPetPopularity(false);if(open)updatePopLiveNumbers();else if(Date.now()-popCache.lastUi>12000){popCache.lastUi=Date.now();refreshDexShowcaseDom()}}},1000);
 function dex(){
  const list=approved,unCnt=list.filter(i=>unlocked(i)).length,unPct=Math.round(unCnt/Math.max(1,list.length)*100),ownedCnt=d.pets.filter(x=>!x.archived).length,totMin=Math.floor(total()/60);
  refreshPetPopularity(false);
- const hero=`<div class="panel dex-hero dex-hero-v2">${dexHeroBgSvg()}<div class="dhx-left"><div class="dhx-badge">${FocusPet3D.iconImg('paw')}PET CLUB · 像素伙伴图鉴</div><h2>萌宠图鉴</h2><p class="dhx-desc">八位伙伴均为手绘像素造型，带呼吸、眨眼与耳朵抖动的小动作。轻点即可互动，拖动可以转动视角；专注时长与学习次数同时达标，即可解锁新伙伴。</p><div class="dhx-chips"><span><i style="background:#7dd598"></i>呼吸眨眼小动作</span><span><i style="background:#7db8ff"></i>360° 拖动旋转</span><span><i style="background:#f4a6bd"></i>轻点互动回应</span></div><div class="dhx-stats"><div class="dhx-stat"><b>${unCnt}<em> / ${list.length}</em></b><small>已解锁图鉴</small><div class="dhx-pbar"><i style="width:${unPct}%"></i></div></div><div class="dhx-stat"><b>${ownedCnt}<em> 只</em></b><small>我的萌宠伙伴</small></div><div class="dhx-stat"><b>${Math.floor(totMin/60)}<em> 小时</em>${totMin%60?`<em> ${totMin%60}分</em>`:''}</b><small>累计学习时长</small></div></div></div><div class="dhx-showcase" id="dhxShowcase" role="button" tabindex="0" title="点击查看实时人气榜与明星舞台">${dexShowcaseInnerHtml()}</div></div>`;
- const tools=`<div class="dex-tools dex-tools-v2"><div class="dex-search-box">${FR_SEARCH_SVG}<input id="dexSearch" placeholder="搜索萌宠名称或称号" aria-label="搜索萌宠"></div><div class="dex-select-wrap"><label for="dexRarity">稀有度</label><select id="dexRarity" aria-label="萌宠稀有度"><option value="">全部稀有度</option>${[...new Set(species.filter(p=>!p.legacy).map(p=>p.rarity))].map(r=>`<option>${r}</option>`).join('')}</select></div><span class="dex-count-pill">已收集 ${unCnt} / ${list.length} 位伙伴</span>${dailyPageBgSyncPillHtml()}</div>`;
- const cards=species.map((p,i)=>{
-  if(p.legacy)return '';
-  const un=unlocked(i),pctTxt=i===0?100:Math.min(100,Math.floor(Math.min(total()/60/p.min,d.records.length/p.n)*100)),pctW=i===0?100:Math.min(100,Math.min(total()/60/p.min,d.records.length/p.n)*100),ownPet=d.pets.find(x=>x.type===i);
+ const hero=`<div class="panel dex-hero dex-hero-v2">${dexHeroBgSvg()}<div class="dhx-left"><div class="dhx-badge">${FocusPet3D.iconImg('paw')}PET CLUB · 像素伙伴图鉴</div><h2>萌宠图鉴</h2><p class="dhx-desc">八位伙伴均为手绘像素造型，带呼吸、眨眼与耳朵抖动的小动作。轻点即可互动，拖动可以转动视角；专注时长与学习次数同时达标，即可解锁新伙伴。</p><div class="dhx-chips"><span><i style="background:#7dd598"></i>呼吸眨眼小动作</span><span><i style="background:#7db8ff"></i>360° 拖动旋转</span><span><i style="background:#f4a6bd"></i>轻点互动回应</span></div><div class="dhx-stats"><div class="dhx-stat"><b>${unCnt}<em> / ${list.length}</em></b><small>已解锁图鉴</small><div class="dhx-pbar"><i style="width:${unPct}%"></i></div></div><div class="dhx-stat"><b>${ownedCnt}<em> 只</em></b><small>我的萌宠伙伴</small></div><div class="dhx-stat"><b>${Math.floor(totMin/60)}<em> 小时</em>${totMin%60?`<em> ${totMin%60}分</em>`:''}</b><small>累计学习时长</small></div></div></div><div class="dhx-showcase" id="dhxShowcase" data-sig="${petPopularityList().slice(0,4).map(r=>r.type).join(',')}" role="button" tabindex="0" title="点击查看实时人气榜与明星舞台">${dexShowcaseInnerHtml()}</div></div>`;
+ const tools=`<div class="dex-tools dex-tools-v2"><div class="dex-search-box">${FR_SEARCH_SVG}<input id="dexSearch" placeholder="搜索萌宠名称或称号" aria-label="搜索萌宠"></div><div class="dex-select-wrap"><label for="dexRarity">稀有度</label><select id="dexRarity" aria-label="萌宠稀有度"><option value="">全部稀有度</option>${Object.keys(RARITY_ORDER).filter(r=>approved.some(i=>species[i].rarity===r)).map(r=>`<option>${r}</option>`).join('')}</select></div><span class="dex-count-pill">已收集 ${unCnt} / ${list.length} 位伙伴</span>${dailyPageBgSyncPillHtml()}</div>`;
+ const cards=dexSortedIndices().map(i=>{
+  const p=species[i],un=unlocked(i),pctTxt=i===0?100:Math.min(100,Math.floor(Math.min(total()/60/p.min,d.records.length/p.n)*100)),pctW=i===0?100:Math.min(100,Math.min(total()/60/p.min,d.records.length/p.n)*100),ownPet=d.pets.find(x=>x.type===i&&!x.archived)||d.pets.find(x=>x.type===i);
   const flag=un?`<span class="dex-ok-flag">✓ 已解锁</span>`:`<span class="dex-lock-flag">${FocusPet3D.iconImg('lock')}未解锁</span>`;
   const cond=i===0?`<span>${FocusPet3D.iconImg('star')}初始伙伴 · 登录即拥有</span>`:`<span>${FocusPet3D.iconImg('clock')}累计 ${p.min} 分钟</span><span>${FocusPet3D.iconImg('star')}学习 ${p.n} 次</span>`;
-  return `<article data-dex-index="${i}" class="panel pet-card dex-card ${un?'is-unlocked':'locked'}"><div class="dex-stage"><div class="scene">${art(i,7200)}</div>${flag}</div><div class="dex-card-body"><div class="dex-name-row"><h3>${esc(p.name)}</h3><span class="dex-rar rb-${esc(p.rarity)}">${esc(p.rarity)}</span></div><div><span class="dex-title-chip">${esc(p.title)}</span></div><div class="dex-cond">${cond}</div><div class="dex-progress-box"><div class="dex-p-row"><span>解锁进度</span><b>${pctTxt}%</b></div><div class="dex-pbar"><i style="width:${pctW}%"></i></div></div><div class="actions dex-btn-row ${ownPet?'n3':'n2'}"><button class="soft" data-action="new" data-value="${i}" ${un?'':'disabled'}>${ownPet?'带它学习':'领养学习'}</button><button class="outline" data-preview="${i}">全屏观览</button>${ownPet?`<button class="outline" data-action="pet" data-value="${esc(ownPet.id)}">养护</button>`:''}</div></div></article>`;
+  return `<article data-dex-index="${i}" class="panel pet-card dex-card ${un?'is-unlocked':'locked'}"><div class="dex-stage"><div class="scene">${art(i,7200,false,ownPet?Object.assign({},ownPet,{_showcaseBg:true}):{_showcaseBg:true})}</div>${flag}</div><div class="dex-card-body"><div class="dex-name-row"><h3>${esc(p.name)}</h3><span class="dex-rar rb-${esc(p.rarity)}">${esc(p.rarity)}</span></div><div><span class="dex-title-chip">${esc(p.title)}</span></div><div class="dex-cond">${cond}</div><div class="dex-progress-box"><div class="dex-p-row"><span>解锁进度</span><b>${pctTxt}%</b></div><div class="dex-pbar"><i style="width:${pctW}%"></i></div></div><div class="actions dex-btn-row ${ownPet?'n3':'n2'}"><button class="soft" data-action="new" data-value="${i}" ${un?'':'disabled'}>${ownPet?'带它学习':'领养学习'}</button><button class="outline" data-preview="${i}">全屏观览</button>${ownPet?`<button class="outline" data-action="pet" data-value="${esc(ownPet.id)}">养护</button>`:''}</div></div></article>`;
  }).join('');
  return hero+tools+`<div class="cards dex-grid" id="dexCards">${cards}</div>`;
 }
@@ -2086,10 +2401,10 @@ function settings(){
  return `<div class="settings-page"><section class="settings-hero"><div class="sh-main"><span class="eyebrow">MY COZY HOME · 家园管理</span><h2>设置与数据</h2><p>你的家园，由你掌管。调整学习节奏、隐私与背景偏好，萌宠陪你按舒服的节奏进步。</p><div class="sh-tags"><span>0 广告</span><span>无充值</span><span>自动云端保存</span></div></div><div class="sh-goal"><div class="sh-goal-head"><span>今日目标进度</span><b>${todayMin} / ${d.goal} 分钟</b></div><div class="sh-bar"><i style="width:${goalPct}%"></i></div><small>${goalPct>=100?'今日目标已达成，继续保持节奏':('已完成 '+goalPct+'%，再专注 '+Math.max(0,d.goal-todayMin)+' 分钟即可达成')}</small></div></section><div class="settings-grid">
 <div class="panel set-card set-goal"><div class="set-head"><span class="set-badge sb-mint">${FocusPet3D.iconImg('clock')}</span><div><h3>每日目标</h3><small>设定舒服的学习节奏</small></div></div><p class="set-desc">每天累计专注达到目标，学习每 15 分钟还会掉落农场种子。</p><div class="goal-row"><label class="goal-input" for="goal"><input id="goal" type="number" min="1" max="1440" value="${d.goal}"><span>分钟</span></label><button class="primary goal-btn" data-action="goal">保存目标</button></div><div class="goal-presets"><span>快捷填入：</span><button type="button" onclick="document.getElementById('goal').value=30">30 分</button><button type="button" onclick="document.getElementById('goal').value=60">60 分</button><button type="button" onclick="document.getElementById('goal').value=90">90 分</button><button type="button" onclick="document.getElementById('goal').value=120">120 分</button></div></div>
 <div class="panel set-card set-privacy"><div class="set-head"><span class="set-badge sb-lav">${FocusPet3D.iconImg('lock')}</span><div><h3>隐私与社交</h3><small>决定谁可以看到你</small></div><em class="set-state ${d.public?'on':'off'}">${d.public?'公开中':'私密中'}</em></div><p class="set-desc">关闭后，其他用户的排行和搜索不再展示你，好友也不能拜访。管理员仍可查看学习进度。</p><label class="privacy-switch" for="visibility"><span><b>公开排行及好友拜访</b><small>${d.public?'好友现在可以来你的农场浇水互动':'仅自己与管理员可见学习数据'}</small></span><span class="sw-track"><input id="visibility" type="checkbox" ${d.public?'checked':''}><i></i></span></label></div>
-<div class="panel set-card set-daily-bg"><div class="set-head"><span class="set-badge sb-sky">${FocusPet3D.iconImg('chart')}</span><div><h3>每日限定页面背景</h3><small>页面背景、图鉴与排行榜同步</small></div><em class="set-state ${bgOn?'on':'off'}">${bgOn?'已开启':'已关闭'}</em></div><div class="set-dpb-preview"><canvas data-scene-thumb="${esc(bgId)}" width="252" height="144"></canvas><span>今日限定天幕预览</span></div><p class="set-desc">开启后，今日天幕将作为整个页面的背景呈现，图鉴与排行榜同步生效；关闭后恢复经典浅色页面底纹，不影响伙伴舞台的独立背景来源设置。</p><div class="set-dpb-actions"><button type="button" class="${bgOn?'outline':'primary'}" data-action="dailyPageBgToggle">${bgOn?'关闭今日页面背景':'开启今日页面背景'}</button></div></div>
+<div class="panel set-card set-daily-bg"><div class="set-head"><span class="set-badge sb-sky">${FocusPet3D.iconImg('chart')}</span><div><h3>界面与舞台背景</h3><small>界面像素背景与伙伴舞台来源</small></div><em class="set-state ${bgOn?'on':'off'}">${bgOn?'已开启':'已关闭'}</em></div><div class="set-dpb-preview"><canvas class="set-bg-live-canvas" data-live-scene="${esc(bgId)}" aria-hidden="true"></canvas><span>本页背景 · ${esc(bgOn?uiBgSceneLabel(uiBgRawValue('settings')):'经典浅色')}</span></div><p class="set-desc">界面背景可在商店「背景」页按全部界面或单个页面应用；伙伴舞台可选择展示已装备背景或今日天幕。</p><div class="set-dpb-actions"><button type="button" class="${bgOn?'outline':'primary'}" data-action="dailyPageBgToggle">${bgOn?'关闭本页像素背景':'开启本页像素背景'}</button></div><div class="set-dpb-actions set-bg-quick-row"><button type="button" class="outline" data-action="uiBgQuick" data-value="daily">全部跟随今日天幕</button><button type="button" class="outline" data-action="uiBgQuick" data-value="off">全部关闭界面背景</button><button type="button" class="outline" data-page="shop">去商店按页挑选</button></div><div class="ds-mode-seg set-stage-mode-seg" role="group" aria-label="伙伴舞台背景来源"><button type="button" class="${stageBgMode()==='daily'?'on':''}" data-daily="mode" data-mode="daily">舞台：每日天幕</button><button type="button" class="${stageBgMode()==='shop'?'on':''}" data-daily="mode" data-mode="shop">舞台：我的背景</button></div></div>
 <div class="panel set-card set-bubble"><div class="set-head"><span class="set-badge sb-mint">${FocusPet3D.iconImg('bubble')}</span><div><h3>飘屏气泡设置</h3><small>控制悬浮气泡开关、密度与飘过范围</small></div><em class="set-state ${bOff?'off':'on'}">${bOff?'已关闭':'开启中'}</em></div><p class="set-desc">可一键关闭悬浮气泡生成，或调整飘屏密度与范围；设置会自动保存到账号，刷新后依然生效。</p>${bubbleDensityPickerHtml('settings')}<div class="bub-range-wrap ${bOff?'is-off':''}">${bubbleRangePickerHtml('settings')}</div><div class="set-bubble-actions"><button type="button" class="outline" data-action="bubbleStudio">${FocusPet3D.iconImg('bubble','px')} 打开气泡衣橱换皮肤</button></div></div>
 <div class="panel set-card set-backup"><div class="set-head"><span class="set-badge sb-peach">${FocusPet3D.iconImg('chart')}</span><div><h3>数据导出</h3><small>把学习成果带在身边</small></div></div><p class="set-desc">数据保存在服务器的 SQLite 数据库，会自动记录。个人备份仅用于留存，不可直接导入排行榜。</p><div class="export-list"><button type="button" class="export-btn" data-action="backup"><span class="ex-ic">JSON</span><span class="ex-txt"><b>导出个人数据</b><small>完整个人备份文件 · 留存纪念</small></span><span class="ex-arrow">↓</span></button><button type="button" class="export-btn" data-action="csv"><span class="ex-ic">CSV</span><span class="ex-txt"><b>学习记录 CSV</b><small>可用 Excel / 表格软件打开</small></span><span class="ex-arrow">↓</span></button></div></div>
-<div class="panel set-card set-about"><div class="set-head"><img src="logo.png?v=071" alt="" class="about-logo"><div><h3>拾光伴读 · 萌宠生活馆</h3><small>V0.15 像素版 · ${wxOfficial?'已接入微信官方扫码登录':'微信官方扫码未配置'}</small></div></div><p class="set-desc">学习、养成、农场与好友拜访，把每一次专注变成陪伴萌宠的快乐时光。</p><div class="about-id"><span>我的专属 ID</span><b>${esc(userFpid||'—')}</b><em>${userWx?'已绑微信':'支持微信登录'}</em></div><div class="about-actions"><button type="button" class="soft" data-action="copyFpid">复制 ID</button><button type="button" class="outline" data-action="bindWx">${userWx?'微信已绑定':'绑定微信'}</button><a class="outline studio-link" href="/models-demo.html" target="_blank" rel="noopener">试衣间 ↗</a></div><div class="about-actions set-fb-row"><button type="button" class="soft fb-open-btn" data-fb="open"><span>意见反馈</span><b class="fb-reply-dot" ${fbReplyUnread?'':'hidden'}>${fbReplyUnread>99?'99+':fbReplyUnread}</b></button>${isAdmin()?'<button type="button" class="soft" data-page="manage">管理者中心</button>':''}</div></div>
+<div class="panel set-card set-about"><div class="set-head"><img src="logo.png?v=072" alt="" class="about-logo"><div><h3>星屿伴读 · 萌宠小岛</h3><small>V0.15 像素版 · ${wxOfficial?'已接入微信官方扫码登录':'微信官方扫码未配置'}</small></div></div><p class="set-desc">学习、养成、农场与好友拜访，把每一次专注变成陪伴萌宠的快乐时光。</p><div class="about-id"><span>我的专属 ID</span><b>${esc(userFpid||'—')}</b><em>${userWx?'已绑微信':'支持微信登录'}</em></div><div class="about-actions"><button type="button" class="soft" data-action="copyFpid">复制 ID</button><button type="button" class="outline" data-action="bindWx">${userWx?'微信已绑定':'绑定微信'}</button><a class="outline studio-link" href="/models-demo.html" target="_blank" rel="noopener">试衣间 ↗</a></div><div class="about-actions set-fb-row"><button type="button" class="soft fb-open-btn" data-fb="open"><span>意见反馈</span><b class="fb-reply-dot" ${fbReplyUnread?'':'hidden'}>${fbReplyUnread>99?'99+':fbReplyUnread}</b></button>${isAdmin()?'<button type="button" class="soft" data-page="manage">管理者中心</button>':''}</div></div>
 </div></div>`;
 }
 const CROPS={clover:{name:'幸运草',seeds:0,minutes:15,coins:3,sell:4},carrot:{name:'胡萝卜',seeds:1,minutes:20,coins:5,sell:8},sunflower:{name:'向日葵',seeds:1,minutes:30,coins:8,sell:11},blueberry:{name:'蓝莓',seeds:2,minutes:40,coins:9,sell:15},tomato:{name:'番茄',seeds:2,minutes:45,coins:12,sell:17},corn:{name:'甜玉米',seeds:2,minutes:50,coins:13,sell:19},strawberry:{name:'草莓',seeds:2,minutes:60,coins:16,sell:25},peach:{name:'水蜜桃',seeds:3,minutes:75,coins:20,sell:31},grape:{name:'紫葡萄',seeds:3,minutes:90,coins:23,sell:36},watermelon:{name:'大西瓜',seeds:4,minutes:105,coins:28,sell:43},pumpkin:{name:'金南瓜',seeds:3,minutes:120,coins:34,sell:52},dragonfruit:{name:'火龙果',seeds:4,minutes:150,coins:40,sell:62}};
@@ -3371,7 +3686,7 @@ function immersiveFocusHtml(){
  </div>
  <div class="im-shell">
   <div class="im-topbar">
-   <div class="im-brand"><img src="logo.png?v=071" alt=""><div><b>拾光伴读 · 沉浸专注</b><small>专注进行中 · 结束计时后返回主界面</small></div></div>
+   <div class="im-brand"><img src="logo.png?v=072" alt=""><div><b>星屿伴读 · 沉浸专注</b><small>专注进行中 · 结束计时后返回主界面</small></div></div>
    <div class="im-top-stats"><span class="im-now-wrap">此刻 <b id="imNowTime">--:--</b></span><i></i><span>今日累计 <b id="imTodayMin">0</b> 分钟</span></div>
   </div>
   <div class="im-card">
@@ -3422,7 +3737,7 @@ function syncImmersiveFocus(){
  const s=elapsed(a),isRun=!!a.started,c=clock(a.mode==='down'?Math.max(0,a.target-s):s);
  if(el.dataset.clock!==c){
   el.dataset.clock=c;$('imClock').textContent=c;
-  if(imFocusLastTitleSec!==s){imFocusLastTitleSec=s;document.title=`${c} · ${a.subject||'专注中'} - 拾光伴读`}
+  if(imFocusLastTitleSec!==s){imFocusLastTitleSec=s;document.title=`${c} · ${a.subject||'专注中'} - 星屿伴读`}
  }
  $('imClockHint').textContent=isRun?(a.mode==='down'?'正在专注 · 剩余时间':'正在专注 · 已学习时长'):'已暂停 · 休息一下';
  $('imTimerStatus').textContent=isRun?'专注中':'已暂停';
@@ -3790,7 +4105,7 @@ function shopBubbleCard(z){
 }
 function shopBubbleDefaultCard(){
  const on=!(d.bubbleStyle||'');
- return `<article class="panel shop-card bubble-shop-card ${on?'previewed':''}"><div class="bubble-preview-box">${bubbleSvgArt('')}</div><div class="shop-info"><small>默认款 · 免费 · 软件内+桌面</small><h3>经典奶白气泡</h3><p>拾光伴读经典奶白气泡，网页端与桌面伙伴同步使用。</p></div><div class="shop-price">${on?'正在使用':'默认拥有'}</div><div class="shop-actions"><button class="${on?'outline':'primary'}" data-action="equipBubbleDefault" ${on?'disabled':''}>${on?'使用中':'恢复默认'}</button></div></article>`;
+ return `<article class="panel shop-card bubble-shop-card ${on?'previewed':''}"><div class="bubble-preview-box">${bubbleSvgArt('')}</div><div class="shop-info"><small>默认款 · 免费 · 软件内+桌面</small><h3>经典奶白气泡</h3><p>星屿伴读经典奶白气泡，网页端与桌面伙伴同步使用。</p></div><div class="shop-price">${on?'正在使用':'默认拥有'}</div><div class="shop-actions"><button class="${on?'outline':'primary'}" data-action="equipBubbleDefault" ${on?'disabled':''}>${on?'使用中':'恢复默认'}</button></div></article>`;
 }
 function showBubbleStudio(){
  const dlg=$('modal');dlg.classList.remove('care-dialog','resource-dialog');dlg.classList.add('bubble-studio-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
@@ -4043,7 +4358,7 @@ function introPanelHtml(key){
    ],'<button type="button" class="intro-link-pill fb-pill-blue" data-fb="open">打开意见反馈窗口 →</button>')}
    ${introCard('heart','#e4f6ff','邮件投递渠道 · 长篇建议与素材附件','适合详细构想与建模参考图稿',[
     '适用情形：篇幅较长的详细构想、包含多张参考图或附件素材的建模建议，以及不便在平台内发布的意见，均可通过电子邮件投递。',
-    '管理者邮箱：<b>bukao660bugaiming@qq.com</b>（邮件标题建议注明「拾光伴读 · 意见与建议」及建言类别，以便归类查阅）。',
+    '管理者邮箱：<b>bukao660bugaiming@qq.com</b>（邮件标题建议注明「星屿伴读 · 意见与建议」及建言类别，以便归类查阅）。',
     '网页端与邮箱通道并行：无论选择哪种方式，您的想法都会直接送达管理者本人。'
    ],'<button type="button" class="intro-link-pill fb-pill-blue" data-fb="copyEmail">复制管理者邮箱</button><a class="intro-link-pill fb-pill-blue link-pill" href="mailto:bukao660bugaiming@qq.com?subject=%E6%8B%BE%E5%85%89%E4%BC%B4%E8%AF%BB%20%C2%B7%20%E6%84%8F%E8%A7%81%E4%B8%8E%E5%BB%BA%E8%AE%AE" target="_blank" rel="noopener">通过邮件发送 ↗</a>')}
    ${introCard('gear','#efeaff','管理者专属职能说明','绑定唯一账号内部编号，非昵称判定',[
@@ -4081,7 +4396,7 @@ function renderIntroDialogBody(){
  const meta=INTRO_TAB_META[introTabKey];
  $('introDialogBody').innerHTML=`<div class="intro-shell">
   <aside class="intro-brand">
-   <div class="intro-brand-top"><img src="logo.png?v=071" alt="拾光伴读"><div><b>拾光伴读</b><small>拾光而学 · 相伴成长</small></div><span class="intro-ver">V0.15</span></div>
+   <div class="intro-brand-top"><img src="logo.png?v=072" alt="星屿伴读"><div><b>星屿伴读</b><small>星屿相伴 · 专注成长</small></div><span class="intro-ver">V0.15</span></div>
    <h3 class="intro-slogan">把每一分钟，<br>都变成<em>看得见的成长</em></h3>
    <p class="intro-sub">使用指南 · 十大模块全览</p>
    <div class="intro-art-wrap">
@@ -4100,8 +4415,8 @@ function renderIntroDialogBody(){
   </aside>
   <section class="intro-main">
    <button type="button" class="intro-close-x" data-action="closeIntro" aria-label="关闭软件介绍">×</button>
-   <div class="intro-eyebrow">SHIGUANG STUDY · 软件介绍与使用指南</div>
-   <h2 class="intro-title">欢迎使用拾光伴读</h2>
+   <div class="intro-eyebrow">XINGYU STUDY · 软件介绍与使用指南</div>
+   <h2 class="intro-title">欢迎使用星屿伴读</h2>
    <p class="intro-lead">本指南系统整理了软件<b>全部功能模块与规则数值</b>。点击分类页签切换主题，可通过各模块下方按钮直接前往对应页面。</p>
    <nav class="intro-tabs" aria-label="指南分类">${tabs.map(([k,label])=>`<button type="button" class="intro-tab ${k===introTabKey?'on':''}" data-intro-tab="${k}" aria-pressed="${k===introTabKey}">${label}</button>`).join('')}</nav>
    <div class="intro-scroll"><div class="intro-pane-head" style="background:${meta.bg}">
@@ -4130,7 +4445,7 @@ function ensureIntroDialog(){
   const goBtn=e.target.closest('[data-intro-go]');
   if(goBtn){e.stopPropagation();const target=goBtn.dataset.introGo;closeIntroDialog();if(target){page=target;render();window.scrollTo(0,0)}return}
   const sp=e.target.closest('[data-intro-special]');
-  if(sp){e.stopPropagation();if(sp.dataset.introSpecial==='studio')showBubbleStudio();else if(sp.dataset.introSpecial==='fitting')window.open('/models-demo.html','_blank','noopener');}
+  if(sp){e.stopPropagation();if(sp.dataset.introSpecial==='studio')showBubbleStudio();else if(sp.dataset.introSpecial==='fitting')window.open(studioUrl(),'_blank','noopener');}
  });
  return dlg;
 }
@@ -4328,13 +4643,14 @@ function shop(){
  const archived=shopItems.filter(x=>x.archived&&d.inventory.includes(x.id));
  const wearName=k=>shopItems.find(x=>eligible(x)&&x.id===pet[k])?.name||(k==='outfit'?(plainTypes.includes(pet.type)?'未装备':outfitNames[pet.type]||'原装'):'原装');
  const catMeta=['服装','饰品','背景','农作物','气泡'],catKind={服装:'outfit',饰品:'head',背景:'background',农作物:'seed',气泡:'bubble'};
+ const trialIds=['outfit','head','background'].map(k=>trial[k]).filter(Boolean),hasTrial=trialIds.length>0,trialNames=trialIds.map(id=>esc(shopItems.find(t=>t.id===id)?.name||id)).join(' + ');
  const catCount=c=>shopItems.filter(x=>eligible(x)&&x.kind===catKind[c]).length;
  const todayMin=Math.floor(today()/60),goalMin=Math.max(1,Number(d.goal)||60),goalPct=Math.min(100,Math.round(todayMin/goalMin*100));
  const affordOutfits=shopItems.filter(x=>eligible(x)&&x.kind==='outfit'&&!d.inventory.includes(x.id)&&x.price<=d.coins).length;
- return `<div class="shop-hero shop-hero-v2">${shopHeroBgSvg()}<div class="sh-left"><div class="sh-badge">${FocusPet3D.iconImg('shop')}<span>PET MARKET · 萌宠百货</span></div><h2>萌宠百货商店</h2><p class="sh-desc">装扮支持免费试穿，满意再兑换；农作物种子与萌系气泡也能用学习金币直接购买。</p><div class="sh-perks"><span class="sp-pink">${FocusPet3D.iconImg('heart')}免费试穿搭配</span><span class="sp-mint">${FocusPet3D.iconImg('coin')}专注学习赚金币</span><span class="sp-sky">${FocusPet3D.iconImg('sprout')}种子 · 服饰 · 气泡一站购</span></div></div><button type="button" class="shop-wallet wallet-v2" data-resource="coins" aria-label="查看金币详情" aria-haspopup="dialog"><span class="w-top"><span class="w-coin-ico">${FocusPet3D.iconImg('coin')}</span><span class="w-title"><small>我的学习金币</small><b><em>✦</em>${d.coins}</b></span><span class="w-go">明细 ↗</span></span><span class="w-goal"><span class="w-goal-lab"><span>今日专注赚币</span><b>${todayMin} / ${goalMin} 分钟</b></span><span class="w-bar"><i style="width:${goalPct}%"></i></span></span><span class="w-stats"><span class="w-stat"><b>${affordOutfits}</b><small>件新装可兑换</small></span><i class="w-div"></i><span class="w-stat"><b class="w-rate">1 分钟 ≈ 1 币</b><small>纯学习赚取 · 无充值</small></span></span><span class="w-foot">点击查看金币明细与获取攻略 →</span></button></div>${isAdmin()?'<div class="mg-shop-privilege-bar"><b>管理者自由衣橱特权</b><span>您可以直接购买并装备商店全部在售单品、免费领取种子：不消耗学习金币、不受伙伴等级限制，购买与装备结果实时保存至您的账号库存。</span></div>':''}<div class="wardrobe-layout shop8"><section class="panel fitting"><div class="panel-head"><h3>试衣间</h3><span class="tag">${z?'免费试穿':'当前装扮'}</span></div><select id="shopPet">${demo?approved.map(i=>`<option value="demo:${i}" ${i===shopDemoType?'selected':''}>${esc(species[i].name)} · 试穿样模</option>`).join(''):d.pets.map(p=>`<option value="${esc(p.id)}" ${p.id===pet.id?'selected':''}>${esc(p.name)} · Lv.${level(p)}</option>`).join('')}</select>${demo?'<p class="muted">未领养也可浏览和试穿；种子商品无需领养即可购买。</p><button class="outline full" data-page="focus">开始学习 · 领养伙伴</button>':''}<div class="scene">${art(pet.type,pet.seconds,true,preview)}</div><h3>${esc(pet.name)} · Lv.${level(pet)}</h3>${!demo?`<button type="button" class="link rename-shop-link" data-action="rename" data-value="${esc(pet.id)}">修改昵称（仅自己可见）</button>`:''}${z?`<p>搭配中 · ${Object.values(trial).map(id=>esc(shopItems.find(t=>t.id===id)?.name||"")).join(" + ")}</p><button class="outline full" data-action="clearPreview">取消试穿</button>`:'<p class="muted">点击服装、饰品或背景卡片即可免费试穿预览；农作物种子请切换到「农作物」分类。</p>'}<div class="wear-slots">${[['outfit','服装'],['head','饰品'],['background','背景']].map(([k,n])=>{const nm=wearName(k);return `<div class="wear-slot"><span class="slot-tag">${n}</span><b title="${esc(nm)}">${esc(nm)}</b><button type="button" class="link wear-reset" data-action="unequip" data-value="${k}" ${!pet[k]?'disabled':''}>恢复</button></div>`}).join('')}</div><small class="muted fitting-note">可同时预览服装、饰品和背景；购买只结算所选单品。</small></section><section><div class="panel default-suit ds-strip"><div class="ds-main"><span class="ds-ico">${shopCatIconSvg('服装')}</span><div class="ds-txt"><div class="ds-title"><b>初始外观 · ${plainTypes.includes(pet.type)?'未装备服装':'角色原装'}</b><span class="ds-tag">随时可还原</span></div><p class="muted">${plainTypes.includes(pet.type)?'所有宠物初始不穿衣，兑换后可装备独立三维服装，也可随时脱下。':'此角色暂缺无装扮素材，保留原始造型。'}</p></div></div><div class="ds-side"><div class="ds-wears">${[['outfit','服装'],['head','饰品'],['background','背景']].map(([k,n])=>`<span class="ds-chip"><small>${n}</small><b title="${esc(wearName(k))}">${esc(wearName(k))}</b></span>`).join('')}</div><button type="button" class="outline ds-reset" data-action="unequip" data-value="outfit" ${demo||!pet.outfit?'disabled':''}>恢复初始外观</button></div></div><div class="shop-filter"><div class="tabs shop-cat-tabs">${catMeta.map(c=>`<button type="button" data-action="shopCategory" data-value="${c}" class="${shopCategory===c?'selected':''}">${shopCatIconSvg(c)}<span>${c}</span><em class="cat-cnt">${catCount(c)}</em></button>`).join('')}</div><div class="sf-right"><span class="sf-count">共 ${available.length} 件${shopOwned?'收藏':''}</span><button class="outline ${shopOwned?'selected':''}" data-action="shopOwned">${shopOwned?'✓ 我的收藏':'我的收藏'}</button></div></div>${shopCategory==='气泡'?`<div class="bubble-shop-tip"><div><b>抖音风新气泡上新！</b> 狗头保命、流汗黄豆、摸鱼、吃瓜、卡皮巴拉、珍珠奶茶、线条修勾…… 商店款装备后同步桌面小猫；衣橱内另有 <b>13 款免费气泡</b>与飘屏混搭。</div><button type="button" class="primary bubble-shop-open-btn" data-action="bubbleStudio">打开气泡衣橱</button></div><div class="bubble-group-tabs">${[['all','全部气泡'],['funny','搞怪有梗'],['cute','软萌可爱'],['fancy','颜值典藏']].map(([g,n])=>{const cnt=g==='all'?groupBase.length:groupBase.filter(x=>(x.group||'cute')===g).length;return `<button type="button" class="bg-tab g-${g} ${shopBubbleGroup===g?'selected':''}" data-action="shopBubbleGroup" data-value="${g}">${n}<span>${cnt}</span></button>`}).join('')}</div>`:''}${shopCategory==='背景'?shopBgGroupBarHtml():''}${shopCategory==='背景'?shopDailyBgBarHtml():''}<div class="shop-items">${shopCategory==='气泡'&&shopBubbleGroup==='all'?shopBubbleDefaultCard():''}${available.map(z=>{if(z.kind==='seed')return shopCropCard(z);if(z.kind==='bubble')return shopBubbleCard(z);const owned=d.inventory.includes(z.id),on=pet[z.kind]===z.id,locked=level(pet)<z.level,adm=isAdmin();let actsHtml='';if(adm){actsHtml=demo?`<button type="button" class="primary mg-shop-real-btn" data-mgshop="buyOnly" data-value="${esc(z.id)}">购买收藏</button>`:(on?`<button type="button" class="outline mg-shop-real-btn is-on" disabled>使用中</button>`:`<button type="button" class="primary mg-shop-real-btn" data-mgshop="buyEquip" data-value="${esc(z.id)}" data-pet="${esc(pet.id)}">${owned?'装备':'购买并装备'}</button>`)}else if(demo||on)actsHtml=`<button class="${on?'outline':'primary'}" data-action="${owned?'equip':'buy'}" data-value="${z.id}" disabled>${demo?'领养后兑换':'使用中'}</button>`;else if(locked||(!owned&&d.coins<z.price))actsHtml=`<button type="button" class="outline lv-locked-btn" data-lg="guide" data-value="${esc(z.id)}">${locked?'等级不足':'金币不足'}</button>`;else actsHtml=`<button class="primary" data-action="${owned?'equip':'buy'}" data-value="${z.id}">${owned?'装备':'购买'}</button>`;return `<article class="panel shop-card ${trial[z.kind]===z.id?'previewed':''}"><button class="shop-sample theme-${z.id}" data-action="previewItem" data-value="${z.id}" aria-label="试穿${z.name}">${garmentArt(z)}</button><div class="shop-info"><small>${z.zodiac?'星座背景 · '+esc(z.zodiac):z.category} · Lv.${z.level}</small><h3>${z.name}</h3><p>${z.desc}</p></div><div class="shop-price">${adm?`<span class="mg-shop-price-l">${owned?'已收藏':`✦ ${z.price} 金币`}</span>`:(owned?'已收藏':`✦ ${z.price} 金币`)}${adm?'<small class="mg-free-tag">管理者免费</small>':''}</div><div class="shop-actions"><button class="outline" data-action="previewItem" data-value="${z.id}">预览</button>${actsHtml}</div></article>`}).join('')||'<div class="panel empty">此分类暂时没有可用商品。</div>'}</div>${archived.length?`<div class="panel"><h3>旧版收藏（保留）</h3><p class="muted">旧版贴图商品暂时归档，购买记录仍保留。</p><p>${archived.map(x=>esc(x.name)).join(' · ')}</p></div>`:''}</section></div>`;
+ return `<div class="shop-hero shop-hero-v2">${shopHeroBgSvg()}<div class="sh-left"><div class="sh-badge">${FocusPet3D.iconImg('shop')}<span>PET MARKET · 萌宠百货</span></div><h2>萌宠百货商店</h2><p class="sh-desc">装扮支持免费试穿，满意再兑换；农作物种子与萌系气泡也能用学习金币直接购买。</p><div class="sh-perks"><span class="sp-pink">${FocusPet3D.iconImg('heart')}免费试穿搭配</span><span class="sp-mint">${FocusPet3D.iconImg('coin')}专注学习赚金币</span><span class="sp-sky">${FocusPet3D.iconImg('sprout')}种子 · 服饰 · 气泡一站购</span></div></div><button type="button" class="shop-wallet wallet-v2" data-resource="coins" aria-label="查看金币详情" aria-haspopup="dialog"><span class="w-top"><span class="w-coin-ico">${FocusPet3D.iconImg('coin')}</span><span class="w-title"><small>我的学习金币</small><b><em>✦</em>${d.coins}</b></span><span class="w-go">明细 ↗</span></span><span class="w-goal"><span class="w-goal-lab"><span>今日专注赚币</span><b>${todayMin} / ${goalMin} 分钟</b></span><span class="w-bar"><i style="width:${goalPct}%"></i></span></span><span class="w-stats"><span class="w-stat"><b>${affordOutfits}</b><small>件新装可兑换</small></span><i class="w-div"></i><span class="w-stat"><b class="w-rate">1 分钟 ≈ 1 币</b><small>纯学习赚取 · 无充值</small></span></span><span class="w-foot">点击查看金币明细与获取攻略 →</span></button></div>${isAdmin()?'<div class="mg-shop-privilege-bar"><b>管理者自由衣橱特权</b><span>您可以直接购买并装备商店全部在售单品、免费领取种子：不消耗学习金币、不受伙伴等级限制，购买与装备结果实时保存至您的账号库存。</span></div>':''}<div class="wardrobe-layout shop8"><section class="panel fitting"><div class="panel-head"><h3>试衣间</h3><span class="tag">${hasTrial?'试穿预览中':'当前已装备'}</span></div><select id="shopPet">${demo?approved.map(i=>`<option value="demo:${i}" ${i===shopDemoType?'selected':''}>${esc(species[i].name)} · 试穿样模</option>`).join(''):d.pets.map(p=>`<option value="${esc(p.id)}" ${p.id===pet.id?'selected':''}>${esc(p.name)} · Lv.${level(p)}</option>`).join('')}</select>${demo?'<p class="muted">未领养也可浏览和试穿；种子商品无需领养即可购买。</p><button class="outline full" data-page="focus">开始学习 · 领养伙伴</button>':''}<div class="scene">${art(pet.type,pet.seconds,true,preview)}</div><h3>${esc(pet.name)} · Lv.${level(pet)}</h3>${!demo?`<button type="button" class="link rename-shop-link" data-action="rename" data-value="${esc(pet.id)}">修改昵称（仅自己可见）</button>`:''}${hasTrial?`<p class="trial-now">试穿预览 · ${trialNames}</p><small class="muted trial-tip">预览只改变上方展示，不影响已装备外观</small><button type="button" class="outline full" data-action="clearPreview">取消全部试穿</button>`:'<p class="muted">点击卡片「试穿」只在上方预览，点「装备」才保存到伙伴身上；切换分类不会丢失试穿。</p>'}<div class="wear-slots">${[['outfit','服装'],['head','饰品'],['background','背景']].map(([k,n])=>{const nm=wearName(k);return `<div class="wear-slot"><span class="slot-tag">${n}</span><b title="${esc(nm)}">${esc(nm)}</b><button type="button" class="link wear-reset" data-action="unequip" data-value="${k}" ${demo||!pet[k]?'disabled':''}>卸下</button></div>`}).join('')}</div><small class="muted fitting-note">试穿与装备互不干扰：装备只替换对应部位并清除该部位试穿。</small></section><section><div class="panel default-suit ds-strip"><div class="ds-main"><span class="ds-ico">${shopCatIconSvg('服装')}</span><div class="ds-txt"><div class="ds-title"><b>初始外观 · ${plainTypes.includes(pet.type)?'未装备服装':'角色原装'}</b><span class="ds-tag">随时可还原</span></div><p class="muted">${plainTypes.includes(pet.type)?'所有宠物初始不穿衣，兑换后可装备独立三维服装，也可随时脱下。':'此角色暂缺无装扮素材，保留原始造型。'}</p></div></div><div class="ds-side"><div class="ds-wears">${[['outfit','服装'],['head','饰品'],['background','背景']].map(([k,n])=>`<span class="ds-chip"><small>${n}</small><b title="${esc(wearName(k))}">${esc(wearName(k))}</b></span>`).join('')}</div><button type="button" class="outline ds-reset" data-action="unequip" data-value="outfit" ${demo||!pet.outfit?'disabled':''}>卸下服装</button></div></div><div class="shop-filter"><div class="tabs shop-cat-tabs">${catMeta.map(c=>`<button type="button" data-action="shopCategory" data-value="${c}" class="${shopCategory===c?'selected':''}">${shopCatIconSvg(c)}<span>${c}</span><em class="cat-cnt">${catCount(c)}</em></button>`).join('')}</div><div class="sf-right"><span class="sf-count">共 ${available.length} 件${shopOwned?'收藏':''}</span><button class="outline ${shopOwned?'selected':''}" data-action="shopOwned">${shopOwned?'✓ 我的收藏':'我的收藏'}</button></div></div>${shopCategory==='气泡'?`<div class="bubble-shop-tip"><div><b>抖音风新气泡上新！</b> 狗头保命、流汗黄豆、摸鱼、吃瓜、卡皮巴拉、珍珠奶茶、线条修勾…… 商店款装备后同步桌面小猫；衣橱内另有 <b>13 款免费气泡</b>与飘屏混搭。</div><button type="button" class="primary bubble-shop-open-btn" data-action="bubbleStudio">打开气泡衣橱</button></div><div class="bubble-group-tabs">${[['all','全部气泡'],['funny','搞怪有梗'],['cute','软萌可爱'],['fancy','颜值典藏']].map(([g,n])=>{const cnt=g==='all'?groupBase.length:groupBase.filter(x=>(x.group||'cute')===g).length;return `<button type="button" class="bg-tab g-${g} ${shopBubbleGroup===g?'selected':''}" data-action="shopBubbleGroup" data-value="${g}">${n}<span>${cnt}</span></button>`}).join('')}</div>`:''}${shopCategory==='背景'?shopBgApplyPanelHtml():''}${shopCategory==='背景'?shopBgGroupBarHtml():''}${shopCategory==='背景'?shopDailyBgBarHtml():''}<div class="shop-items">${shopCategory==='气泡'&&shopBubbleGroup==='all'?shopBubbleDefaultCard():''}${available.map(z=>{if(z.kind==='seed')return shopCropCard(z);if(z.kind==='bubble')return shopBubbleCard(z);const owned=d.inventory.includes(z.id),on=!demo&&pet[z.kind]===z.id,trialing=trial[z.kind]===z.id,locked=!demo&&level(pet)<z.level,adm=isAdmin();let actsHtml='';if(adm){actsHtml=demo?`<button type="button" class="primary mg-shop-real-btn" data-mgshop="buyOnly" data-value="${esc(z.id)}">购买收藏</button>`:(on?`<button type="button" class="outline mg-shop-real-btn equipped-btn" disabled>已装备</button>`:`<button type="button" class="primary mg-shop-real-btn" data-mgshop="buyEquip" data-value="${esc(z.id)}" data-pet="${esc(pet.id)}">${owned?'装备':'购买并装备'}</button>`)}else if(on)actsHtml=`<button type="button" class="outline equipped-btn" disabled>已装备</button>`;else if(demo)actsHtml=`<button type="button" class="outline" disabled>领养后购买</button>`;else if(locked||(!owned&&d.coins<z.price))actsHtml=`<button type="button" class="outline lv-locked-btn" data-lg="guide" data-value="${esc(z.id)}">${locked?'等级不足':'金币不足'}</button>`;else actsHtml=`<button type="button" class="primary" data-action="${owned?'equip':'buy'}" data-value="${z.id}">${owned?'装备':'购买并装备'}</button>`;return `<article class="panel shop-card ${trialing?'previewed':''}">${(trialing||on)?`<div class="sc-badges">${trialing?'<em class="sc-badge trialing">试穿中</em>':''}${on?'<em class="sc-badge equipped">已装备</em>':''}</div>`:''}<button type="button" class="shop-sample theme-${z.id}" data-action="previewItem" data-value="${z.id}" aria-label="${trialing?'取消试穿':'试穿'}${esc(z.name)}" aria-pressed="${trialing}">${garmentArt(z)}</button><div class="shop-info"><small>${z.zodiac?'星座背景 · '+esc(z.zodiac):z.category} · Lv.${z.level}</small><h3>${z.name}</h3><p>${z.desc}</p></div><div class="shop-price">${adm?`<span class="mg-shop-price-l">${owned?'已收藏':`✦ ${z.price} 金币`}</span>`:(owned?'已收藏':`✦ ${z.price} 金币`)}${adm?'<small class="mg-free-tag">管理者免费</small>':''}</div><div class="shop-actions"><button type="button" class="${trialing?'primary':'outline'} shop-try-btn" data-action="previewItem" data-value="${z.id}" aria-pressed="${trialing}">${trialing?'取消试穿':'试穿'}</button>${actsHtml}</div>${z.kind==='background'?`<div class="shop-card-extra"><button type="button" class="outline shop-apply-ui-btn" data-action="uiBgCardApply" data-value="${z.id}">应用到界面背景</button></div>`:''}</article>`}).join('')||'<div class="panel empty">此分类暂时没有可用商品。</div>'}</div>${archived.length?`<div class="panel"><h3>旧版收藏（保留）</h3><p class="muted">旧版贴图商品暂时归档，购买记录仍保留。</p><p>${archived.map(x=>esc(x.name)).join(' · ')}</p></div>`:''}</section></div>`;
 }
 function download(name,body,mime){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:mime}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-document.addEventListener('click',e=>{const resource=e.target.closest('[data-resource]');if(resource&&d&&!resource.closest('#modal')){showResource(resource.dataset.resource);return}if(d){const inPop=e.target.closest('#farmSeedPop'),pickSoil=e.target.closest('[data-action="farmPlot"]'),inTip=e.target.closest('#seedTip'),inCrop=e.target.closest('#farmCropPop'),cropSoil=e.target.closest('[data-action="cropInfo"]'),inFarmerPop=e.target.closest('#farmFarmerPop'),farmerBtn=e.target.closest('[data-action="myFarmer"],[data-action="npcFarmer"],[data-action="openFarmerWardrobe"]');if(!inPop&&!pickSoil&&!inTip)closeFarmSeedPop();if(!inCrop&&!cropSoil&&!inTip)closeFarmCropPop();if(!inFarmerPop&&!farmerBtn)closeFarmFarmerPop()}const b=e.target.closest('button');if(!b||!d)return;if(b.dataset.page){page=b.dataset.page;render();return}const a=b.dataset.action,v=b.dataset.value;if(!a)return;if(a==='closePlanCelebration'){$('planCelebration')?.remove();return}if(a==='openIntro'){showIntroDialog();return}if(a==='closeIntro'){closeIntroDialog();return}if(a==='introStart'){closeIntroDialog();page='focus';render();window.scrollTo(0,0);return}if(a==='bubbleStudio'){showBubbleStudio();return}if(a==='close'){$('modal').close();return}if(a==='roomHeroNext'){const list=d.pets.filter(x=>!x.archived);if(list.length>1){const cur=list.find(x=>x.id===roomHeroPetId)||list.find(x=>x.id===choice)||list[0];roomHeroPetId=list[(list.indexOf(cur)+1)%list.length].id;const box=$('roomHeroStage');if(box)box.innerHTML=roomHeroStageHtml()}return}if(a==='editGoal'){showGoalEditor();return}if(a==='planViewFilter'){planViewFilter=v;render();return}if(a==='ciMode'){ciMode=v;ciDictErr='';ciDictHint=false;ciDictPeek=false;refreshCiDialog(v==='dict');return}if(a==='poemQuizOpen'){ciPreviewDate='';ciReciteOpen=new Set();ciReciteFull=false;showCheckinDialog('recite');return}if(a==='recitePeekLine'){const idx=Number(v);if(ciReciteOpen.has(idx))ciReciteOpen.delete(idx);else ciReciteOpen.add(idx);refreshCiDialog(false);return}if(a==='reciteToggleAll'){ciReciteFull=!ciReciteFull;refreshCiDialog(false);return}if(a==='dictHintLine'){ciDictHint=!ciDictHint;refreshCiDialog(true);return}if(a==='dictPeekLine'){ciDictPeek=!ciDictPeek;refreshCiDialog(true);return}if(a==='dictPrevLine'){if(ciDictDraft&&ciDictDraft.idx>0){const inp=$('poemDictInput');if(inp)ciDictDraft.answers[ciDictDraft.idx]=inp.value;ciDictDraft.idx--;ciDictErr='';ciDictHint=false;ciDictPeek=false;refreshCiDialog(true)}return}if(a==='dictPractice'){const poem=ciCache?.todayPoem;ciPracticing=true;ciDictDraft=poem?{date:isoDayKey(),poemId:poem.id,idx:0,answers:[]}:null;ciDictErr='';ciMode='dict';refreshCiDialog(true);return}if(a==='openProfile'){if($('modal').open)$('modal').close();openProfilePage(v);return}if(a==='profileBack'){page=profileBack||'journal';render();return}if(a==='profileEditOpen'){openProfileEditDialog();return}if(a==='journalMood'){journalMood=v;document.querySelectorAll('.j-mood').forEach(x=>x.classList.toggle('selected',x.dataset.value===v));return}if(a==='journalTagPick'){if(journalTags.includes(v))journalTags=journalTags.filter(t=>t!==v);else if(journalTags.length>=3){toast('一篇记录最多选 3 个话题');return}else journalTags.push(v);document.querySelectorAll('.j-tagpick').forEach(x=>x.classList.toggle('selected',journalTags.includes(x.dataset.value)));return}run(async()=>{switch(a){case'mode':mode=v;render();break;case'start':minutes=Math.max(1,Math.min(720,Math.round(Number($('minutes').value)||25)));subject=$('subject').value.trim()||'自主学习';await act('start',null,{choice,mode,minutes,subject});render();break;case'pause':await act(a);render();break;case'finish':{const old=d.active?.choice;await act(a);choice=old?.startsWith('new:')?(d.pets.at(-1)?.id||'new:0'):old||'new:0';render();break}case'cancel':if(confirm('放弃本次学习？')){await act(a);render()}break;case'continue':case'new':if(d.active)return toast('请先结束当前学习');{const own=a==='new'?d.pets.find(x=>x.type===+v&&!x.archived):null;choice=a==='new'?(own?own.id:'new:'+v):v}page='focus';render();break;case'pet':showPet(v);break;case'checkinDialog':ciPreviewDate='';await showCheckinDialog('read');break;case'checkin':{ciPreviewDate='';const ck=await hubApiFresh('hub/daily/checkin',{});if(ck&&ck.data){d=ck.data;if(ck.serverNow)serverOffset=ck.serverNow-Date.now();toast(ck.message||'签到成功')}else{await act('checkin')}ciCache=null;ciMode='read';ciReciteOpen=new Set();ciReciteFull=false;ciDictDraft=null;ciDictErr='';ciDictHint=false;ciDictPeek=false;ciPracticing=false;header();render();await showCheckinDialog('read');break}case'checkinMonth':shiftCiMonth(Number(v));renderCheckinDialog();break;case'checkinDay':case'checkinHistory':ciPreviewDate=v;ciMode='read';ciDictErr='';renderCheckinDialog();break;case'checkinTodayPoem':ciPreviewDate='';ciMode='read';ciDictErr='';renderCheckinDialog();break;case'profile':showProfile();break;case'heroBubble':{const el=document.querySelector('.hero-bubble');if(el){let t=APP_SOUP_QUOTES[Math.floor(Math.random()*APP_SOUP_QUOTES.length)];if(t===el.dataset.quote)t=APP_SOUP_QUOTES[(APP_SOUP_QUOTES.indexOf(t)+1)%APP_SOUP_QUOTES.length];el.dataset.quote=t;applyBubbleSkin()}}break;case'cropDetail':showCrop(v);break;case'close':$('modal').close();break;case'resourceGo':closeIntroDialog();$('modal').close();page=v;render();window.scrollTo(0,0);break;case'wardrobe':shopPreview='';trial={};shopCategory='服装';shopPet=v;$('modal').close();page='shop';render();break;case'shopCategory':shopCategory=v;shopBubbleGroup='all';shopBgGroup='all';render();break;case'shopBgGroup':shopBgGroup=v;render();break;case'shopBubbleGroup':shopBubbleGroup=v;render();break;case'shopOwned':shopOwned=!shopOwned;render();break;case'previewItem':trial[shopItems.find(t=>t.id===v).kind]=v;shopPreview=v;render();break;case'clearPreview':shopPreview='';trial={};render();break;case'buy':case'equip':{const item=shopItems.find(t=>t.id===v);if(item?.kind==='bubble'){await act(a,null,{item:v});render();break}await act(a,shopPet,{item:v});shopPreview='';trial={};render();if(a==='buy'&&item?.kind==='seed')showCrop(item.crop);break}case'equipBubbleDefault':await act('equip',null,{item:'',kind:'bubble'});render();break;case'unequip':if(!shopPet){shopPreview='';trial={};render();break}await act('equip',shopPet,{item:'',kind:v});shopPreview='';trial={};render();break;case'careContinue':if(d.active)return toast('请先结束当前学习');$('modal').close();choice=v;page='focus';render();break;case'feed10':case'train10':await act(a==='feed10'?'feed':'train',v,{amount:10});render();showPet(v);careReact(a==='feed10'?'feed':'train');break;case'rename':openPetNameDialog(v);break;case'bath':case'rest':case'train':case'touch':case'play':case'feed':{await act(a,v,{});render();showPet(v);careReact(a);break}case'choosePlanFile':$('planFile')?.click();break;case'planTemplate':download('每日计划导入模板.md','# 我的每日规划\n\n| 时间 | 任务 |\n| --- | --- |\n| 08:00-09:00 | 起床、洗漱、早餐 |\n| 09:00-10:30 | 学习时段 A：填写具体科目和任务 |\n| 10:30-10:45 | 休息 |\n- [ ] 14:00-15:00 阅读 30 页\n','text/markdown;charset=utf-8');toast('模板已下载，填写后可以重新导入');break;case'planSample':await act('planImport',null,{fileName:'内置示例规划.md',text:planSampleText,date:planDate});render();break;case'importPlanText':{const text=$('planPasteText')?.value.trim();if(!text){toast('请先粘贴计划内容');break}await act('planImport',null,{fileName:'粘贴的计划文本',text,date:planDate});render();break}case'planAddItem':if(!activePlan()){await act('planImport',null,{fileName:'自定义规划_'+planDate+'.md',text:planCustomBlankMd,date:planDate});render()}showPlanItemEditor();break;case'planUseTemplate':{const tpl=PLAN_TEMPLATES.find(t=>t.id===v);if(!tpl)break;const exist=(d.plans||[]).find(p=>p.source===tpl.source);if(exist){if(d.activePlan!==exist.id){await act('planSelect',exist.id);toast('已切换至已有规划「'+exist.title+'」')}else toast('该模版已是当前使用的规划')}else{await act('planImport',null,{fileName:tpl.source,text:tpl.md,date:planDate})}planViewFilter='now';render();break}case'planToggleTplPreview':planTplPreview=planTplPreview===v?'':v;render();break;case'planEditItem':showPlanItemEditor(v);break;case'planTitleEdit':showPlanTitleEditor();break;case'planDeleteItem':if(confirm('删除这项每日安排？历史日期的这项打卡记录也会一并清理。')){await act('planItemDelete',v);render()}break;case'planDateShift':shiftPlanDate(Number(v));render();break;case'planDateToday':planDate=isoDayKey();planViewFilter='now';render();break;case'planDelete':if(confirm('确定删除这份规划吗？')){await act('planDelete',v);render()}break;case'closePlanCelebration':$('planCelebration')?.remove();break;case'goal':await act(a,Math.max(1,Math.min(1440,Math.round(Number($('goal').value)||60))));render();break;case'backup':download('FocusPet-backup.json',JSON.stringify({version:3,data:d},null,2),'application/json');break;case'csv':{const q=x=>'"'+String(x).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';download('学习记录.csv','\ufeff日期,科目,秒数,宠物\n'+d.records.map(r=>[new Date(r.end).toISOString(),r.subject,r.seconds,r.pet].map(q).join(',')).join('\n'),'text/csv');break}case'copyFpid':await copyText(userFpid);break;case'bindWx':openWxBindModal();break;case'refreshWx':await loadWxSocial();toast('已刷新微信好友状态');break;case'clearWxQuery':wxQuery='';render();break;case'rankPeriod':rankPeriod=v;render();break;case'statsFilter':statsFilter=v||'all';statsExpanded=false;render();break;case'statsToggleMore':statsExpanded=!statsExpanded;render();break;case'friendReset':friendQuery='';render();break;case'friendAdd':case'friendAccept':case'friendRemove':await api('friend',{id:v,op:{friendAdd:'request',friendAccept:'accept',friendRemove:'remove'}[a]});toast('好友关系已更新');render();break;case'visit':visitId=v;page='visit';render();break;case'gift':case'water':case'steal':{
+document.addEventListener('click',e=>{const resource=e.target.closest('[data-resource]');if(resource&&d&&!resource.closest('#modal')){showResource(resource.dataset.resource);return}if(d){const inPop=e.target.closest('#farmSeedPop'),pickSoil=e.target.closest('[data-action="farmPlot"]'),inTip=e.target.closest('#seedTip'),inCrop=e.target.closest('#farmCropPop'),cropSoil=e.target.closest('[data-action="cropInfo"]'),inFarmerPop=e.target.closest('#farmFarmerPop'),farmerBtn=e.target.closest('[data-action="myFarmer"],[data-action="npcFarmer"],[data-action="openFarmerWardrobe"]');if(!inPop&&!pickSoil&&!inTip)closeFarmSeedPop();if(!inCrop&&!cropSoil&&!inTip)closeFarmCropPop();if(!inFarmerPop&&!farmerBtn)closeFarmFarmerPop()}const b=e.target.closest('button');if(!b||!d)return;if(b.dataset.page){page=b.dataset.page;render();return}const a=b.dataset.action,v=b.dataset.value;if(!a)return;if(a==='closePlanCelebration'){$('planCelebration')?.remove();return}if(a==='openIntro'){showIntroDialog();return}if(a==='closeIntro'){closeIntroDialog();return}if(a==='introStart'){closeIntroDialog();page='focus';render();window.scrollTo(0,0);return}if(a==='bubbleStudio'){showBubbleStudio();return}if(a==='close'){$('modal').close();return}if(a==='roomHeroNext'){const list=d.pets.filter(x=>!x.archived);if(list.length>1){const cur=list.find(x=>x.id===roomHeroPetId)||list.find(x=>x.id===choice)||list[0];roomHeroPetId=list[(list.indexOf(cur)+1)%list.length].id;const box=$('roomHeroStage');if(box)box.innerHTML=roomHeroStageHtml()}return}if(a==='editGoal'){showGoalEditor();return}if(a==='planViewFilter'){planViewFilter=v;render();return}if(a==='ciMode'){ciMode=v;ciDictErr='';ciDictHint=false;ciDictPeek=false;refreshCiDialog(v==='dict');return}if(a==='poemQuizOpen'){ciPreviewDate='';ciReciteOpen=new Set();ciReciteFull=false;showCheckinDialog('recite');return}if(a==='recitePeekLine'){const idx=Number(v);if(ciReciteOpen.has(idx))ciReciteOpen.delete(idx);else ciReciteOpen.add(idx);refreshCiDialog(false);return}if(a==='reciteToggleAll'){ciReciteFull=!ciReciteFull;refreshCiDialog(false);return}if(a==='dictHintLine'){ciDictHint=!ciDictHint;refreshCiDialog(true);return}if(a==='dictPeekLine'){ciDictPeek=!ciDictPeek;refreshCiDialog(true);return}if(a==='dictPrevLine'){if(ciDictDraft&&ciDictDraft.idx>0){const inp=$('poemDictInput');if(inp)ciDictDraft.answers[ciDictDraft.idx]=inp.value;ciDictDraft.idx--;ciDictErr='';ciDictHint=false;ciDictPeek=false;refreshCiDialog(true)}return}if(a==='dictPractice'){const poem=ciCache?.todayPoem;ciPracticing=true;ciDictDraft=poem?{date:isoDayKey(),poemId:poem.id,idx:0,answers:[]}:null;ciDictErr='';ciMode='dict';refreshCiDialog(true);return}if(a==='openProfile'){if($('modal').open)$('modal').close();openProfilePage(v);return}if(a==='profileBack'){page=profileBack||'journal';render();return}if(a==='profileEditOpen'){openProfileEditDialog();return}if(a==='journalMood'){journalMood=v;document.querySelectorAll('.j-mood').forEach(x=>x.classList.toggle('selected',x.dataset.value===v));return}if(a==='journalTagPick'){if(journalTags.includes(v))journalTags=journalTags.filter(t=>t!==v);else if(journalTags.length>=3){toast('一篇记录最多选 3 个话题');return}else journalTags.push(v);document.querySelectorAll('.j-tagpick').forEach(x=>x.classList.toggle('selected',journalTags.includes(x.dataset.value)));return}run(async()=>{switch(a){case'mode':mode=v;render();break;case'start':minutes=Math.max(1,Math.min(720,Math.round(Number($('minutes').value)||25)));subject=$('subject').value.trim()||'自主学习';await act('start',null,{choice,mode,minutes,subject});render();break;case'pause':await act(a);render();break;case'finish':{const old=d.active?.choice;await act(a);choice=old?.startsWith('new:')?(d.pets.at(-1)?.id||'new:0'):old||'new:0';render();break}case'cancel':if(confirm('放弃本次学习？')){await act(a);render()}break;case'continue':case'new':if(d.active)return toast('请先结束当前学习');{const own=a==='new'?d.pets.find(x=>x.type===+v&&!x.archived):null;choice=a==='new'?(own?own.id:'new:'+v):v}page='focus';render();break;case'pet':showPet(v);break;case'checkinDialog':ciPreviewDate='';await showCheckinDialog('read');break;case'checkin':{ciPreviewDate='';const ck=await hubApiFresh('hub/daily/checkin',{});if(ck&&ck.data){d=ck.data;if(ck.serverNow)serverOffset=ck.serverNow-Date.now();toast(ck.message||'签到成功')}else{await act('checkin')}ciCache=null;ciMode='read';ciReciteOpen=new Set();ciReciteFull=false;ciDictDraft=null;ciDictErr='';ciDictHint=false;ciDictPeek=false;ciPracticing=false;header();render();await showCheckinDialog('read');break}case'checkinMonth':shiftCiMonth(Number(v));renderCheckinDialog();break;case'checkinDay':case'checkinHistory':ciPreviewDate=v;ciMode='read';ciDictErr='';renderCheckinDialog();break;case'checkinTodayPoem':ciPreviewDate='';ciMode='read';ciDictErr='';renderCheckinDialog();break;case'profile':showProfile();break;case'heroBubble':{const el=document.querySelector('.hero-bubble');if(el){let t=APP_SOUP_QUOTES[Math.floor(Math.random()*APP_SOUP_QUOTES.length)];if(t===el.dataset.quote)t=APP_SOUP_QUOTES[(APP_SOUP_QUOTES.indexOf(t)+1)%APP_SOUP_QUOTES.length];el.dataset.quote=t;applyBubbleSkin()}}break;case'cropDetail':showCrop(v);break;case'close':$('modal').close();break;case'resourceGo':closeIntroDialog();$('modal').close();page=v;render();window.scrollTo(0,0);break;case'wardrobe':shopPreview='';trial={};shopCategory='服装';shopPet=v;$('modal').close();page='shop';render();break;case'shopCategory':shopCategory=v;shopBubbleGroup='all';shopBgGroup='all';syncShopPreviewId();render();break;case'shopBgGroup':shopBgGroup=v;render();break;case'shopBubbleGroup':shopBubbleGroup=v;render();break;case'shopOwned':shopOwned=!shopOwned;render();break;case'previewItem':{const it=shopItems.find(t=>t.id===v);if(!it)break;if(trial[it.kind]===v){delete trial[it.kind];syncShopPreviewId();render();toast('已取消该件试穿，恢复显示已装备款')}else{trial[it.kind]=v;shopPreview=v;render();toast('试穿预览中 · 不影响已装备外观')}break}case'clearPreview':shopPreview='';for(const k of Object.keys(trial))delete trial[k];render();toast('已结束全部试穿预览，已装备外观保持不变');break;case'uiBgApplyPanel':{const scEl=$('uiBgScope'),snEl=$('uiBgScene'),scope=scEl?scEl.value:uiBgScope,val=snEl?snEl.value:'daily';uiBgScope=scope;uiBgPickedScene=val;await applyUiBgValue(scope,val);render();break}case'uiBgCardApply':{if(!v||!shopItems.some(x=>x.id===v&&x.kind==='background'))break;uiBgPickedScene=v;await applyUiBgValue(uiBgScope,v);render();break}case'uiBgClearPage':{if(!v)break;const nextPages=Object.assign({},d.uiBgPages||{});delete nextPages[v];await savePrefs({uiBgPages:nextPages},{silent:true});applyDailyPageBg();render();toast('已恢复「'+(UI_BG_PAGES[v]||'该')+'」页为全局界面背景');break}case'uiBgQuick':{const on=v!=='off';await savePrefs({uiBgGlobal:on?'daily':'off',uiBgPages:{},dailyPageBg:on},{silent:true});applyDailyPageBg();render();toast(on?'全部界面已恢复跟随今日天幕':'已关闭全部界面的像素背景');break}case'openWeather':openWeatherDialog();break;case'buy':case'equip':{const item=shopItems.find(t=>t.id===v);if(!item)break;if(item.kind==='bubble'){await act(a,null,{item:v});render();break}if(item.kind==='seed'){await act(a,shopPet,{item:v});render();if(a==='buy')showCrop(item.crop);break}if(!shopPet)return toast('请先选择要装备的伙伴');await act(a,shopPet,{item:v});delete trial[item.kind];syncShopPreviewId();if(item.kind==='background')await setStageBgMode('shop');render();break}case'equipBubbleDefault':await act('equip',null,{item:'',kind:'bubble'});render();break;case'unequip':{if(!['outfit','head','background'].includes(v))break;delete trial[v];syncShopPreviewId();if(!shopPet){render();break}await act('equip',shopPet,{item:'',kind:v});render();break}case'careContinue':if(d.active)return toast('请先结束当前学习');$('modal').close();choice=v;page='focus';render();break;case'feed10':case'train10':await act(a==='feed10'?'feed':'train',v,{amount:10});render();showPet(v);careReact(a==='feed10'?'feed':'train');break;case'rename':openPetNameDialog(v);break;case'bath':case'rest':case'train':case'touch':case'play':case'feed':{await act(a,v,{});render();showPet(v);careReact(a);break}case'choosePlanFile':$('planFile')?.click();break;case'planTemplate':download('每日计划导入模板.md','# 我的每日规划\n\n| 时间 | 任务 |\n| --- | --- |\n| 08:00-09:00 | 起床、洗漱、早餐 |\n| 09:00-10:30 | 学习时段 A：填写具体科目和任务 |\n| 10:30-10:45 | 休息 |\n- [ ] 14:00-15:00 阅读 30 页\n','text/markdown;charset=utf-8');toast('模板已下载，填写后可以重新导入');break;case'planSample':await act('planImport',null,{fileName:'内置示例规划.md',text:planSampleText,date:planDate});render();break;case'importPlanText':{const text=$('planPasteText')?.value.trim();if(!text){toast('请先粘贴计划内容');break}await act('planImport',null,{fileName:'粘贴的计划文本',text,date:planDate});render();break}case'planAddItem':if(!activePlan()){await act('planImport',null,{fileName:'自定义规划_'+planDate+'.md',text:planCustomBlankMd,date:planDate});render()}showPlanItemEditor();break;case'planUseTemplate':{const tpl=PLAN_TEMPLATES.find(t=>t.id===v);if(!tpl)break;const exist=(d.plans||[]).find(p=>p.source===tpl.source);if(exist){if(d.activePlan!==exist.id){await act('planSelect',exist.id);toast('已切换至已有规划「'+exist.title+'」')}else toast('该模版已是当前使用的规划')}else{await act('planImport',null,{fileName:tpl.source,text:tpl.md,date:planDate})}planViewFilter='now';render();break}case'planToggleTplPreview':planTplPreview=planTplPreview===v?'':v;render();break;case'planEditItem':showPlanItemEditor(v);break;case'planTitleEdit':showPlanTitleEditor();break;case'planDeleteItem':if(confirm('删除这项每日安排？历史日期的这项打卡记录也会一并清理。')){await act('planItemDelete',v);render()}break;case'planDateShift':shiftPlanDate(Number(v));render();break;case'planDateToday':planDate=isoDayKey();planViewFilter='now';render();break;case'planDelete':if(confirm('确定删除这份规划吗？')){await act('planDelete',v);render()}break;case'closePlanCelebration':$('planCelebration')?.remove();break;case'goal':await act(a,Math.max(1,Math.min(1440,Math.round(Number($('goal').value)||60))));render();break;case'backup':download('FocusPet-backup.json',JSON.stringify({version:3,data:d},null,2),'application/json');break;case'csv':{const q=x=>'"'+String(x).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';download('学习记录.csv','\ufeff日期,科目,秒数,宠物\n'+d.records.map(r=>[new Date(r.end).toISOString(),r.subject,r.seconds,r.pet].map(q).join(',')).join('\n'),'text/csv');break}case'copyFpid':await copyText(userFpid);break;case'bindWx':openWxBindModal();break;case'refreshWx':await loadWxSocial();toast('已刷新微信好友状态');break;case'clearWxQuery':wxQuery='';render();break;case'rankPeriod':rankPeriod=v;render();break;case'statsFilter':statsFilter=v||'all';statsExpanded=false;render();break;case'statsToggleMore':statsExpanded=!statsExpanded;render();break;case'friendReset':friendQuery='';render();break;case'friendAdd':case'friendAccept':case'friendRemove':await api('friend',{id:v,op:{friendAdd:'request',friendAccept:'accept',friendRemove:'remove'}[a]});toast('好友关系已更新');render();break;case'visit':visitId=v;page='visit';render();break;case'gift':case'water':case'steal':{
     const vid=visitId,pi=Number(v);
     try{
      const x=await api('visit',{id:vid,kind:a,pet:v,plot:pi});
@@ -4376,7 +4692,7 @@ case'seedBuyOpen':{const aEl=document.querySelector(`#farmSeedPop [data-seed-tip
 case'seedBuyOnly':{const item=shopItems.find(z=>z.kind==='seed'&&z.crop===v);if(!item)break;await act('buy',null,{item:item.id});refreshSeedSurfaces(v);const next=document.querySelector(`#farmSeedPop [data-seed-tip="${v}"]`)||document.querySelector(`.seed-btn[data-seed-tip="${v}"]`);if(next)showSeedTip(next);break}
 case'seedBuyPlant':{const item=shopItems.find(z=>z.kind==='seed'&&z.crop===v),tipPlot=b.dataset.plot===''?null:Number(b.dataset.plot),target=tipPlot===null?farmPlot:tipPlot;if(!item)break;if(!isAdmin()&&d.coins<item.price)return toast(`金币不足，还差 ${item.price-d.coins} 金币`);if(target===null||target===undefined||d.garden[target]!==null){await act('buy',null,{item:item.id});refreshSeedSurfaces(v);const next=document.querySelector(`#farmSeedPop [data-seed-tip="${v}"]`)||document.querySelector(`.seed-btn[data-seed-tip="${v}"]`);if(next)showSeedTip(next);break}await act('buy',null,{item:item.id});farmPlot=target;hideSeedTip();closeFarmSeedPop();await act('plant',target,{crop:v});farmPlot=null;render();break}case'sell':await act('sell',v,{amount:b.dataset.amount==='all'?'all':Math.max(1,Number(b.dataset.amount)||1)});render();break;case'plant':await act(a,Number(v),{crop:($('crop'+v)||{}).value||'clover'});render();break;case'harvest':{const hIdx=Number(v),hCrop=d.garden[hIdx]?.crop||'clover',hQty=Math.max(1,2-(d.garden[hIdx]?.stolen||0));farmPlot=null;closeFarmSeedPop();closeFarmCropPop();hideSeedTip();await act('harvest',hIdx);render();playHarvestFx(hIdx,hCrop,hQty);break;}case'journalFilter':journalFilter=v;render();break;case'journalTagFilter':journalTag=v;if(page==='profile'){journalFilter='all';journalDayFilter='';page='journal';window.scrollTo(0,0)}render();break;case'journalDayFilter':journalDayFilter=v;render();break;case'journalRefresh':await loadJournal();break;case'journalMore':await loadJournal(true);break;case'journalMood':journalMood=v;document.querySelectorAll('.j-mood').forEach(x=>x.classList.toggle('selected',x.dataset.value===v));break;case'journalTagPick':if(journalTags.includes(v))journalTags=journalTags.filter(t=>t!==v);else if(journalTags.length>=3)toast('一篇记录最多选 3 个话题');else journalTags.push(v);document.querySelectorAll('.j-tagpick').forEach(x=>x.classList.toggle('selected',journalTags.includes(x.dataset.value)));break;case'journalPrompt':{const inp=$('journalText');if(inp){if(inp.value.trim())toast('顺着现在的思路接着写就好');else{inp.value=J_PROMPTS[Math.floor(Math.random()*J_PROMPTS.length)];journalDraft=inp.value;journalDirty=true;if($('jCount'))$('jCount').textContent=String(inp.value.length);inp.focus()}}break}case'journalBackToday':journalEditDay='';journalDirty=false;{const m=journalMeta?.myToday;journalDraft=m?m.content:'';journalMood=m?.mood||'充实';journalTags=m?[...m.tags]:[]}$('jComposerBox').innerHTML=journalComposerInner();break;case'journalBackComposer':if(journalDayFilter){journalDayFilter='';render()}$('journalText')?.focus();$('jComposerBox')?.scrollIntoView({behavior:'smooth',block:'start'});break;case'journalPublish':{const txt=($('journalText')?.value||'').trim();if(!txt){toast('先写一小段今天的心得吧');$('journalText')?.focus();break}const x=await api('journal',{op:'publish',day:journalEditDay||undefined,content:txt,mood:journalMood,tags:journalTags});journalDraft='';journalDirty=false;journalMood='充实';journalTags=[];journalEditDay='';journalHydrated=true;journalFilter='all';journalDayFilter='';journalTag='';if(x.post?.day===isoDayKey())journalTodayDone=true;toast(x.message);render();break}case'journalEdit':{const p=findJPost(v);if(!p)break;journalEditDay=p.day===isoDayKey()?'':p.day;journalDraft=p.content;journalMood=p.mood||'充实';journalTags=[...(p.tags||[])];journalDirty=true;if(page!=='journal'){journalFilter='all';journalTag='';journalDayFilter='';page='journal';render();window.scrollTo(0,0);setTimeout(()=>{$('journalText')?.focus();$('jComposerBox')?.scrollIntoView({behavior:'smooth',block:'start'})},400);break}render();$('journalText')?.focus();$('jComposerBox')?.scrollIntoView({behavior:'smooth',block:'start'});break}case'journalDelete':if(confirm('确定删除这篇记录吗？下面的点赞和评论也会一起删除。')){const x=await api('journal',{op:'delete',id:v});toast(x.message);render()}break;case'journalLike':{const r=await api('journal',{op:'like',id:v});document.querySelectorAll(`.j-like[data-value="${v}"]`).forEach(btn=>{btn.classList.toggle('liked',r.liked);btn.setAttribute('aria-pressed',String(r.liked));btn.querySelector('.j-heart').textContent=r.liked?'♥':'♡';btn.querySelector('b').textContent=r.likeCount;btn.querySelector('.j-like-word').textContent=r.liked?'已赞':'点赞';if(r.liked){btn.classList.remove('pop');void btn.offsetWidth;btn.classList.add('pop')}});const p=findJPost(v);if(p){if(profileData?.rows&&p.liked!==r.liked&&page==='profile'&&p.uid===profileData.profile.id){profileData.stats.likeTotal+=r.liked?1:-1;if($('hpStatLikes'))$('hpStatLikes').textContent=profileData.stats.likeTotal}p.liked=r.liked;p.likeCount=r.likeCount}break}case'journalFocusInput':{const inp=$('jin-'+v);if(inp){inp.focus();inp.scrollIntoView({behavior:'smooth',block:'center'})}break}case'journalCommentSend':await sendJournalComment(v);break;case'journalDelComment':{const [pid,cid]=String(v).split('|'),r=await api('journal',{op:'delComment',id:pid,cid}),p=findJPost(pid);if(p){p.comments=r.comments;p.commentCount=r.commentCount}const box=$('jc-'+pid);if(box)box.innerHTML=journalCommentsInner(p||{id:pid,mine:profileData?.isMe||false,comments:r.comments});const cb=document.querySelector(`.j-cbtn[data-value="${pid}"] b`);if(cb)cb.textContent=r.commentCount;break}case'avatarUploadBtn':$('avatarFile')?.click();break;case'avatarPreset':await act('profileUpdate',{avatar:'pet:'+Number(v)});header();if($('modal').open)showProfile();if(page==='profile')await loadProfilePage();else if(page==='journal')loadJournal();break;case'avatarDefault':await act('profileUpdate',{avatar:''});header();if($('modal').open)showProfile();if(page==='profile')await loadProfilePage();else if(page==='journal')loadJournal();break;case'bioSave':{const val=($('bioInput')?.value||'').trim();if(val.length>60){toast('个性签名最多 60 字');break}await act('profileUpdate',{bio:val});if(page==='profile')await loadProfilePage();break}case'bubbleSkinPick':await act('profileUpdate',{bubbleSkin:v});applyBubbleSkin();render();showBubbleStudio();break;case'bubbleMixToggle':await act('profileUpdate',{bubbleMix:d.bubbleMix===false});showBubbleStudio();break;case'bubbleRangeSet':if(v!=='full'&&v!=='top')break;d.bubbleRange=v;applyBubbleRange();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();else if(page==='settings')render();await act('profileUpdate',{bubbleRange:v});applyBubbleRange();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();break;case'bubbleDensitySet':if(!BUBBLE_DENSITY_CONF[v])break;await savePrefs({bubbleDensity:v});applyBubbleDensity();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();else if(page==='settings')render();break;
    case'bubbleEnableToggle':if(bubbleDensityMode()==='off')await savePrefs({bubbleOff:false});else await savePrefs({bubbleDensity:'off'});applyBubbleDensity();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();else if(page==='settings')render();break;
-   case'dailyPageBgToggle':await savePrefs({dailyPageBg:!dailyPageBgOn()});applyDailyPageBg();render();break;
+   case'dailyPageBgToggle':{const pg=page||'focus',on=dailyPageBgOn(pg),nextPages=Object.assign({},d.uiBgPages||{});nextPages[pg]=on?'off':'daily';await savePrefs({uiBgPages:nextPages},{silent:true});applyDailyPageBg();render();toast(on?'本页已恢复经典浅色背景':'本页界面像素背景已开启');break}
    case'farmMbtiPick':{
     const code=normFarmMbti(v);
     await savePrefs({farmMbti:code});
@@ -4394,7 +4710,9 @@ document.addEventListener('change',e=>{
  if(e.target.dataset.planCheck){const id=e.target.dataset.planCheck,done=e.target.checked,date=e.target.dataset.planDate;queueCheck(async()=>{const x=await act('planCheck',id,{done,date});$('toast').classList.remove('show');render();if(x.celebrate)showPlanCelebration()})}
  if(e.target.id==='planSelect')run(async()=>{await act('planSelect',e.target.value);render()});
  if(e.target.id==='planDateInput'&&e.target.value){planDate=e.target.value;render()}
- if(e.target.id==='shopPet'){if(e.target.value.startsWith('demo:'))shopDemoType=Number(e.target.value.slice(5));else shopPet=e.target.value;shopPreview='';trial={};render()}
+ if(e.target.id==='uiBgScope'){uiBgScope=e.target.value;uiBgPickedScene=null;render();return}
+ if(e.target.id==='uiBgScene'){uiBgPickedScene=e.target.value;const c=document.querySelector('.uib-panel-live');if(c)c.dataset.liveScene=resolveUiBgScene(uiBgPickedScene)||'default';return}
+ if(e.target.id==='shopPet'){if(e.target.value.startsWith('demo:')){shopDemoType=Number(e.target.value.slice(5));shopPet=''}else shopPet=e.target.value;const npType=shopPet?(d.pets.find(p=>p.id===shopPet)?.type??shopDemoType):shopDemoType;for(const k of ['outfit','head']){const z=shopItems.find(x=>x.id===trial[k]);if(z&&z.petType!==undefined&&z.petType!==npType)delete trial[k]}syncShopPreviewId();render()}
  if(e.target.id==='visibility')run(async()=>{await act('visibility',e.target.checked);render()})
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('planCelebration')?.remove();if(e.key==='Enter'&&!e.shiftKey&&e.target.dataset&&e.target.dataset.jcomment){e.preventDefault();run(()=>sendJournalComment(e.target.dataset.jcomment))}});
@@ -4404,9 +4722,354 @@ setInterval(tick,500);setInterval(async()=>{if(!d||busy)return;try{const x=await
 // Gallery filtering and full-size 3D preview, independent of gameplay state.
 function filterDex(){const q=$('dexSearch')?.value.trim().toLowerCase()||'',r=$('dexRarity')?.value||'';document.querySelectorAll('[data-dex-index]').forEach(el=>{const p=species[+el.dataset.dexIndex];el.hidden=!( (!r||p.rarity===r)&&(!q||(p.name+p.title+p.rarity).toLowerCase().includes(q)) );});}
 document.addEventListener('input',e=>{if(e.target.id==='dexSearch')filterDex()});document.addEventListener('change',e=>{if(e.target.id==='dexRarity')filterDex()});
-document.addEventListener('click',e=>{const b=e.target.closest('[data-preview]');if(!b)return;const i=+b.dataset.preview,p=species[i];if(!p)return;const dlg=document.createElement('dialog');dlg.className='dex-detail';dlg.innerHTML=`<div class="dex-detail-head"><div><div class="eyebrow">TURNAROUND / ${p.rarity}</div><h2>${p.name} · ${p.title}</h2></div><button class="outline">关闭</button></div><div class="scene">${art(i,7200)}</div><p class="muted" style="margin-top:12px">像素视角 · 拖动 / 自动旋转 / Ctrl+滚轮缩放，轻点伙伴会回应你。此预览不改变学习或解锁进度。</p>`;dlg.querySelector('button').onclick=()=>dlg.close();dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-preview]');if(!b)return;const i=+b.dataset.preview,p=species[i];if(!p)return;const dlg=document.createElement('dialog');dlg.className='dex-detail';dlg.innerHTML=`<div class="dex-detail-head"><div><div class="eyebrow">TURNAROUND / ${p.rarity}</div><h2>${p.name} · ${p.title}</h2></div><button class="outline">关闭</button></div><div class="scene">${art(i,7200,false,Object.assign({},d.pets.find(x=>x.type===i&&!x.archived)||{},{_showcaseBg:true}))}</div><p class="muted" style="margin-top:12px">像素视角 · 拖动 / 自动旋转 / Ctrl+滚轮缩放，轻点伙伴会回应你。此预览不改变学习或解锁进度。</p>`;dlg.querySelector('button').onclick=()=>dlg.close();dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();});
 setInterval(()=>{if(user&&d)fetch('/api/ping',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{})},20000);
 
+
+
+/* ==================== 实时天气与像素天气氛围 ==================== */
+const WX_CITY_COORDS={"北京":[39.9042,116.4074],"上海":[31.2304,121.4737],"杭州":[30.2741,120.1551],"成都":[30.5728,104.0668],"广州":[23.1291,113.2644],"深圳":[22.5431,114.0579],"武汉":[30.5928,114.3055],"西安":[34.3416,108.9398],"南京":[32.0603,118.7969],"苏州":[31.2989,120.5853],"无锡":[31.4912,120.3119],"宁波":[29.8683,121.544],"温州":[27.9938,120.6994],"合肥":[31.8206,117.2272],"福州":[26.0745,119.2965],"厦门":[24.4798,118.0894],"南昌":[28.682,115.8579],"济南":[36.6512,117.1201],"青岛":[36.0671,120.3826],"烟台":[37.4638,121.4479],"郑州":[34.7466,113.6254],"洛阳":[34.6187,112.454],"长沙":[28.2282,112.9388],"天津":[39.0842,117.2],"重庆":[29.563,106.5516],"石家庄":[38.0428,114.5149],"太原":[37.8706,112.5489],"沈阳":[41.8057,123.4315],"大连":[38.914,121.6147],"长春":[43.8171,125.3235],"哈尔滨":[45.8038,126.5349],"南宁":[22.817,108.3669],"桂林":[25.2736,110.29],"海口":[20.044,110.1999],"三亚":[18.2528,109.5119],"贵阳":[26.647,106.6302],"昆明":[25.0389,102.7183],"拉萨":[29.6525,91.1721],"兰州":[36.0611,103.8343],"西宁":[36.6171,101.7782],"银川":[38.4872,106.2309],"乌鲁木齐":[43.8256,87.6168],"呼和浩特":[40.8426,111.7492],"香港":[22.3193,114.1694],"澳门":[22.1987,113.5439],"台北":[25.033,121.5654],"徐州":[34.2618,117.1848],"佛山":[23.0215,113.1214],"东莞":[23.0207,113.7518],"珠海":[22.271,113.5767]};
+const WX_FX_OPTIONS=[['auto','跟随真实天气'],['sun','晴日光尘'],['cloud','多云飘云'],['rain','下雨雨丝'],['snow','下雪雪花'],['storm','雷雨微闪'],['fog','薄雾飘带'],['off','关闭动效']];
+let wxState={data:null,kind:'sun',temp:null,label:'同步中',city:'北京',loading:false,locating:false,error:'',updatedAt:0};
+let wxFxRaf=0,wxFxCanvas=null,wxFxParts=[],wxFxKindNow='',wxFxLastT=0,wxFlash=0,wxNextFlash=8,wxTimer=null,wxReqSeq=0;
+function wxValidGeo(g){return typeof g==='string'&&/^\s*-?\d{1,2}(?:\.\d+)?\s*,\s*-?\d{1,3}(?:\.\d+)?\s*$/.test(g)}
+function wxCityName(){
+ const wc=d&&d.weatherCity;
+ if(wc==='自动定位')return '自动定位';
+ return (wc&&Object.prototype.hasOwnProperty.call(WX_CITY_COORDS,wc))?wc:'北京';
+}
+function wxCacheKey(){
+ const wc=wxCityName();
+ if(wc==='自动定位'){const g=d&&wxValidGeo(d.weatherGeo)?d.weatherGeo.trim():'';if(g)return 'geo:'+g;return 'city:北京'}
+ return 'city:'+wc;
+}
+function wxNearestCityLabel(lat,lon){
+ let best='当前位置',bd=1e9;
+ for(const [n,c] of Object.entries(WX_CITY_COORDS)){const dd=(c[0]-lat)*(c[0]-lat)+(c[1]-lon)*(c[1]-lon);if(dd<bd){bd=dd;best=n}}
+ return bd<1.44?best:'当前位置';
+}
+function wxFromWmo(code,temp,precip,isDay,cityLabel){
+ code=Number(code)||0;precip=Number(precip)||0;
+ let kind='cloud',label='多云';
+ if(code===0){kind='sun';label='晴'}
+ else if(code===1){kind='sun';label='晴间多云'}
+ else if(code===2){kind='cloud';label='多云'}
+ else if(code===3){kind='cloud';label='阴'}
+ else if(code===45||code===48){kind='fog';label='雾'}
+ else if([51,53,55,56,57].includes(code)){kind='rain';label='毛毛雨'}
+ else if([61,80].includes(code)){kind='rain';label='小雨'}
+ else if([63,81].includes(code)){kind='rain';label='中雨'}
+ else if([65,66,67,82].includes(code)){kind='rain';label='大雨'}
+ else if(code===71){kind='snow';label='小雪'}
+ else if(code===73){kind='snow';label='中雪'}
+ else if(code===75||code===77){kind='snow';label='大雪'}
+ else if(code===85){kind='snow';label='阵雪'}
+ else if(code===86){kind='snow';label='暴雪'}
+ else if(code===95){kind='storm';label='雷雨'}
+ else if(code===96||code===99){kind='storm';label='雷雨冰雹'}
+ return {ok:true,city:cityLabel||'北京',temp:Math.round((Number(temp)||0)*10)/10,code,weatherLabel:label,kind,isDay:isDay!==false,precip};
+}
+function wxTimeout(p,ms){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(Error('天气请求超时')),ms))])}
+async function wxFetchOpenMeteo(lat,lon,cityLabel){
+ const url='https://api.open-meteo.com/v1/forecast?latitude='+Number(lat).toFixed(4)+'&longitude='+Number(lon).toFixed(4)+'&current=temperature_2m,weather_code,precipitation,wind_speed_10m,is_day&timezone=Asia%2FShanghai';
+ const r=await wxTimeout(fetch(url,{cache:'no-store'}),6000);
+ if(!r.ok)throw Error('气象服务暂未连通');
+ const j=await r.json();
+ if(!j||!j.current)throw Error('气象数据格式异常');
+ const c=j.current;
+ return wxFromWmo(c.weather_code,c.temperature_2m,c.precipitation,c.is_day,cityLabel);
+}
+function wxApplyWeatherData(data,at){
+ wxState.data=data;wxState.kind=data.kind||'cloud';wxState.temp=data.temp;
+ wxState.label=data.weatherLabel||'天气';wxState.city=data.city||wxState.city;
+ wxState.updatedAt=at||Date.now();wxState.error='';
+}
+function wxEffectiveFx(){
+ if(!user||!d)return 'off';
+ const m=(d.weatherFx&&WX_FX_OPTIONS.some(o=>o[0]===d.weatherFx))?d.weatherFx:'auto';
+ return m==='auto'?(wxState.kind||'sun'):m;
+}
+function wxPixelIcon(kind,size=18){
+ let body='';
+ if(kind==='sun')body='<rect x="5" y="5" width="6" height="6" fill="#3f7fd9"/><path d="M7 1h2v2H7zM7 13h2v2H7zM1 7h2v2H1zM13 7h2v2h-2zM2 2h2v2H2zM12 2h2v2h-2zM2 12h2v2H2zM12 12h2v2h-2z" fill="#6ea8e8"/>';
+ else if(kind==='rain'||kind==='storm')body='<path d="M4 3h2V2h5v1h2v2h2v4H2V5h2z" fill="#9cc8f0"/><path d="M4 11h2v3H4zM12 11h2v3h-2z" fill="#3f7fd9"/><path d="M8 10h2v2h-1v3H7v-2h1z" fill="#232848"/>';
+ else if(kind==='snow')body='<path d="M7 1h2v14H7zM1 7h14v2H1zM3 3h2v2H3zM11 3h2v2h-2zM3 11h2v2H3zM11 11h2v2h-2z" fill="#3f7fd9"/>';
+ else if(kind==='cloud'||kind==='fog')body='<path d="M4 5h2V3h5v2h2v2h2v4H2V7h2z" fill="#9cc8f0"/><path d="M3 12h10v1H3z" fill="#3f7fd9"/>';
+ else body='<path d="M7 1h2v6h6v2H9v6H7V9H1V7h6z" fill="#3f7fd9"/>';
+ return `<svg class="wx-px-ico" width="${size}" height="${size}" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">${body}</svg>`;
+}
+function ensureWxTopPill(){
+ let el=$('wxTopPill');
+ if(!el){
+  const tr=document.querySelector('.top-right');
+  if(tr){el=document.createElement('button');el.type='button';el.id='wxTopPill';el.className='wx-pill';el.dataset.action='openWeather';el.setAttribute('aria-haspopup','dialog');tr.prepend(el)}
+ }
+ return el;
+}
+function renderWxPill(){
+ const el=ensureWxTopPill();if(!el)return;
+ if(!user||!d){el.hidden=true;return}
+ el.hidden=false;
+ const wm=d.weatherFx&&d.weatherFx!=='auto'?d.weatherFx:'';
+ const modeTag=wm==='off'?'关动效':(wm?'演示':'');
+ const tempTxt=(wxState.temp!==null&&wxState.temp!==undefined&&wxState.data)?Math.round(Number(wxState.temp))+'°':'--';
+ const label=wxState.loading&&!wxState.data?'同步中':(wxState.data?wxState.label:(wxState.error?'点击重试':'同步中'));
+ const iconKind=wxState.data?wxState.kind:(wxEffectiveFx()!=='off'&&wxEffectiveFx()!=='auto'?wxEffectiveFx():'cloud');
+ el.innerHTML=`${wxPixelIcon(iconKind,18)}<span class="wx-p-city">${esc(wxState.city||'北京')}</span><b class="wx-p-temp">${tempTxt}</b><span class="wx-p-label">${esc(label)}</span>${modeTag?`<em class="wx-p-mode">${modeTag}</em>`:''}`;
+ el.title='点击查看实时天气、切换城市与桌面天气氛围'+(wxState.error?('（'+wxState.error+'）'):'');
+}
+async function refreshWeather(force=false){
+ if(!user||!d)return;
+ const ck=wxCacheKey();
+ if(!force){
+  try{
+   const raw=sessionStorage.getItem('fpWxCache_'+user+'_'+ck);
+   if(raw){const x=JSON.parse(raw);if(x&&x.data&&Date.now()-Number(x.at||0)<600000){wxApplyWeatherData(x.data,Number(x.at));renderWxPill();applyWxFx();const dlg=$('weatherDialog');if(dlg&&dlg.open)renderWxDialogBody();return}}
+  }catch{}
+ }
+ if(wxState.loading)return;
+ wxState.loading=true;wxState.error='';renderWxPill();const od=$('weatherDialog');if(od&&od.open)renderWxDialogBody();
+ const seq=++wxReqSeq,u0=user;
+ try{
+  const wc=wxCityName(),geo=(wc==='自动定位'&&wxValidGeo(d.weatherGeo))?d.weatherGeo.trim():'';
+  const cityName=wc==='自动定位'?'北京':wc;
+  let data=null;
+  try{
+   let qs='city='+encodeURIComponent(cityName);
+   if(geo){const parts=geo.split(',').map(Number),lbl=wxNearestCityLabel(parts[0],parts[1]);qs='lat='+encodeURIComponent(parts[0])+'&lon='+encodeURIComponent(parts[1])+'&city='+encodeURIComponent('自动定位')+'&label='+encodeURIComponent(lbl)}
+   data=await wxTimeout(hubApi('hub/daily/weather?'+qs),7000);
+   if(!data||typeof data.temp!=='number')throw Error('天气数据异常');
+  }catch(hubErr){
+   let lat,lon,label;
+   if(geo){const parts=geo.split(',').map(Number);lat=parts[0];lon=parts[1];label=wxNearestCityLabel(lat,lon)}
+   else{const c=WX_CITY_COORDS[cityName]||WX_CITY_COORDS['北京'];lat=c[0];lon=c[1];label=cityName}
+   data=await wxFetchOpenMeteo(lat,lon,label);
+  }
+  if(user!==u0||seq!==wxReqSeq)return;
+  wxApplyWeatherData(data,Date.now());
+  try{sessionStorage.setItem('fpWxCache_'+user+'_'+ck,JSON.stringify({at:wxState.updatedAt,data}))}catch{}
+ }catch(e){
+  if(user===u0){wxState.error=(e&&e.message)||'天气同步失败';if(!wxState.data){wxState.kind='cloud';wxState.label='暂不可用'}}
+ }finally{
+  if(user===u0){
+   wxState.loading=false;renderWxPill();applyWxFx();
+   const dlg=$('weatherDialog');if(dlg&&dlg.open)renderWxDialogBody();
+  }
+ }
+}
+function ensureWxFxCanvas(){
+ if(wxFxCanvas&&wxFxCanvas.isConnected)return wxFxCanvas;
+ wxFxCanvas=document.createElement('canvas');wxFxCanvas.id='weatherFxLayer';wxFxCanvas.setAttribute('aria-hidden','true');
+ document.body.appendChild(wxFxCanvas);
+ wxResizeFx();
+ return wxFxCanvas;
+}
+function wxResizeFx(){
+ if(!wxFxCanvas)return;
+ wxFxCanvas.width=window.innerWidth;wxFxCanvas.height=window.innerHeight;
+ const ctx=wxFxCanvas.getContext('2d');if(ctx)ctx.imageSmoothingEnabled=false;
+}
+function wxSeedParts(kind){
+ const w=window.innerWidth||1280,h=window.innerHeight||800,parts=[];
+ if(kind==='snow'){
+  const n=Math.min(150,Math.max(60,Math.round(w*h/14000)));
+  for(let i=0;i<n;i++)parts.push({x:Math.random()*w,y:Math.random()*h,s:(2+Math.floor(Math.random()*3))*2,vx:-12+Math.random()*24,vy:22+Math.random()*38,ph:Math.random()*6.28,cross:i%4===0});
+ }else if(kind==='rain'||kind==='storm'){
+  const n=Math.min(220,Math.max(90,Math.round(w*h/8500)));
+  for(let i=0;i<n;i++)parts.push({x:Math.random()*w,y:Math.random()*h,len:8+Math.random()*12,vy:420+Math.random()*220,vx:-70-Math.random()*40,splash:0});
+ }else if(kind==='cloud'){
+  for(let i=0;i<7;i++)parts.push({x:Math.random()*w,y:12+Math.random()*Math.min(260,h*0.35),w:70+Math.random()*110,vx:6+Math.random()*9,a:0.32+Math.random()*0.2});
+ }else if(kind==='fog'){
+  for(let i=0;i<6;i++)parts.push({x:Math.random()*w,y:(i+0.5)*(h/6),w:w*0.55+Math.random()*w*0.3,vx:(i%2?1:-1)*(10+Math.random()*12),a:0.10+Math.random()*0.08});
+ }else if(kind==='sun'){
+  for(let i=0;i<36;i++)parts.push({x:Math.random()*w,y:Math.random()*h,vx:-6+Math.random()*12,vy:-8-Math.random()*10,ph:Math.random()*6.28,s:i%3===0?4:2});
+ }
+ return parts;
+}
+function applyWxFx(){
+ if(!user||!d){wxFxKindNow='off';if(wxFxCanvas){wxFxCanvas.style.display='none'}if(wxFxRaf){cancelAnimationFrame(wxFxRaf);wxFxRaf=0}return}
+ const fx=wxEffectiveFx(),c=ensureWxFxCanvas();
+ wxResizeFx();
+ if(fx==='off'||document.hidden){
+  wxFxKindNow=fx;wxFxParts=[];
+  const ctx=c.getContext('2d');if(ctx)ctx.clearRect(0,0,c.width,c.height);
+  c.style.display='none';
+  if(wxFxRaf){cancelAnimationFrame(wxFxRaf);wxFxRaf=0}
+  return;
+ }
+ c.style.display='block';
+ if(wxFxKindNow!==fx){wxFxKindNow=fx;wxFxParts=wxSeedParts(fx);wxFlash=0;wxNextFlash=7+Math.random()*6}
+ if(!wxFxRaf){wxFxLastT=performance.now();wxFxRaf=requestAnimationFrame(wxFxLoop)}
+}
+function wxDrawPixelCloud(ctx,x,y,w,a){
+ ctx.fillStyle='rgba(150,196,240,'+a.toFixed(2)+')';
+ ctx.fillRect(Math.round(x),Math.round(y+14),Math.round(w),Math.round(18));
+ ctx.fillRect(Math.round(x+w*0.14),Math.round(y+6),Math.round(w*0.68),Math.round(24));
+ ctx.fillRect(Math.round(x+w*0.3),Math.round(y),Math.round(w*0.38),Math.round(30));
+}
+function wxFxLoop(now){
+ wxFxRaf=0;
+ if(document.hidden||!wxFxCanvas||wxFxKindNow==='off'||!user||!d)return;
+ const c=wxFxCanvas,ctx=c.getContext('2d'),w=c.width,h=c.height;
+ if(!ctx)return;
+ const dt=Math.min(0.05,Math.max(0.001,(now-wxFxLastT)/1000||0.016));wxFxLastT=now;
+ ctx.clearRect(0,0,w,h);
+ const kind=wxFxKindNow,parts=wxFxParts;
+ if(kind==='snow'){
+  for(const p of parts){
+   p.ph+=dt*1.4;p.y+=p.vy*dt;p.x+=(p.vx+Math.sin(p.ph)*14)*dt;
+   if(p.y>h+8){p.y=-8;p.x=Math.random()*w}
+   if(p.x<-10)p.x=w+8;if(p.x>w+10)p.x=-8;
+   const x=Math.round(p.x),y=Math.round(p.y),s=p.s;
+   ctx.fillStyle='rgba(127,179,232,.78)';
+   if(p.cross){
+    ctx.fillRect(x-2,y-s-2,4,(s+2)*2);ctx.fillRect(x-s-2,y-2,(s+2)*2,4);
+    ctx.fillStyle='#ffffff';
+    ctx.fillRect(x-1,y-s,2,s*2);ctx.fillRect(x-s,y-1,s*2,2);ctx.fillRect(x-2,y-2,4,4);
+   }else{
+    ctx.fillRect(x-s,y-s,s*2,s*2);
+    ctx.fillStyle='#ffffff';
+    ctx.fillRect(x-s+2,y-s+2,s*2-4,s*2-4);
+   }
+  }
+ }else if(kind==='rain'||kind==='storm'){
+  ctx.fillStyle='rgba(110,168,232,.58)';
+  for(const p of parts){
+   if(p.splash>0){
+    p.splash-=dt;
+    ctx.fillStyle='rgba(127,179,232,.5)';
+    ctx.fillRect(Math.round(p.x-6),Math.round(p.sy),4,2);ctx.fillRect(Math.round(p.x+3),Math.round(p.sy),4,2);
+    ctx.fillStyle='rgba(110,168,232,.58)';
+    continue;
+   }
+   p.x+=p.vx*dt;p.y+=p.vy*dt;
+   if(p.y>h-4){p.splash=0.18;p.sy=h-4-Math.random()*10;continue}
+   if(p.x<-20)p.x=w+Math.random()*40;
+   const x=Math.round(p.x),y=Math.round(p.y),dy=Math.round(p.len*0.28);
+   ctx.fillRect(x,y,2,Math.max(4,p.len-dy));ctx.fillRect(x-2,y+p.len-dy,2,dy+2);
+  }
+  if(kind==='storm'){
+   wxNextFlash-=dt;
+   if(wxNextFlash<=0){wxFlash=0.12;wxNextFlash=7+Math.random()*6}
+   if(wxFlash>0){ctx.fillStyle='rgba(215,238,255,'+wxFlash.toFixed(3)+')';ctx.fillRect(0,0,w,h);wxFlash=Math.max(0,wxFlash-dt*0.55)}
+  }
+ }else if(kind==='cloud'){
+  for(const p of parts){p.x+=p.vx*dt;if(p.x>w+30)p.x=-p.w-20;wxDrawPixelCloud(ctx,p.x,p.y,p.w,p.a)}
+ }else if(kind==='fog'){
+  for(const p of parts){p.x+=p.vx*dt;if(p.vx>0&&p.x>w)p.x=-p.w*0.5;if(p.vx<0&&p.x<-p.w*0.5)p.x=w;ctx.fillStyle='rgba(178,212,246,'+p.a.toFixed(3)+')';ctx.fillRect(Math.round(p.x-p.w*0.5),Math.round(p.y),Math.round(p.w),34)}
+ }else if(kind==='sun'){
+  for(const p of parts){
+   p.x+=p.vx*dt;p.y+=p.vy*dt;p.ph+=dt*2.2;
+   if(p.y<-10){p.y=h+6;p.x=Math.random()*w}
+   if(p.x<-10)p.x=w+8;if(p.x>w+10)p.x=-8;
+   ctx.fillStyle=Math.sin(p.ph)>0?'rgba(159,206,250,.75)':'rgba(255,255,255,.9)';
+   ctx.fillRect(Math.round(p.x),Math.round(p.y),p.s,p.s);
+  }
+ }
+ wxFxRaf=requestAnimationFrame(wxFxLoop);
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){if(wxFxRaf){cancelAnimationFrame(wxFxRaf);wxFxRaf=0}}
+ else if(user&&d){wxFxLastT=performance.now();applyWxFx();if(Date.now()-wxState.updatedAt>600000)refreshWeather(false)}
+});
+window.addEventListener('resize',()=>{if(wxFxCanvas&&wxFxKindNow!=='off')wxResizeFx()});
+
+function openWeatherDialog(){
+ if(!user||!d)return;
+ let dlg=$('weatherDialog');
+ if(!dlg){
+  dlg=document.createElement('dialog');dlg.id='weatherDialog';dlg.className='wx-dialog';document.body.appendChild(dlg);
+  dlg.addEventListener('click',e=>{
+   if(e.target===dlg){dlg.close();return}
+   const fxBtn=e.target.closest('[data-wx-fx]');
+   if(fxBtn){e.stopPropagation();const m=fxBtn.dataset.wxFx;run(async()=>{await savePrefs({weatherFx:m},{silent:true});applyWxFx();renderWxPill();renderWxDialogBody();toast('天气氛围已更新：'+(WX_FX_OPTIONS.find(o=>o[0]===m)||['',''])[1])});return}
+   if(e.target.closest('[data-wx-refresh]')){e.stopPropagation();run(async()=>{await refreshWeather(true);render();renderWxDialogBody();if(!wxState.error)toast('天气已刷新')});return}
+   if(e.target.closest('[data-wx-locate]')){e.stopPropagation();wxLocateNow();return}
+   if(e.target.closest('[data-wx-close]')){e.stopPropagation();dlg.close();return}
+  });
+  dlg.addEventListener('change',e=>{
+   if(e.target.id!=='wxCitySelect')return;
+   e.stopPropagation();
+   const v=e.target.value;
+   run(async()=>{
+    await savePrefs({weatherCity:v},{silent:true});
+    await refreshWeather(true);
+    render();renderWxDialogBody();
+    toast('天气城市已切换为「'+v+'」');
+   });
+  });
+ }
+ renderWxDialogBody();
+ if(!dlg.open)dlg.showModal();
+ refreshWeather(false);
+}
+function renderWxDialogBody(){
+ const dlg=$('weatherDialog');if(!dlg||!d)return;
+ const curCity=wxCityName(),curFx=(d.weatherFx&&WX_FX_OPTIONS.some(o=>o[0]===d.weatherFx))?d.weatherFx:'auto',fxNow=wxEffectiveFx();
+ const opts=(curCity==='自动定位'?'<option value="自动定位" selected>自动定位（使用设备位置）</option>':'<option value="自动定位">自动定位（使用设备位置）</option>')+Object.keys(WX_CITY_COORDS).map(n=>`<option value="${esc(n)}" ${n===curCity?'selected':''}>${esc(n)}</option>`).join('');
+ const timeTxt=wxState.updatedAt?new Date(wxState.updatedAt).toLocaleTimeString('zh-CN',{hour12:false}):'尚未同步';
+ let tip='天气每 10 分钟自动更新，桌面像素动效会随实时天气变化。';
+ if(curCity==='自动定位'&&!wxValidGeo(d.weatherGeo))tip='尚未保存定位坐标，当前默认显示北京；点击「自动定位」并授权后可获取本地天气。';
+ if(wxState.error)tip='实时气象同步提示：'+wxState.error+(wxState.data?'（当前展示最近一次成功数据）':'');
+ dlg.innerHTML=`<div class="wx-head"><div><div class="eyebrow">LIVE WEATHER / 实时天气氛围</div><h2>天气与桌面氛围</h2></div><button type="button" class="outline wx-close-btn" data-wx-close>关闭</button></div><div class="wx-live-info"><div class="wx-live-left"><div class="wx-live-ico">${wxPixelIcon(wxState.data?wxState.kind:(fxNow==='off'?'cloud':fxNow),44)}</div><div><b class="wx-live-temp">${wxState.data?Math.round(Number(wxState.temp))+'°C':'--°C'}</b><span class="wx-live-label">${esc(wxState.data?wxState.label:(wxState.loading?'正在获取实时天气…':'天气同步中'))}</span></div></div><div class="wx-live-meta"><b>${esc(wxState.city||curCity)}</b><small>更新于 ${esc(timeTxt)}${wxState.loading?' · 同步中':''}</small><small>${esc(tip)}</small></div></div><div class="wx-sec"><div class="wx-sec-head"><b>城市设置</b><span>支持自动定位与 ${Object.keys(WX_CITY_COORDS).length} 个预设城市</span></div><div class="wx-city-row"><select id="wxCitySelect" aria-label="天气城市">${opts}</select><button type="button" class="outline" data-wx-locate ${wxState.locating?'disabled':''}>${wxState.locating?'定位中…':'自动定位'}</button><button type="button" class="primary" data-wx-refresh ${wxState.loading?'disabled':''}>立即刷新</button></div></div><div class="wx-sec"><div class="wx-sec-head"><b>桌面像素动效</b><span>当前效果：${esc((WX_FX_OPTIONS.find(o=>o[0]===curFx)||['',''])[1])}${curFx==='auto'?'（'+esc((WX_FX_OPTIONS.find(o=>o[0]===fxNow)||['',''])[1])+'）':''}</span></div><div class="wx-fx-chips">${WX_FX_OPTIONS.map(([m,n])=>`<button type="button" class="wx-chip ${curFx===m?'on':''}" data-wx-fx="${m}" aria-pressed="${curFx===m}">${wxPixelIcon(m==='auto'?(wxState.kind||'cloud'):m,16)}<span>${n}</span></button>`).join('')}</div><p class="wx-note">选择「跟随真实天气」后，下雪会飘雪花、下雨会有雨丝、雷雨带柔光微闪；手动选择模式可随时预览效果，「关闭动效」则隐藏桌面天气粒子。</p></div>`;
+}
+async function wxLocateNow(){
+ if(!d||wxState.locating)return;
+ if(!navigator.geolocation){toast('当前浏览器不支持定位，请在列表中手动选择城市');return}
+ wxState.locating=true;renderWxDialogBody();
+ const done=async ok=>{
+  if(!ok){wxState.locating=false;renderWxDialogBody();toast('未获得定位权限，已保留当前城市；可在列表中手动选择城市');return}
+  try{
+   const pos=await new Promise((res,rej)=>navigator.geolocation.getCurrentPosition(res,rej,{enableHighAccuracy:false,timeout:10000,maximumAge:300000}));
+   const lat=Number(pos.coords.latitude),lon=Number(pos.coords.longitude);
+   await savePrefs({weatherCity:'自动定位',weatherGeo:lat.toFixed(4)+','+lon.toFixed(4)},{silent:true});
+   wxState.locating=false;
+   await refreshWeather(true);
+   render();renderWxDialogBody();
+   toast('已开启自动定位并更新本地天气');
+  }catch(err){
+   wxState.locating=false;renderWxDialogBody();
+   toast(err&&err.code===1?'未获得定位权限，已保留当前城市；可在列表中手动选择城市':'定位未能完成，请在列表中手动选择城市');
+  }
+ };
+ done(true);
+}
+function resetWeatherForAccount(){
+ wxState={data:null,kind:'sun',temp:null,label:'同步中',city:'北京',loading:false,locating:false,error:'',updatedAt:0};
+ wxReqSeq++;
+ wxFxParts=[];wxFxKindNow='off';wxFlash=0;
+ if(wxFxRaf){cancelAnimationFrame(wxFxRaf);wxFxRaf=0}
+ if(wxFxCanvas){const ctx=wxFxCanvas.getContext('2d');if(ctx)ctx.clearRect(0,0,wxFxCanvas.width,wxFxCanvas.height);wxFxCanvas.style.display='none'}
+ const dlg=$('weatherDialog');if(dlg&&dlg.open)dlg.close();
+}
+function initWeatherForUser(){
+ wxState.data=null;wxState.temp=null;wxState.label='同步中';wxState.city=wxCityName()==='自动定位'?'北京':wxCityName();wxState.updatedAt=0;wxState.error='';
+ renderWxPill();
+ if(d){const fx=d.weatherFx||'auto';wxFxKindNow='';applyWxFx();if(fx==='off'&&wxFxCanvas)wxFxCanvas.style.display='none'}
+ refreshWeather(false);
+ if(!wxTimer)wxTimer=setInterval(()=>{if(user&&d)refreshWeather(false)},600000);
+}
+function studioUrl(petId){
+ let p=null;
+ if(d&&Array.isArray(d.pets)){
+  const list=d.pets.filter(x=>!x.archived);
+  if(petId)p=list.find(x=>x.id===petId)||null;
+  if(!p&&d.active&&d.active.choice)p=list.find(x=>x.id===d.active.choice)||null;
+  if(!p&&choice)p=list.find(x=>x.id===choice)||null;
+  if(!p)p=list.find(x=>x.outfit||x.head)||list[0]||null;
+ }
+ const qs=new URLSearchParams();
+ if(p){qs.set('petId',p.id);qs.set('pet',String(p.type))}
+ const q=qs.toString();
+ return '/models-demo.html'+(q?('?'+q):'');
+}
+function syncStudioLinks(){
+ document.querySelectorAll('a[href*="/models-demo.html"]').forEach(a=>{
+  let explicit=null;
+  try{explicit=new URL(a.getAttribute('href')||'',location.origin).searchParams.get('petId')}catch{}
+  a.href=studioUrl(explicit||undefined);
+ });
+}
 
 /* TASK33_FRONTEND_MODULE */
 /* ==================== 每日天幕 · 管理者预定 · 小诗联动 ==================== */
@@ -4423,16 +5086,64 @@ function dailyBgTodayId(){
  return dailyBgCatalogList().some(x=>x.id===id)?id:'';
 }
 function stageBgMode(){
- try{return localStorage.getItem('fpStageBgMode_'+(user||''))==='shop'?'shop':'daily'}catch{return 'daily'}
+ if(d&&typeof d.stageBgMode==='string'&&(d.stageBgMode==='daily'||d.stageBgMode==='shop'))return d.stageBgMode;
+ try{const v=localStorage.getItem('fpStageBgMode_'+(user||''));if(v==='shop'||v==='daily')return v}catch{}
+ return 'shop';
 }
-function setStageBgMode(m){
- try{localStorage.setItem('fpStageBgMode_'+(user||''),m==='shop'?'shop':'daily')}catch{}
+async function setStageBgMode(m,opts={}){
+ const v=m==='daily'?'daily':'shop';
+ try{localStorage.setItem('fpStageBgMode_'+(user||''),v)}catch{}
+ if(d)d.stageBgMode=v;
+ if(!opts.localOnly){try{await savePrefs({stageBgMode:v},{silent:true})}catch{}}
+ applyDailyPageBg();
+ return v;
 }
 function resolveStageBg(pet,i){
- const fallback=(pet&&pet.background)?pet.background:'default';
- if(!pet||pet._shopPreview||!pet.id||!d||!(d.pets||[]).some(x=>x.id===pet.id))return fallback;
- if(stageBgMode()==='shop')return fallback;
- return dailyBgTodayId()||fallback;
+ const owned=(pet&&pet.id&&d&&(d.pets||[]).find(x=>x.id===pet.id))||null;
+ if(pet&&pet._shopPreview)return pet.background||'default';
+ if(pet&&pet._showcaseBg)return showcaseBgId();
+ if(!owned)return (pet&&pet.background)||'default';
+ if(stageBgMode()==='shop')return owned.background||'default';
+ return dailyBgTodayId()||owned.background||'default';
+}
+function showcaseBgId(){
+ const pg=page||'dex';
+ try{
+  if(d&&d.uiBgPages&&Object.prototype.hasOwnProperty.call(d.uiBgPages,pg)){
+   const ov=resolveUiBgScene(d.uiBgPages[pg]);
+   if(ov)return ov;
+  }
+ }catch{}
+ if(stageBgMode()==='shop'&&d){
+  const list=d.pets||[],p=list.find(x=>x.id===choice&&!x.archived)||list.find(x=>!x.archived);
+  return (p&&p.background)||'default';
+ }
+ if(uiBgRawValue(pg)!=='off'){const ui=resolveUiBgScene(uiBgRawValue(pg));if(ui)return ui}
+ return dailyBgTodayId()||'default';
+}
+function popStageBgId(){return showcaseBgId()}
+function syncShowcaseScenes(){
+ if(typeof showcaseBgId!=='function')return;
+ const sbg=showcaseBgId(),lbl=uiBgSceneLabel(sbg);
+ document.querySelectorAll('canvas.pp-stage-canvas[data-live-scene],canvas.dhx-mini-stage-canvas[data-live-scene]').forEach(c=>{c.dataset.liveScene=sbg});
+ document.querySelectorAll('[data-pp-bg-label]').forEach(el=>{el.textContent='明星舞台 · '+lbl});
+ document.querySelectorAll('[data-dhx-bg-label]').forEach(el=>{el.textContent='舞台背景 · '+lbl});
+ document.querySelectorAll('.dex-card .dex-stage .turn-view[data-pet3d],dialog.dex-detail .scene .turn-view[data-pet3d]').forEach(el=>{
+  const cls=el.className.split(/\s+/).filter(c=>c&&c.indexOf('theme-')!==0);
+  cls.push('theme-'+sbg);
+  const next=cls.join(' ');
+  if(el.className!==next)el.className=next;
+ });
+}
+function refreshDexShowcaseDom(){
+ const sc=$('dhxShowcase');if(!sc)return;
+ const sig=petPopularityList().slice(0,4).map(r=>r.type).join(',');
+ if(sc.dataset.sig!==sig){sc.innerHTML=dexShowcaseInnerHtml();sc.dataset.sig=sig}
+ else syncShowcaseScenes();
+}
+function syncShopPreviewId(){
+ if(shopPreview&&Object.values(trial).includes(shopPreview))return;
+ shopPreview=trial.background||trial.outfit||trial.head||'';
 }
 function dailyHubCacheKey(){return `fpDailyHub_${user||''}_${isoDayKey()}`}
 function hydrateDailyHub(){
@@ -4479,10 +5190,10 @@ function dailySkyBannerHtml(){
      <button type="button" class="${mode==='daily'?'on':''}" data-daily="mode" data-mode="daily">每日天幕</button>
      <button type="button" class="${mode==='shop'?'on':''}" data-daily="mode" data-mode="shop">我的背景</button>
     </div>
-    <div class="ds-page-bg-row" role="group" aria-label="今日限定页面背景">
-     <span>全站今日背景</span>
-     <button type="button" class="${dailyPageBgOn()?'on':''}" data-daily="pageMode" data-mode="on">开启</button>
-     <button type="button" class="${!dailyPageBgOn()?'on':''}" data-daily="pageMode" data-mode="off">关闭</button>
+    <div class="ds-page-bg-row" role="group" aria-label="界面像素背景">
+     <span>界面像素背景</span>
+     <button type="button" class="${uiBgRawValue('focus')!=='off'?'on':''}" data-daily="pageMode" data-mode="on">开启</button>
+     <button type="button" class="${uiBgRawValue('focus')==='off'?'on':''}" data-daily="pageMode" data-mode="off">关闭</button>
     </div>
     <div class="daily-sky-next">
      ${tbg?`<canvas data-scene-thumb="${esc(tbg.id)}" width="252" height="144"></canvas>`:''}
@@ -4495,19 +5206,18 @@ function dailySkyBannerHtml(){
 function shopDailyBgBarHtml(){
  const bg=dailyHub&&dailyHub.date===isoDayKey()?dailyHub.bg:null,mode=stageBgMode();
  if(!dailyHub)loadDailyHub();
- return `<div class="shop-sky-bar"><div class="ssb-l"><b>今日每日天幕：${bg?esc(bg.name):'同步中…'}</b>${bg?`<span class="ds-pill ${bg.source==='manager'?'mgr':'sys'}">${bg.source==='manager'?'管理者预定':'系统自动'}</span>`:''}<span class="ssb-sub">仅作用于您自己的伙伴舞台；商店试穿与预览始终展示所选商店背景。</span></div><div class="ds-mode-seg"><button type="button" class="${mode==='daily'?'on':''}" data-daily="mode" data-mode="daily">每日天幕</button><button type="button" class="${mode==='shop'?'on':''}" data-daily="mode" data-mode="shop">我的背景</button></div></div>`;
+ return `<div class="shop-sky-bar"><div class="ssb-l"><b>今日天幕：${bg?esc(bg.name):'同步中…'}</b>${bg?`<span class="ds-pill ${bg.source==='manager'?'mgr':'sys'}">${bg.source==='manager'?'管理者预定':'系统自动'}</span>`:''}<span class="ssb-sub">伙伴舞台可跟随今日天幕或已装备背景；商店试穿只改上方预览，装备后立即保存并替换对应部位。</span></div><div class="ds-mode-seg"><button type="button" class="${mode==='daily'?'on':''}" data-daily="mode" data-mode="daily">每日天幕</button><button type="button" class="${mode==='shop'?'on':''}" data-daily="mode" data-mode="shop">我的背景</button></div></div>`;
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-daily]');
  if(!b)return;
  if(b.dataset.daily==='mode'){
   const m=b.dataset.mode==='shop'?'shop':'daily';
-  setStageBgMode(m);render();
-  toast(m==='shop'?'已切换为「我的背景」：您的伙伴舞台展示已装备的背景':'已开启「每日天幕」：您的伙伴舞台将随今日天幕每日更新');
+  run(async()=>{await setStageBgMode(m);render();toast(m==='shop'?'已切换为「我的背景」：您的伙伴舞台展示已装备的背景':'已开启「每日天幕」：您的伙伴舞台将随今日天幕每日更新')});
  }
  if(b.dataset.daily==='pageMode'){
   const on=b.dataset.mode!=='off';
-  run(async()=>{await savePrefs({dailyPageBg:on});render()});
+  run(async()=>{await savePrefs({uiBgGlobal:on?'daily':'off',uiBgPages:{},dailyPageBg:on},{silent:true});applyDailyPageBg();render();toast(on?'界面像素背景已开启':'已关闭界面像素背景')});
  }
 });
 
@@ -4911,6 +5621,7 @@ async function managerActBuyEquip(action,value,extra={}){
  }
  const r=await hubApi('hub/manager/shop',payload);
  await managerRefreshMe();
+ if(payload.op==='buyEquip'&&z&&z.kind!=='bubble'&&z.kind!=='seed'){delete trial[z.kind];syncShopPreviewId();if(z.kind==='background')await setStageBgMode('shop');if(page==='shop')render()}else if(payload.op==='unequip'&&payload.kind&&payload.kind!=='bubble'){delete trial[payload.kind];syncShopPreviewId();if(page==='shop')render()}
  const msg=(r.message||'操作已完成')+(extraNote?('（'+extraNote+'）'):'');
  toast(msg);
  if(page==='manage')syncMgCardStates();
@@ -4977,8 +5688,9 @@ document.addEventListener('click',e=>{
  }
  else if(op==='seed')payload={op:'seed',item:id,count:1};
  if(!payload)return;
- managerShopRequest(payload).then(r=>{
+ managerShopRequest(payload).then(async r=>{
   if(!r)return;
+  if(payload.op==='buyEquip'){const z=shopItems.find(x=>x.id===payload.item);if(z&&z.kind!=='bubble'&&z.kind!=='seed'){delete trial[z.kind];syncShopPreviewId();if(z.kind==='background')await setStageBgMode('shop')}}
   if(page==='shop')render();
   if($('modal')?.open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();
  }).catch(err=>toast(err.message||'操作未能完成，请稍后再试'));
@@ -5216,7 +5928,7 @@ async function lgDoPurchase(forceEquip){
  lgBusy=true;renderLevelGuideDialog();
  try{
   await act(equipOnly?'equip':'buy',p.id,{item:z.id});
-  shopPet=p.id;shopPreview='';trial={};
+  shopPet=p.id;delete trial[z.kind];syncShopPreviewId();if(z.kind==='background')await setStageBgMode('shop');
   lgDlg.close();lgBusy=false;lgMsg='';render();
   toast(equipOnly?`已为伙伴装备「${z.name}」`:`已购买并装备「${z.name}」`);
  }catch(e){

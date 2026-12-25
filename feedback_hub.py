@@ -260,6 +260,20 @@ WEATHER_CITIES = {
     '北京': (39.9042, 116.4074), '上海': (31.2304, 121.4737), '杭州': (30.2741, 120.1551),
     '成都': (30.5728, 104.0668), '广州': (23.1291, 113.2644), '深圳': (22.5431, 114.0579),
     '武汉': (30.5928, 114.3055), '西安': (34.3416, 108.9398),
+    '南京': (32.0603, 118.7969), '苏州': (31.2989, 120.5853), '无锡': (31.4912, 120.3119),
+    '宁波': (29.8683, 121.5440), '温州': (27.9938, 120.6994), '合肥': (31.8206, 117.2272),
+    '福州': (26.0745, 119.2965), '厦门': (24.4798, 118.0894), '南昌': (28.6820, 115.8579),
+    '济南': (36.6512, 117.1201), '青岛': (36.0671, 120.3826), '烟台': (37.4638, 121.4479),
+    '郑州': (34.7466, 113.6254), '洛阳': (34.6187, 112.4540), '长沙': (28.2282, 112.9388),
+    '天津': (39.0842, 117.2000), '重庆': (29.5630, 106.5516), '石家庄': (38.0428, 114.5149),
+    '太原': (37.8706, 112.5489), '沈阳': (41.8057, 123.4315), '大连': (38.9140, 121.6147),
+    '长春': (43.8171, 125.3235), '哈尔滨': (45.8038, 126.5349), '南宁': (22.8170, 108.3669),
+    '桂林': (25.2736, 110.2900), '海口': (20.0440, 110.1999), '三亚': (18.2528, 109.5119),
+    '贵阳': (26.6470, 106.6302), '昆明': (25.0389, 102.7183), '拉萨': (29.6525, 91.1721),
+    '兰州': (36.0611, 103.8343), '西宁': (36.6171, 101.7782), '银川': (38.4872, 106.2309),
+    '乌鲁木齐': (43.8256, 87.6168), '呼和浩特': (40.8426, 111.7492), '香港': (22.3193, 114.1694),
+    '澳门': (22.1987, 113.5439), '台北': (25.0330, 121.5654), '徐州': (34.2618, 117.1848),
+    '佛山': (23.0215, 113.1214), '东莞': (23.0207, 113.7518), '珠海': (22.2710, 113.5767),
 }
 WMO_LABELS = {
     0: '晴朗无云', 1: '大部晴朗', 2: '局部多云', 3: '阴天', 45: '有雾', 48: '雾凇凝结',
@@ -750,19 +764,58 @@ def _weather_bg_for_code(code):
     return 'balloon'
 
 
+def _weather_kind_for_code(code, precip=0.0):
+    if code in (95, 96, 99):
+        return 'storm'
+    if code in (71, 73, 75, 77, 85, 86):
+        return 'snow'
+    if code in (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82) or precip > 0.05:
+        return 'rain'
+    if code in (45, 48):
+        return 'fog'
+    if code in (2, 3):
+        return 'cloud'
+    return 'sun'
+
+
+def _parse_weather_latlon(lat_s, lon_s):
+    if lat_s == '' or lon_s == '':
+        return None
+    try:
+        lat = float(lat_s)
+        lon = float(lon_s)
+    except (TypeError, ValueError):
+        raise HubError(400, '经纬度参数格式无效')
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        raise HubError(400, '经纬度超出有效范围')
+    return round(lat, 4), round(lon, 4)
+
+
 def _daily_weather(u, query):
     require_login(u)
-    city = _query_val(query, 'city', '北京').strip() or '北京'
-    if city not in WEATHER_CITIES:
-        raise HubError(400, '暂不支持该城市，请选择预设城市查询实时气象')
-    cached_hit = _WEATHER_CACHE.get(city)
+    city_req = (_query_val(query, 'city', '北京') or '').strip() or '北京'
+    ll = _parse_weather_latlon(_query_val(query, 'lat', ''), _query_val(query, 'lon', ''))
+    if ll is not None:
+        lat, lon = ll
+        cache_key = f'geo:{lat:.2f},{lon:.2f}'
+        city_label = city_req if city_req != '自动定位' else '当前位置'
+    else:
+        if city_req not in WEATHER_CITIES:
+            raise HubError(400, '暂不支持该城市，请选择预设城市查询实时气象')
+        lat, lon = WEATHER_CITIES[city_req]
+        cache_key = 'city:' + city_req
+        city_label = city_req
+    label = _query_val(query, 'label', '').strip()[:16]
+    if label:
+        city_label = label
+    cached_hit = _WEATHER_CACHE.get(cache_key)
     if cached_hit and now() - cached_hit[0] < 600000:
         out = dict(cached_hit[1])
+        out['city'] = city_label
         out['cached'] = True
         return out
-    lat, lon = WEATHER_CITIES[city]
     url = ('https://api.open-meteo.com/v1/forecast?latitude=' + f'{lat:.4f}&longitude={lon:.4f}'
-           '&current=temperature_2m,weather_code&timezone=Asia%2FShanghai')
+           '&current=temperature_2m,weather_code,precipitation,wind_speed_10m,is_day&timezone=Asia%2FShanghai')
     data = None
     for opener in (lambda: _HTTPS_DIRECT_OPENER.open(url, timeout=5.0), lambda: _HTTPS_ENV_OPENER.open(url, timeout=6.0)):
         try:
@@ -777,17 +830,22 @@ def _daily_weather(u, query):
     try:
         code = int(cur.get('weather_code', 0))
         temp = round(float(cur.get('temperature_2m', 0)), 1)
+        precip = round(float(cur.get('precipitation', 0) or 0), 2)
     except (TypeError, ValueError):
         raise HubError(503, '实时气象数据格式异常，请稍后再试')
     bg_id = _weather_bg_for_code(code)
     bg = dict(_daily_bg_map()[bg_id])
     out = {
-        'ok': True, 'city': city, 'temp': temp, 'code': code,
+        'ok': True, 'city': city_label, 'temp': temp, 'code': code,
         'weatherLabel': WMO_LABELS.get(code, '天气变化'),
+        'kind': _weather_kind_for_code(code, precip),
+        'isDay': bool(int(cur.get('is_day', 1) or 0) == 1) if cur.get('is_day') is not None else True,
+        'precip': precip,
         'suggestedBgId': bg_id, 'bg': bg,
         'observedAt': str(cur.get('time') or ''), 'cached': False,
+        'cityOptions': list(WEATHER_CITIES.keys()),
     }
-    _WEATHER_CACHE[city] = (now(), out)
+    _WEATHER_CACHE[cache_key] = (now(), dict(out))
     return out
 
 
@@ -1093,6 +1151,37 @@ PREFS_MSGS = {
     },
 }
 
+UI_BG_PAGE_KEYS = (
+    'focus', 'room', 'farm', 'friends', 'rank', 'dex', 'shop',
+    'journal', 'stats', 'tasks', 'settings', 'profile', 'manage', 'visit',
+)
+WEATHER_FX_MODES = ('auto', 'sun', 'cloud', 'rain', 'snow', 'storm', 'fog', 'off')
+
+
+def _ui_bg_value_ok(v):
+    if not isinstance(v, str):
+        return False
+    if v in ('daily', 'off', 'default'):
+        return True
+    z = _shop_map().get(v)
+    if isinstance(z, dict) and z.get('kind') == 'background':
+        return True
+    return v in _daily_bg_map()
+
+
+def _normalize_weather_geo(s):
+    if s == '':
+        return ''
+    if not isinstance(s, str):
+        raise HubError(400, '定位坐标格式无效')
+    m = re.fullmatch(r'\s*(-?\d{1,2}(?:\.\d{1,6})?)\s*,\s*(-?\d{1,3}(?:\.\d{1,6})?)\s*', s)
+    if not m:
+        raise HubError(400, '定位坐标格式无效')
+    lat, lon = float(m.group(1)), float(m.group(2))
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        raise HubError(400, '定位坐标超出有效范围')
+    return f'{lat:.4f},{lon:.4f}'
+
 
 def _save_user_prefs(u, body):
     require_login(u)
@@ -1129,6 +1218,40 @@ def _save_user_prefs(u, body):
         if not isinstance(body['bubbleMix'], bool):
             raise HubError(400, '气泡混搭取值无效')
         updates['bubbleMix'] = body['bubbleMix']
+    if 'stageBgMode' in body:
+        sm = str(body['stageBgMode'] or '').strip()
+        if sm not in ('daily', 'shop'):
+            raise HubError(400, '舞台背景来源取值无效')
+        updates['stageBgMode'] = sm
+    if 'uiBgGlobal' in body:
+        if not _ui_bg_value_ok(body['uiBgGlobal']):
+            raise HubError(400, '界面背景取值无效')
+        updates['uiBgGlobal'] = body['uiBgGlobal']
+    if 'uiBgPages' in body:
+        up = body['uiBgPages']
+        if not isinstance(up, dict) or len(up) > len(UI_BG_PAGE_KEYS):
+            raise HubError(400, '单页界面背景设置无效')
+        clean_up = {}
+        for pk, pv in up.items():
+            if pk not in UI_BG_PAGE_KEYS or not _ui_bg_value_ok(pv):
+                raise HubError(400, '单页界面背景设置无效')
+            clean_up[pk] = pv
+        updates['uiBgPages'] = clean_up
+    if 'weatherCity' in body:
+        wc = body['weatherCity']
+        if not isinstance(wc, str):
+            raise HubError(400, '天气城市取值无效，请选择列表中的城市')
+        wc = wc.strip()
+        if wc not in WEATHER_CITIES and wc != '自动定位':
+            raise HubError(400, '天气城市取值无效，请选择列表中的城市')
+        updates['weatherCity'] = wc
+    if 'weatherGeo' in body:
+        updates['weatherGeo'] = _normalize_weather_geo(body['weatherGeo'])
+    if 'weatherFx' in body:
+        wf = str(body['weatherFx'] or '').strip()
+        if wf not in WEATHER_FX_MODES:
+            raise HubError(400, '天气动效模式无效')
+        updates['weatherFx'] = wf
     if not updates:
         raise HubError(400, '没有需要保存的偏好设置')
 
@@ -1158,8 +1281,14 @@ def _save_user_prefs(u, body):
     msg = '偏好设置已保存'
     if 'bubbleDensity' in updates:
         msg = PREFS_MSGS['bubbleDensity'][updates['bubbleDensity']]
-    elif 'dailyPageBg' in updates:
+    elif 'dailyPageBg' in updates and len(updates) == 1:
         msg = '已启用今日限定页面背景，图鉴与排行榜同步生效' if updates['dailyPageBg'] else '已恢复经典页面背景'
+    elif 'uiBgGlobal' in updates or 'uiBgPages' in updates or 'dailyPageBg' in updates:
+        msg = '界面背景设置已保存'
+    elif 'stageBgMode' in updates:
+        msg = '伙伴舞台背景来源已更新'
+    elif 'weatherCity' in updates or 'weatherGeo' in updates or 'weatherFx' in updates:
+        msg = '天气氛围设置已保存'
     return {'ok': True, 'prefs': updates, 'data': d, 'message': msg}
 
 
