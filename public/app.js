@@ -1686,8 +1686,104 @@ async function handleAvatarFile(file){
   if(page==='profile')await loadProfilePage();else if(page==='journal')loadJournal();
  });
 }
-function render(){if(!d)return;const oldView=$('content').querySelector('.fitting .model3d,.dashboard6 .model3d'),angle=FocusPet3D.getView(oldView);header();$('content').innerHTML=({focus,room,farm:farmPage,dex,stats,tasks,settings,rank,friends,visit,shop,journal,profile:profilePage}[page]||focus)();if(typeof syncHeroBubble==='function')syncHeroBubble();const nextView=$('content').querySelector('.fitting .model3d,.dashboard6 .model3d');if(nextView&&angle&&nextView.dataset.pet3d===oldView.dataset.pet3d)FocusPet3D.restore(nextView,angle);if(page==='farm')mountFarmScene();if(page==='focus'){dashRank();dashJournalBrief();ciPrefetch();if($('minutes'))$('minutes').onchange=e=>{minutes=Math.max(1,Math.min(720,Number(e.target.value)||25));e.target.value=minutes;tick()};$('subject').oninput=e=>subject=e.target.value;$('petChoice').onchange=e=>{choice=e.target.value;render()};tick()}if(page==='tasks'){$('planPasteForm').onsubmit=e=>{e.preventDefault();const text=$('planPasteText').value.trim();if(!text)return toast('请先粘贴计划内容');run(async()=>{await act('planImport',null,{fileName:'粘贴的计划文本',text,date:planDate});render()})};const dz=$('planDropZone');dz.ondragover=e=>{e.preventDefault();dz.classList.add('dragging')};dz.ondragleave=()=>dz.classList.remove('dragging');dz.ondrop=e=>{e.preventDefault();dz.classList.remove('dragging');importPlanFile(e.dataTransfer?.files?.[0])}};if(page==='friends'){$('friendSearch').onsubmit=e=>{e.preventDefault();friendQuery=$('friendQuery').value.trim();render()};const ws=$('wxSearch');if(ws)ws.onsubmit=e=>{e.preventDefault();wxQuery=$('wxQueryInput').value.trim();loadWxSocial()};loadWxSocial()}if(['rank','friends','visit'].includes(page))social();if(page==='journal')loadJournal();if(page==='profile')loadProfilePage()}
-function tick(){if(!d)return;refreshPlanTimeViews();const a=d.active,s=elapsed(a);if(a?.mode==='down'&&s>=a.target){if(!busy)run(async()=>{const old=a.choice;await act('finish');choice=old.startsWith('new:')?(d.pets.at(-1)?.id||'new:0'):old;render()});return}if(page!=='focus'||!$('clock'))return;const p=selected(),lv=level(p),xp=p.xp||0,base=60*(lv-1)**2,next=60*lv**2;$('clock').textContent=clock(a?(a.mode==='down'?a.target-s:s):mode==='down'?minutes*60:0);$('clockHint').textContent=a?(a.started?'正在专注 · 已学习 '+clock(s):'已暂停 · '+clock(s)):'每一秒，都有收获';$('timerStatus').textContent=a?(a.started?'专注中':'已暂停'):'准备开始';$('ring').setAttribute('stroke-dashoffset',String(691.15*(1-(a?Math.min(1,s/(a.mode==='down'?a.target:1500)):0))));$('petStage').textContent=p.id?'Lv.'+lv:'等待领养';$('growthLabel').textContent=`${xp-base} / ${next-base} XP`;$('growthBar').style.width=Math.max(0,Math.min(100,(xp-base)/(next-base)*100))+'%';$('growthText').textContent=p.id?`距离 Lv.${lv+1} 还需 ${next-xp} XP`:'完成首次学习后领养伙伴';}
+// Task 30: 沉浸专注计时全屏模式 —— 开始专注即进入，结束/放弃计时才退出
+let imFocusOrigTitle='',imFocusLastTitleSec=-1;
+const IM_FOCUS_QUOTES=['我在旁边陪着你，专心做好眼前这一件事就好。','慢慢来，每一分钟都在积累成长。','不看消息不分心，我们一起完成这段时间。','做得很棒，保持自己的节奏就好。'];
+function immersiveFocusHtml(){
+ return `<div class="im-bg" aria-hidden="true">
+   <svg class="im-cloud c1" viewBox="0 0 160 52" shape-rendering="crispEdges"><path d="M0 36h16V24h20v-8h28V4h40v8h24v8h16v16h16v12H0z" fill="#ffffff"/><rect x="0" y="44" width="160" height="8" fill="#e3f2fc"/></svg>
+   <svg class="im-cloud c2" viewBox="0 0 160 52" shape-rendering="crispEdges"><path d="M0 36h16V24h20v-8h28V4h40v8h24v8h16v16h16v12H0z" fill="#ffffff"/><rect x="0" y="44" width="160" height="8" fill="#e3f2fc"/></svg>
+   <svg class="im-cloud c3" viewBox="0 0 160 52" shape-rendering="crispEdges"><path d="M0 36h16V24h20v-8h28V4h40v8h24v8h16v16h16v12H0z" fill="#ffffff"/><rect x="0" y="44" width="160" height="8" fill="#e3f2fc"/></svg>
+   <svg class="im-hills" viewBox="0 0 1600 180" preserveAspectRatio="xMidYMax slice" shape-rendering="crispEdges">
+     <path d="M0 120h80V96h80V72h120v24h80v24h120v-16h80V72h120v24h120v24h120v-20h80V72h120v24h80v24h140V180H0z" fill="#a9dcf2" opacity=".85"/>
+     <path d="M0 144h120v-20h120v20h160v-28h160v28h200v-16h160v16h180v-24h180v24h210V180H0z" fill="#95d3b2"/>
+     <path d="M140 124h8v20h-8z" fill="#9b7350"/><path d="M124 96h40v8h8v20h-8v8h-40v-8h-8v-20h8z" fill="#5fb08b"/><path d="M124 96h40v8h-40z" fill="#7ac7a1"/>
+     <rect x="1180" y="120" width="8" height="20" fill="#9b7350"/><path d="M1164 92h40v8h8v20h-8v8h-40v-8h-8v-20h8z" fill="#5fb08b"/><path d="M1164 92h40v8h-40z" fill="#7ac7a1"/>
+   </svg>
+ </div>
+ <div class="im-shell">
+  <div class="im-topbar">
+   <div class="im-brand"><img src="logo.png?v=071" alt=""><div><b>拾光伴读 · 沉浸专注</b><small>专注进行中 · 结束计时后返回主界面</small></div></div>
+   <div class="im-top-stats"><span class="im-now-wrap">此刻 <b id="imNowTime">--:--</b></span><i></i><span>今日累计 <b id="imTodayMin">0</b> 分钟</span></div>
+  </div>
+  <div class="im-card">
+   <div class="im-card-head"><h3><span class="im-dot"></span>专注时光</h3><span class="im-status-tag" id="imTimerStatus">专注中</span></div>
+   <div class="im-subject-row"><span class="im-subject-label">本次科目</span><b id="imSubject"></b><span class="im-mode-pill" id="imModePill">倒计时</span></div>
+   <div class="im-clock-wrap">
+    <svg viewBox="0 0 240 240" aria-hidden="true"><circle cx="120" cy="120" r="110" fill="none" stroke="#d5e8fb" stroke-width="12"/><circle id="imRing" cx="120" cy="120" r="110" fill="none" stroke="#3f7fd9" stroke-width="12" stroke-linecap="round" stroke-dasharray="691.15" stroke-dashoffset="691.15"/></svg>
+    <div class="im-clock-inner"><div class="im-clock" id="imClock">--:--</div><small id="imClockHint">正在专注</small></div>
+   </div>
+   <div class="im-progress-row" id="imProgressRow"><div class="im-progress"><i id="imBarFill"></i></div><div class="im-progress-text" id="imProgressText"></div></div>
+   <div class="im-pet-strip">
+    <img id="imPetImg" src="${FocusPet3D.portrait(selected().type||0)}" alt="学习伙伴">
+    <div class="im-pet-info"><b id="imPetName"></b><span id="imPetBubbleText"></span></div>
+    <div class="im-elapsed-box"><small>本次已专注</small><b id="imElapsedText">00:00</b></div>
+   </div>
+   <div class="im-actions">
+    <button type="button" class="im-btn im-btn-primary" id="imPauseBtn" data-action="pause">暂停</button>
+    <button type="button" class="im-btn im-btn-outline" data-action="finish">结束并保存</button>
+    <button type="button" class="im-btn im-btn-danger" data-action="cancel">放弃计时</button>
+   </div>
+   <p class="im-tip">空格键：暂停 / 继续 · 每分钟 1 金币，每 2 分钟 1 点能量、每 10 分钟 1 份食物</p>
+  </div>
+ </div>`;
+}
+function syncImmersiveFocus(){
+ const a=d?.active,appEl=$('app'),root=$('immersiveFocus');
+ if(!a){
+  if(root)root.remove();
+  document.body.classList.remove('immersive-focus');
+  if(appEl&&appEl.inert)appEl.inert=false;
+  if(imFocusOrigTitle){document.title=imFocusOrigTitle;imFocusOrigTitle=''}
+  imFocusLastTitleSec=-1;
+  return;
+ }
+ let el=root;
+ if(!el){
+  el=document.createElement('section');el.id='immersiveFocus';el.className='im-focus';
+  el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','沉浸专注计时');
+  el.innerHTML=immersiveFocusHtml();
+  document.body.appendChild(el);
+  document.body.classList.add('immersive-focus');
+  if(appEl)appEl.inert=true;
+  document.querySelectorAll('dialog[open]').forEach(dg=>dg.close());
+  imFocusOrigTitle=imFocusOrigTitle||document.title;
+  window.scrollTo(0,0);
+  requestAnimationFrame(()=>{$('imPauseBtn')?.focus({preventScroll:true})});
+ }
+ const s=elapsed(a),isRun=!!a.started,c=clock(a.mode==='down'?Math.max(0,a.target-s):s);
+ if(el.dataset.clock!==c){
+  el.dataset.clock=c;$('imClock').textContent=c;
+  if(imFocusLastTitleSec!==s){imFocusLastTitleSec=s;document.title=`${c} · ${a.subject||'专注中'} - 拾光伴读`}
+ }
+ $('imClockHint').textContent=isRun?(a.mode==='down'?'正在专注 · 剩余时间':'正在专注 · 已学习时长'):'已暂停 · 休息一下';
+ $('imTimerStatus').textContent=isRun?'专注中':'已暂停';
+ $('imTimerStatus').classList.toggle('paused',!isRun);
+ el.classList.toggle('is-paused',!isRun);
+ $('imPauseBtn').textContent=isRun?'暂停':'继续学习';
+ if(el.dataset.subject!==(a.subject||'')){el.dataset.subject=a.subject||'';$('imSubject').textContent=a.subject||'自主学习'}
+ $('imModePill').textContent=a.mode==='down'?'倒计时':'自由计时';
+ const ratio=a.mode==='down'?Math.max(0,Math.min(1,s/(a.target||1))):Math.min(1,s/1500);
+ $('imRing').setAttribute('stroke-dashoffset',String(691.15*(1-ratio)));
+ $('imBarFill').style.width=(ratio*100).toFixed(1)+'%';
+ $('imProgressText').textContent=a.mode==='down'?`已完成 ${Math.floor(ratio*100)}% · 剩余 ${clock(Math.max(0,a.target-s))} · 目标 ${Math.round(a.target/60)} 分钟`:`自由计时进行中 · 已坚持 ${clock(s)}`;
+ $('imElapsedText').textContent=clock(s);
+ $('imTodayMin').textContent=String(Math.floor((today()+s)/60));
+ const now=new Date(),hh=String(now.getHours()).padStart(2,'0'),mm=String(now.getMinutes()).padStart(2,'0');
+ if(el.dataset.now!==hh+mm){el.dataset.now=hh+mm;$('imNowTime').textContent=`${hh}:${mm}`}
+ const p=selected();
+ if(el.dataset.pet!==String(p.type)){el.dataset.pet=String(p.type);$('imPetImg').src=FocusPet3D.portrait(p.type||0);$('imPetName').textContent=p.name||species[p.type]?.name||'学习伙伴'}
+ $('imPetBubbleText').textContent=isRun?IM_FOCUS_QUOTES[Math.floor(s/60)%IM_FOCUS_QUOTES.length]:'暂停一下喝口水，点击「继续学习」随时回来～';
+}
+document.addEventListener('keydown',e=>{
+ if(e.key!==' '||!d?.active||!$('immersiveFocus'))return;
+ const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable))return;
+ if($('modal')?.open)return;
+ e.preventDefault();if(!busy)$('imPauseBtn')?.click();
+});
+
+function render(){syncImmersiveFocus();if(!d)return;const oldView=$('content').querySelector('.fitting .model3d,.dashboard6 .model3d'),angle=FocusPet3D.getView(oldView);header();$('content').innerHTML=({focus,room,farm:farmPage,dex,stats,tasks,settings,rank,friends,visit,shop,journal,profile:profilePage}[page]||focus)();if(typeof syncHeroBubble==='function')syncHeroBubble();const nextView=$('content').querySelector('.fitting .model3d,.dashboard6 .model3d');if(nextView&&angle&&nextView.dataset.pet3d===oldView.dataset.pet3d)FocusPet3D.restore(nextView,angle);if(page==='farm')mountFarmScene();if(page==='focus'){dashRank();dashJournalBrief();ciPrefetch();if($('minutes'))$('minutes').onchange=e=>{minutes=Math.max(1,Math.min(720,Number(e.target.value)||25));e.target.value=minutes;tick()};$('subject').oninput=e=>subject=e.target.value;$('petChoice').onchange=e=>{choice=e.target.value;render()};tick()}if(page==='tasks'){$('planPasteForm').onsubmit=e=>{e.preventDefault();const text=$('planPasteText').value.trim();if(!text)return toast('请先粘贴计划内容');run(async()=>{await act('planImport',null,{fileName:'粘贴的计划文本',text,date:planDate});render()})};const dz=$('planDropZone');dz.ondragover=e=>{e.preventDefault();dz.classList.add('dragging')};dz.ondragleave=()=>dz.classList.remove('dragging');dz.ondrop=e=>{e.preventDefault();dz.classList.remove('dragging');importPlanFile(e.dataTransfer?.files?.[0])}};if(page==='friends'){$('friendSearch').onsubmit=e=>{e.preventDefault();friendQuery=$('friendQuery').value.trim();render()};const ws=$('wxSearch');if(ws)ws.onsubmit=e=>{e.preventDefault();wxQuery=$('wxQueryInput').value.trim();loadWxSocial()};loadWxSocial()}if(['rank','friends','visit'].includes(page))social();if(page==='journal')loadJournal();if(page==='profile')loadProfilePage()}
+function tick(){syncImmersiveFocus();if(!d)return;refreshPlanTimeViews();const a=d.active,s=elapsed(a);if(a?.mode==='down'&&s>=a.target){if(!busy)run(async()=>{const old=a.choice;await act('finish');choice=old.startsWith('new:')?(d.pets.at(-1)?.id||'new:0'):old;render()});return}if(page!=='focus'||!$('clock'))return;const p=selected(),lv=level(p),xp=p.xp||0,base=60*(lv-1)**2,next=60*lv**2;$('clock').textContent=clock(a?(a.mode==='down'?a.target-s:s):mode==='down'?minutes*60:0);$('clockHint').textContent=a?(a.started?'正在专注 · 已学习 '+clock(s):'已暂停 · '+clock(s)):'每一秒，都有收获';$('timerStatus').textContent=a?(a.started?'专注中':'已暂停'):'准备开始';$('ring').setAttribute('stroke-dashoffset',String(691.15*(1-(a?Math.min(1,s/(a.mode==='down'?a.target:1500)):0))));$('petStage').textContent=p.id?'Lv.'+lv:'等待领养';$('growthLabel').textContent=`${xp-base} / ${next-base} XP`;$('growthBar').style.width=Math.max(0,Math.min(100,(xp-base)/(next-base)*100))+'%';$('growthText').textContent=p.id?`距离 Lv.${lv+1} 还需 ${next-xp} XP`:'完成首次学习后领养伙伴';}
 function careReact(a){const view=$('modal').querySelector('.model3d');if(!view)return;const effects={feed:'好吃！',train:'经验提升',bath:'洗干净啦！',rest:'休息一下',touch:'喜欢你',play:'真开心！'};if(!effects[a])return;window.FocusPet3D.play(view,a);const stage=view.querySelector('.model-stage');let e=document.createElement('div');e.className='care-effect';e.textContent=effects[a];stage.append(e);e.animate([{opacity:0,transform:'translate(-50%, 6px)'},{opacity:1,transform:'translate(-50%, -15px)',offset:.25},{opacity:1,offset:.7},{opacity:0,transform:'translate(-50%, -48px)'}],{duration:1600}).onfinish=()=>e.remove();if(a==='bath'){for(let i=0;i<9;i++){let b=document.createElement('i');b.className='bath-bubble';b.style.left=(15+i*8)+'%';b.style.top=(56+(i%3)*9)+'%';stage.append(b);b.animate([{opacity:0,transform:'translateY(0)'},{opacity:.9,offset:.25},{opacity:0,transform:'translateY(-90px)'}],{duration:1300+i*70}).onfinish=()=>b.remove()}}}
 const careNames={feed:'投喂',train:'能量训练',touch:'抚摸',play:'玩耍',bath:'洗澡',rest:'休息'};
 function careIconHtml(ico,cls='px big'){if(ico==='moon')return `<svg class="care-moon ${cls}" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true"><path fill="#232848" d="M11 0h1v1h-1zM10 1h1v1h-1zM12 1h1v1h-1zM3 2h3v1h-3zM9 2h1v1h-1zM13 2h1v1h-1zM2 3h1v1h-1zM6 3h1v1h-1zM10 3h1v1h-1zM12 3h1v1h-1zM1 4h1v1h-1zM5 4h1v1h-1zM11 4h1v1h-1zM0 5h1v1h-1zM5 5h1v1h-1zM0 6h1v1h-1zM5 6h1v1h-1zM0 7h1v1h-1zM5 7h1v1h-1zM0 8h1v1h-1zM5 8h1v1h-1zM0 9h1v1h-1zM6 9h2v1h-2zM1 10h1v1h-1zM8 10h1v1h-1zM1 11h1v1h-1zM9 11h1v1h-1zM2 12h2v1h-2zM8 12h1v1h-1zM4 13h4v1h-4z"/><path fill="#bfa8f5" d="M3 3h3v1h-3zM2 4h3v1h-3zM4 5h1v1h-1zM4 6h1v1h-1zM4 7h1v1h-1zM4 8h1v1h-1zM4 9h2v1h-2zM2 10h6v1h-6zM2 11h7v1h-7zM4 12h4v1h-4z"/><path fill="#e4dbff" d="M1 5h3v1h-3zM1 6h3v1h-3zM1 7h3v1h-3zM1 8h3v1h-3zM1 9h3v1h-3z"/><path fill="#ffd86b" d="M11 1h1v1h-1zM10 2h3v1h-3zM11 3h1v1h-1z"/></svg>`;return FocusPet3D.iconImg(ico,cls)}
@@ -2349,6 +2445,7 @@ function ensureIntroDialog(){
  return dlg;
 }
 function showIntroDialog(){
+ if(d?.active)return;
  const dlg=ensureIntroDialog();
  renderIntroDialogBody();
  if(!dlg.open)dlg.showModal();
@@ -2357,7 +2454,7 @@ function closeIntroDialog(){const dlg=$('introDialog');if(dlg?.open)dlg.close()}
 function scheduleIntroAutoShow(){
  if(introAutoShown||!user||$('app').hidden)return;introAutoShown=true;
  if(getIntroNoMore())return;
- const tryOpen=()=>{if($('app').hidden||$('introDialog')?.open)return;if($('modal')?.open){setTimeout(tryOpen,2400);return}showIntroDialog()};
+ const tryOpen=()=>{if($('app').hidden||$('introDialog')?.open||d?.active)return;if($('modal')?.open){setTimeout(tryOpen,2400);return}showIntroDialog()};
  setTimeout(tryOpen,550);
 }
 
