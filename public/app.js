@@ -434,12 +434,12 @@ async function savePrefs(patch,opts={}){
 function uiBgRawValue(pg){
  if(!d)return 'off';
  const up=d.uiBgPages;
- if(up&&typeof up==='object'&&Object.prototype.hasOwnProperty.call(up,pg))return up[pg];
+ if(up&&typeof up==='object'&&Object.prototype.hasOwnProperty.call(up,pg)&&typeof up[pg]==='string'&&up[pg])return up[pg];
  if(typeof d.uiBgGlobal==='string'&&d.uiBgGlobal)return d.uiBgGlobal;
  return d.dailyPageBg!==false?'daily':'off';
 }
 function resolveUiBgScene(val){
- if(!val||val==='off')return '';
+ if(typeof val!=='string'||!val||val==='off')return '';
  if(val==='daily')return dailyBgTodayId()||'sky';
  if(val==='default')return 'default';
  return String(val);
@@ -459,19 +459,28 @@ function dailyPageBgSceneId(){return resolveUiBgScene(uiBgRawValue(page||'focus'
 function ensureDailyPageBgCanvas(){
  let c=document.getElementById('dailyPageBgCanvas');
  if(!c){c=document.createElement('canvas');c.id='dailyPageBgCanvas';c.setAttribute('aria-hidden','true');document.body.insertBefore(c,document.body.firstChild)}
+ else if(c.parentElement!==document.body)document.body.insertBefore(c,document.body.firstChild);
  return c;
 }
 function applyDailyPageBg(){
- const pg=page||'focus',on=!!(user&&d)&&dailyPageBgOn(pg);
- if(document.body)document.body.classList.toggle('daily-page-bg-on',on);
+ const pg=page||'focus',skyOn=!!(document.body&&document.body.classList.contains('wx-sky-on')),on=!!(user&&d)&&dailyPageBgOn(pg);
+ if(document.body&&document.body.classList.contains('daily-page-bg-on')!==on)document.body.classList.toggle('daily-page-bg-on',on);
  const c=ensureDailyPageBgCanvas();
- if(on){
+ if(on&&!skyOn){
   const id=dailyPageBgSceneId();
-  if(c.dataset.pageBg!==id){c.dataset.pageBg=id;c.dataset.theme=id}
-  if(window.FocusPet3D&&typeof FocusPet3D.pageBg==='function'){try{FocusPet3D.pageBg(c,id,performance.now()/1000)}catch{}}
-  if(!dailyHub&&!dailyHubPromise&&user&&d)loadDailyHub();
- }else{c.dataset.pageBg='';c.dataset.theme=''}
- syncShowcaseScenes();
+  if(c.dataset.pageBg!=='')c.dataset.pageBg='';
+  if(c.dataset.theme!=='')c.dataset.theme='';
+  if(c.dataset.drawnBg!==id){
+   c.dataset.drawnBg=id;
+   if(window.FocusPet3D&&typeof FocusPet3D.pageBg==='function'){try{FocusPet3D.pageBg(c,id,performance.now()/1000)}catch{}}
+  }
+  if(!dailyHub&&!dailyHubPromise&&user&&d){safeRun('dayBg:hub',()=>loadDailyHub())}
+ }else{
+  if(c.dataset.pageBg!=='')c.dataset.pageBg='';
+  if(c.dataset.theme!=='')c.dataset.theme='';
+  if(c.dataset.drawnBg!==undefined)delete c.dataset.drawnBg;
+ }
+ try{syncShowcaseScenes()}catch(e){console.error('syncShowcaseScenes',e)}
 }
 function dailyPageBgSyncPillHtml(){
  const on=!!(user&&d)&&dailyPageBgOn(page||'focus'),cur=uiBgRawValue(page||'focus');
@@ -1504,7 +1513,7 @@ async function act(action,value,extra={}){
   const kindVal=it?it.kind:eqKind;
   const r=await hubApi('hub/shop/buy-equip',{action,item:it?it.id:itemArg,kind:kindVal,value:value||''});
   if(r&&r.data){
-   if(seq>=dAppliedSeq){d=r.data;dAppliedSeq=seq;}
+   if(seq>=dAppliedSeq){d=r.data;sanitizeClientData();dAppliedSeq=seq;}
    else if(d&&r.data.stageBgMode)d.stageBgMode=r.data.stageBgMode;
    if(r.serverNow)serverOffset=r.serverNow-Date.now();
    applyBubbleSkin();header();broadcastLookChangeApp();toast(r.message||'操作成功');return r;
@@ -1512,16 +1521,47 @@ async function act(action,value,extra={}){
   throw Error('操作未完成，请稍后重试');
  }
  const x=await api('action',{action,value,...extra});
- if(seq>=dAppliedSeq){d=x.data;dAppliedSeq=seq;}
+ if(seq>=dAppliedSeq){d=x.data;sanitizeClientData();dAppliedSeq=seq;}
  if(x.serverNow)serverOffset=x.serverNow-Date.now();
  applyBubbleSkin();header();
  if(action==='buy'||action==='equip')broadcastLookChangeApp();
  toast(x.message);return x;
 }
 async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){toast(e.message)}finally{busy=false}}
-async function loadMe(){const x=await api('me');if(x.role==='admin'){await api('logout',{});$('app').hidden=true;$('auth').hidden=false;$('authError').textContent='管理端与用户端已分开，请在这里登录普通用户账号。';return}if(user!==x.id)resetAccountScope();setRegister(false);user=x.id;userFpid=x.fpid||'';userWx=!!x.wx;userName=x.name;shopPreview='';shopOwned=false;trial={};shopPet='';shopCategory='服装';mgResetState();d=x.data;serverOffset=x.serverNow-Date.now();hydrateDailyHub();applyDailyPageBg();
- refreshManagerSummary();rebindTried=new Set();$('auth').hidden=true;$('app').hidden=false;$('greeting').textContent=`你好，${x.name}！`;$('avatar').textContent=x.name[0];$('dateLabel').textContent=new Date().toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'});{const sp=new URLSearchParams(location.search),qp=sp.get('page');if(qp==='profile'&&sp.get('uid')){profileUid=sp.get('uid');page='profile'}else page=['tasks','journal'].includes(qp)?qp:'focus'}choice=d.active?.choice||d.pets[0]?.id||'new:0';refreshManagerSummary();render();loadDailyHub();tick();scheduleIntroAutoShow();initWeatherForUser()}
-const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9), dateKey=(t=Date.now())=>{const a=new Date(t);return `${a.getFullYear()}-${a.getMonth()+1}-${a.getDate()}`}, duration=s=>`${Math.floor(s/60)} 分 ${Math.floor(s%60)} 秒`, total=()=>d.records.reduce((a,r)=>a+r.seconds,0), today=()=>d.records.filter(r=>dateKey(r.end)===dateKey()).reduce((a,r)=>a+r.seconds,0), unlocked=i=>!species[i].legacy&&total()>=species[i].min*60&&d.records.length>=species[i].n;
+function safeRun(name,fn){try{return fn()}catch(e){window.__safeRunErrors=(window.__safeRunErrors||0)+1;console.error('step:'+name,e);return undefined}}
+function validRecords(){return (d&&Array.isArray(d.records)?d.records:[]).filter(r=>r&&typeof r==='object')}
+function safePets(){return (d&&Array.isArray(d.pets)?d.pets:[]).filter(p=>p&&typeof p==='object')}
+function safeGoal(){const g=Number(d&&d.goal);return Number.isFinite(g)&&g>0?g:60}
+function planItemsOf(p){return p&&Array.isArray(p.items)?p.items.filter(it=>it&&typeof it==='object'):[]}
+function planMarksOf(k){const m=d&&d.planChecks&&typeof d.planChecks==='object'?d.planChecks[k]:null;return Array.isArray(m)?m:[]}
+function sanitizeClientData(){
+ if(!d||typeof d!=='object')return;
+ d.records=(Array.isArray(d.records)?d.records:[]).filter(r=>r&&typeof r==='object');
+ d.pets=(Array.isArray(d.pets)?d.pets:[]).filter(p=>p&&typeof p==='object');
+ if(!Array.isArray(d.plans))d.plans=[];
+ d.plans=d.plans.filter(p=>p&&typeof p==='object').map(p=>{if(!Array.isArray(p.items))p.items=[];else p.items=planItemsOf(p);return p});
+ for(const k of ['planChecks','checkins','seedBag','barn']){if(!d[k]||typeof d[k]!=='object'||Array.isArray(d[k]))d[k]={}}
+ if(!Array.isArray(d.garden))d.garden=[];
+ if(!d.uiBgPages||typeof d.uiBgPages!=='object'||Array.isArray(d.uiBgPages))d.uiBgPages={};
+ for(const k of Object.keys(d.uiBgPages))if(typeof d.uiBgPages[k]!=='string')delete d.uiBgPages[k];
+ if(typeof d.uiBgGlobal!=='string')delete d.uiBgGlobal;
+}
+function updateDateLabel(){
+ try{
+  const el=$('dateLabel');if(!el)return;
+  const t=new Date().toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'});
+  if(el.textContent!==t)el.textContent=t;
+ }catch(e){console.error('updateDateLabel',e)}
+}
+function renderErrorCardHtml(){
+ return `<section class="panel render-recover-card"><div class="rr-ico">!</div><h3>这一页刚才加载出了点小状况</h3><p>你的学习数据已保存在服务器上，其它功能不受影响。点击下方按钮重新加载页面内容。</p><div class="rr-btns"><button type="button" class="primary" data-action="renderRetry">重新加载本页</button><button type="button" class="outline" data-page="focus">回到学习主页</button></div></section>`;
+}
+function renderErrorState(){try{const c=$('content');if(c)c.innerHTML=renderErrorCardHtml()}catch(e){console.error('renderErrorState',e)}}
+function focusFallbackHtml(){return `<div class="dashboard6">${renderErrorCardHtml()}</div>`}
+
+async function loadMe(){const x=await api('me');if(x.role==='admin'){await api('logout',{});$('app').hidden=true;$('auth').hidden=false;$('authError').textContent='管理端与用户端已分开，请在这里登录普通用户账号。';return}if(user!==x.id)resetAccountScope();setRegister(false);user=x.id;userFpid=x.fpid||'';userWx=!!x.wx;userName=x.name;shopPreview='';shopOwned=false;trial={};shopPet='';shopCategory='服装';mgResetState();d=x.data;sanitizeClientData();serverOffset=x.serverNow-Date.now();safeRun('hydrateHub',()=>hydrateDailyHub());safeRun('dayBg',()=>applyDailyPageBg());
+ refreshManagerSummary();rebindTried=new Set();$('auth').hidden=true;$('app').hidden=false;$('greeting').textContent=`你好，${x.name}！`;$('avatar').textContent=(x.name&&x.name[0])||'萌';updateDateLabel();{const sp=new URLSearchParams(location.search),qp=sp.get('page');if(qp==='profile'&&sp.get('uid')){profileUid=sp.get('uid');page='profile'}else page=['tasks','journal','farm','shop','room','dex','stats'].includes(qp)?qp:'focus'}choice=d.active?.choice||safePets()[0]?.id||'new:0';safeRun('loadMe:mgrSummary',()=>refreshManagerSummary());safeRun('loadMe:initWeather',()=>initWeatherForUser());try{render()}catch(e){window.__renderCatchErrors=(window.__renderCatchErrors||0)+1;console.error('loadMe render',e);renderErrorState()}safeRun('loadMe:tick',()=>tick());safeRun('loadMe:dailyHub',()=>loadDailyHub());safeRun('loadMe:intro',()=>scheduleIntroAutoShow())}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9), dateKey=(t=Date.now())=>{const a=new Date(t);return `${a.getFullYear()}-${a.getMonth()+1}-${a.getDate()}`}, duration=s=>`${Math.floor(s/60)} 分 ${Math.floor(s%60)} 秒`, total=()=>validRecords().reduce((a,r)=>a+(Number(r.seconds)||0),0), today=()=>validRecords().filter(r=>dateKey(r.end)===dateKey()).reduce((a,r)=>a+(Number(r.seconds)||0),0), unlocked=i=>!species[i].legacy&&total()>=species[i].min*60&&validRecords().length>=species[i].n;
 const stage=s=>thresholds.reduce((a,v,i)=>s>=v?i:a,0),  clock=s=>{s=Math.max(0,Math.floor(s));return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(x=>String(x).padStart(2,'0')).slice(s>=3600?0:1).join(':')};
 function toast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(toastId);toastId=setTimeout(()=>$('toast').classList.remove('show'),2400)}
 const approved=[0,1,2,3,4,5,6,12], angles=['正面','左侧','背面','右侧'];
@@ -1548,8 +1588,37 @@ function updateWxLoginHint(){const el=$('wxLoginHint');if(!el)return;el.textCont
 api('config').then(c=>{wxOfficial=!!c.wechat;updateWxLoginHint()}).catch(()=>{updateWxLoginHint()});
 $('logout').onclick=()=>run(async()=>{try{await api('logout',{})}catch{}resetAccountScope();setRegister(false);user=null;d=null;dailyHub=null;fbReplyUnread=0;applyDailyPageBg();applyBubbleDensity();if(typeof syncFbReplyDot==='function')syncFbReplyDot();$('app').hidden=true;$('auth').hidden=false;$('password').value='';$('confirmPass').value=''});
 function elapsed(a=d.active){return a?Math.max(0,Math.floor(a.elapsed+(a.started?(Date.now()+serverOffset-a.started)/1000:0))):0}
-function selected(){const c=d.active?.choice||choice;const pet=d.pets.find(p=>p.id===c);return pet||{type:Number(c.split(':')[1])||0,seconds:0,name:species[Number(c.split(':')[1])||0].name}}
-function header(){ document.body.dataset.page=page;$('coins').textContent=d.coins;$('energy').textContent=d.energy;$('food').textContent=d.food;$('petCount').textContent=d.pets.length;document.querySelectorAll('#nav [data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));const avEl=$('avatar'),avKey=(d.avatar||'')+'|'+(userName||'');if(avEl&&avEl.dataset.avKey!==avKey){avEl.dataset.avKey=avKey;const hasImg=isCustomAv(d.avatar),isPet=typeof d.avatar==='string'&&d.avatar.startsWith('pet:');avEl.classList.toggle('has-img',hasImg||isPet);avEl.innerHTML=(hasImg||isPet)?`<img class="${hasImg?'custom':''}" src="${hasImg?esc(d.avatar):avatarImgSrc(d.avatar)}" alt="">`:esc((userName||'萌')[0])}avEl&&(avEl.title='查看资料 · 更换头像 / 进入我的主页');const tw=$('topWardrobeAva');if(tw){const mc=myFarmMbti(),lk='mbti:'+mc;if(tw.dataset.lk!==lk){tw.dataset.lk=lk;tw.innerHTML=mbtiFarmerSvgHtml(mc,26,37)}}applyBubbleSkin();applyDailyPageBg();if(typeof syncFbReplyDot==='function')syncFbReplyDot();syncManagerUi();renderWxPill();syncStudioLinks()}
+function selected(){const c=String(d.active?.choice||choice||'new:0'),pets=safePets();const pet=pets.find(p=>p.id===c);if(pet)return pet;const idx=Number(c.split(':')[1])||0;const sp=species[idx]||species[0]||{name:'学习伙伴'};return{type:idx,seconds:0,name:sp.name}}
+function header(){
+ if(!d)return;
+ safeRun('header:base',()=>{
+  document.body.dataset.page=page;
+  const co=$('coins');if(co)co.textContent=d.coins??0;
+  const en=$('energy');if(en)en.textContent=d.energy??0;
+  const fo=$('food');if(fo)fo.textContent=d.food??0;
+  const pc=$('petCount');if(pc)pc.textContent=safePets().length;
+  document.querySelectorAll('#nav [data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
+ });
+ safeRun('header:avatar',()=>{
+  const avEl=$('avatar'),avKey=String(d.avatar||'')+'|'+(userName||'');
+  if(avEl&&avEl.dataset.avKey!==avKey){
+   avEl.dataset.avKey=avKey;
+   const hasImg=isCustomAv(d.avatar),isPet=typeof d.avatar==='string'&&d.avatar.startsWith('pet:');
+   avEl.classList.toggle('has-img',hasImg||isPet);
+   avEl.innerHTML=(hasImg||isPet)?`<img class="${hasImg?'custom':''}" src="${hasImg?esc(d.avatar):avatarImgSrc(d.avatar)}" alt="">`:esc((userName||'萌')[0]);
+  }
+  if(avEl)avEl.title='查看资料 · 更换头像 / 进入我的主页';
+  const tw=$('topWardrobeAva');
+  if(tw){const mc=myFarmMbti(),lk='mbti:'+mc;if(tw.dataset.lk!==lk){tw.dataset.lk=lk;tw.innerHTML=mbtiFarmerSvgHtml(mc,26,37)}}
+ });
+ safeRun('header:bubble',()=>applyBubbleSkin());
+ safeRun('header:dayBg',()=>applyDailyPageBg());
+ safeRun('header:fbDot',()=>{if(typeof syncFbReplyDot==='function')syncFbReplyDot()});
+ safeRun('header:managerUi',()=>syncManagerUi());
+ safeRun('header:wxPill',()=>renderWxPill());
+ safeRun('header:wxFloat',()=>renderWxFloat());
+ safeRun('header:studioLinks',()=>syncStudioLinks());
+}
 const resourceInfo={
  energy:{name:'能量',icon:'bolt',unit:'点',target:'focus',targetName:'去学习赚能量',get:'每累计完成 2 分钟有效学习，获得 1 点能量（每小时约 30 点）。',use:'在宠物养护中选择「注入能量」，每 1 点能量增加 3 XP，帮助宠物升级。'},
  food:{name:'食物',icon:'heart',unit:'份',target:'focus',targetName:'去学习赚食物',get:'每累计完成 10 分钟有效学习，获得 1 份食物（每小时约 6 份）。',use:'在宠物养护中选择「喂食」，每份食物增加 15 XP、恢复饱食度并提升亲密度。'},
@@ -1734,10 +1803,10 @@ function showProfile(){
  </div></div>`;
  if(!dlg.open)dlg.showModal();
 }
-function options(){const owned=d.pets.filter(p=>!p.archived),ownedTypes=new Set(owned.map(p=>p.type)),cs=String(choice);let cur=choice;if(cs.startsWith('new:')&&ownedTypes.has(Number(cs.split(':')[1])))cur=owned.find(p=>p.type===Number(cs.split(':')[1])).id;else if(!owned.some(p=>p.id===choice)&&!String(choice).startsWith('new:'))cur=owned[0]?.id||choice;if(cur!==choice)choice=cur;return owned.map(p=>`<option value="${esc(p.id)}" ${choice===p.id?'selected':''}>继续 · ${esc(p.name)}</option>`).join('')+species.map((p,i)=>unlocked(i)&&!ownedTypes.has(i)?`<option value="new:${i}" ${choice===`new:${i}`?'selected':''}>领养新伙伴 · ${p.name}</option>`:'').join('')}
+function options(){const owned=safePets().filter(p=>!p.archived),ownedTypes=new Set(owned.map(p=>p.type)),cs=String(choice);let cur=choice;if(cs.startsWith('new:')&&ownedTypes.has(Number(cs.split(':')[1])))cur=owned.find(p=>p.type===Number(cs.split(':')[1])).id;else if(!owned.some(p=>p.id===choice)&&!String(choice).startsWith('new:'))cur=owned[0]?.id||choice;if(cur!==choice)choice=cur;return owned.map(p=>`<option value="${esc(p.id)}" ${choice===p.id?'selected':''}>继续 · ${esc(p.name)}</option>`).join('')+species.map((p,i)=>unlocked(i)&&!ownedTypes.has(i)?`<option value="new:${i}" ${choice===`new:${i}`?'selected':''}>领养新伙伴 · ${p.name}</option>`:'').join('')}
 function metric(icon,n,label){const map={"◷":"clock","✦":"star","♡":"heart"};return `<div class="metric"><span class="symbol">${FocusPet3D.iconImg(map[icon]||"star","px big")}</span><div><b>${n}</b><small>${label}</small></div></div>`}
-function bars(){let a=[];for(let j=6;j>=0;j--){let t=new Date();t.setDate(t.getDate()-j);let n=d.records.filter(r=>dateKey(r.end)===dateKey(t)).reduce((a,r)=>a+r.seconds,0);a.push({n,label:j===0?'今天':`${t.getMonth()+1}/${t.getDate()}`})}const m=Math.max(60,...a.map(v=>v.n));return `<div class="bars">${a.map((v,i)=>`<div class="bar-day"><small>${Math.round(v.n/60)}m</small><div class="bar ${i===6?'today':''}" style="height:${Math.max(4,v.n/m*90)}px"></div><small>${v.label}</small></div>`).join('')}</div>`}
-function legacyFocus(){const a=d.active,p=selected();return `<div class="metrics">${metric('◷',Math.floor(today()/60)+'m','今日学习')}${metric('✦',d.records.length,'累计专注次数')}${metric('♡',d.pets.length,'学习伙伴')}</div><div class="focus-layout"><div class="panel timer"><div class="panel-head"><h3>专注时光</h3><span class="tag" id="timerStatus">${a?'学习记录中':'准备开始'}</span></div><div class="tabs"><button data-action="mode" data-value="down" class="${(a?.mode||mode)==='down'?'selected':''}" ${a?'disabled':''}>倒计时</button><button data-action="mode" data-value="up" class="${(a?.mode||mode)==='up'?'selected':''}" ${a?'disabled':''}>自由计时</button></div><div class="clock-wrap"><svg viewBox="0 0 240 240"><circle cx="120" cy="120" r="110" fill="none" stroke="#edf0e7" stroke-width="9"/><circle id="ring" cx="120" cy="120" r="110" fill="none" stroke="#87ac8a" stroke-width="9" stroke-linecap="round" stroke-dasharray="691.15" stroke-dashoffset="691.15"/></svg><div class="clock-inner"><div class="clock" id="clock">${clock(a?elapsed():mode==='down'?minutes*60:0)}</div><small id="clockHint">每一秒，都在成长</small></div></div><div class="timer-form"><input id="minutes" type="number" min="1" max="720" value="${a?a.target/60:minutes}" aria-label="学习分钟" ${a||mode==='up'?'disabled':''}><input id="subject" style="width:130px" maxlength="40" value="${esc(a?.subject||subject)}" aria-label="学习科目" placeholder="学习科目" ${a?'disabled':''}></div><div class="actions">${a?`<button class="primary" data-action="pause">${a.started?'暂停':'继续学习'}</button><button class="outline" data-action="finish">结束并保存</button><button class="danger" data-action="cancel">放弃</button>`:'<button class="primary" data-action="start">开始专注</button>'}</div><p class="timer-tip">每分钟 1 金币，每 2 分钟 1 点能量、每 10 分钟 1 份食物。喂食或注入能量提升等级。</p></div><div class="panel companion"><div class="panel-head"><h3>学习伙伴</h3><span class="tag" id="petStage">${`Lv.${level(p)}`}</span></div><div class="scene" id="focusArt">${art(p.type,p.seconds,false,p)}<div class="pet-bubble">今天也一起加油！ ♡</div></div><h3>${esc(p.name)}</h3><p class="muted" id="growthText">今天也一起加油吧！</p><div class="progress-row"><span>成长进度</span><span id="growthLabel"></span></div><div class="progress"><i id="growthBar" style="width:0%"></i></div><select class="outline" id="petChoice" ${a?'disabled':''} aria-label="选择学习伙伴">${options()}</select></div></div><div class="bottom-grid"><div class="panel"><div class="panel-head"><h3>最近 7 天</h3><span class="tag">学习分钟</span></div>${bars()}</div><div class="panel"><h3>今日学习目标</h3><div class="goal-line"><span>已完成 ${Math.floor(today()/60)} / ${d.goal} 分钟</span><b>${Math.min(100,Math.floor(today()/60/d.goal*100))}%</b></div><div class="progress"><i style="width:${Math.min(100,today()/60/d.goal*100)}%"></i></div><p class="timer-tip">按自己的节奏学习，记得适时休息。</p><button class="link" data-page="settings">调整目标</button></div></div>`}
+function bars(){let a=[];for(let j=6;j>=0;j--){let t=new Date();t.setDate(t.getDate()-j);let n=validRecords().filter(r=>dateKey(r.end)===dateKey(t)).reduce((a,r)=>a+(Number(r.seconds)||0),0);a.push({n,label:j===0?'今天':`${t.getMonth()+1}/${t.getDate()}`})}const m=Math.max(60,...a.map(v=>v.n));return `<div class="bars">${a.map((v,i)=>`<div class="bar-day"><small>${Math.round(v.n/60)}m</small><div class="bar ${i===6?'today':''}" style="height:${Math.max(4,v.n/m*90)}px"></div><small>${v.label}</small></div>`).join('')}</div>`}
+function legacyFocus(){const a=d.active,p=selected();return `<div class="metrics">${metric('◷',Math.floor(today()/60)+'m','今日学习')}${metric('✦',validRecords().length,'累计专注次数')}${metric('♡',safePets().length,'学习伙伴')}</div><div class="focus-layout"><div class="panel timer"><div class="panel-head"><h3>专注时光</h3><span class="tag" id="timerStatus">${a?'学习记录中':'准备开始'}</span></div><div class="tabs"><button data-action="mode" data-value="down" class="${(a?.mode||mode)==='down'?'selected':''}" ${a?'disabled':''}>倒计时</button><button data-action="mode" data-value="up" class="${(a?.mode||mode)==='up'?'selected':''}" ${a?'disabled':''}>自由计时</button></div><div class="clock-wrap"><svg viewBox="0 0 240 240"><circle cx="120" cy="120" r="110" fill="none" stroke="#edf0e7" stroke-width="9"/><circle id="ring" cx="120" cy="120" r="110" fill="none" stroke="#87ac8a" stroke-width="9" stroke-linecap="round" stroke-dasharray="691.15" stroke-dashoffset="691.15"/></svg><div class="clock-inner"><div class="clock" id="clock">${clock(a?elapsed():mode==='down'?minutes*60:0)}</div><small id="clockHint">每一秒，都在成长</small></div></div><div class="timer-form"><input id="minutes" type="number" min="1" max="720" value="${a?a.target/60:minutes}" aria-label="学习分钟" ${a||mode==='up'?'disabled':''}><input id="subject" style="width:130px" maxlength="40" value="${esc(a?.subject||subject)}" aria-label="学习科目" placeholder="学习科目" ${a?'disabled':''}></div><div class="actions">${a?`<button class="primary" data-action="pause">${a.started?'暂停':'继续学习'}</button><button class="outline" data-action="finish">结束并保存</button><button class="danger" data-action="cancel">放弃</button>`:'<button class="primary" data-action="start">开始专注</button>'}</div><p class="timer-tip">每分钟 1 金币，每 2 分钟 1 点能量、每 10 分钟 1 份食物。喂食或注入能量提升等级。</p></div><div class="panel companion"><div class="panel-head"><h3>学习伙伴</h3><span class="tag" id="petStage">${`Lv.${level(p)}`}</span></div><div class="scene" id="focusArt">${art(p.type,p.seconds,false,p)}<div class="pet-bubble">今天也一起加油！ ♡</div></div><h3>${esc(p.name)}</h3><p class="muted" id="growthText">今天也一起加油吧！</p><div class="progress-row"><span>成长进度</span><span id="growthLabel"></span></div><div class="progress"><i id="growthBar" style="width:0%"></i></div><select class="outline" id="petChoice" ${a?'disabled':''} aria-label="选择学习伙伴">${options()}</select></div></div><div class="bottom-grid"><div class="panel"><div class="panel-head"><h3>最近 7 天</h3><span class="tag">学习分钟</span></div>${bars()}</div><div class="panel"><h3>今日学习目标</h3><div class="goal-line"><span>已完成 ${Math.floor(today()/60)} / ${safeGoal()} 分钟</span><b>${Math.min(100,Math.floor(today()/60/safeGoal()*100))}%</b></div><div class="progress"><i style="width:${Math.min(100,today()/60/safeGoal()*100)}%"></i></div><p class="timer-tip">按自己的节奏学习，记得适时休息。</p><button class="link" data-page="settings">调整目标</button></div></div>`}
 let ciCache=null,ciPromise=null,ciFetchedAt=0,ciMonth='',ciPreviewDate='';
 function ciKey(y,m,d){return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`}
 function ciStreak(ck){const today=isoDayKey();let cur=new Date(today+'T12:00:00');if(!ck[isoDayKey(cur)])cur.setDate(cur.getDate()-1);let s=0;while(ck[isoDayKey(cur)]){s++;cur.setDate(cur.getDate()-1)}return s}
@@ -1819,7 +1888,7 @@ async function submitDictLine(){
  });
 }
 function checkinCard(){
- const ck=d.checkins||{},today=isoDayKey(),done=!!ck[today],streak=ciStreak(ck),total=Object.keys(ck).length;
+ const ck=(d.checkins&&typeof d.checkins==='object')?d.checkins:{},today=isoDayKey(),done=!!ck[today],streak=ciStreak(ck),total=Object.keys(ck).length;
  const poem=ciCache&&ciCache.date===today&&ciCache.todayPoem?ciCache.todayPoem:null;
  const poemTxt=poem?`《${esc(poem.title)}》`:(done?'今日小诗已入诗囊':'今日诗签 · 待开启');
  const authorTxt=poem?esc([poem.dynasty,poem.author].filter(Boolean).join(' · ')):(done?'点开诗签温习今日小诗':'每天一首小诗 · 打卡领金币');
@@ -1832,7 +1901,7 @@ function checkinCard(){
 }
 function ciCalendarHtml(){
  const x=ciCache,today=isoDayKey(),curM=ciMonth||today.slice(0,7),[y,m]=curM.split('-').map(Number),doneSet=new Set((x.history||[]).map(h=>h.date));
- Object.keys(d.checkins||{}).forEach(k=>doneSet.add(k));
+ Object.keys((d.checkins&&typeof d.checkins==='object')?d.checkins:{}).forEach(k=>doneSet.add(k));
  const first=(new Date(y,m-1,1).getDay()+6)%7,count=new Date(y,m,0).getDate(),prevM=new Date(y,m-1,1).getDate(),curMonth=today.slice(0,7);
  let cells=['一','二','三','四','五','六','日'].map(t=>`<span class="ci-wd">${t}</span>`).join('');
  for(let i=0;i<first;i++)cells+=`<span class="ci-day blank"></span>`;
@@ -1908,20 +1977,21 @@ function shiftCiMonth(delta){
  const base=ciMonth||isoDayKey().slice(0,7),[y,m]=base.split('-').map(Number),dt=new Date(y,m-1+delta,1);
  ciMonth=`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}`;ciPreviewDate='';
 }
-function focus(){
+function focus(){try{const h=focusInner();return typeof h==='string'&&h.includes('dashboard6')?h:focusFallbackHtml()}catch(e){window.__renderCatchErrors=(window.__renderCatchErrors||0)+1;console.error('focus render error',e);return focusFallbackHtml()}}
+function focusInner(){
  const a=d.active,p=selected(),tmp=document.createElement('template');tmp.innerHTML=legacyFocus();
  const timer=tmp.content.querySelector('.timer').outerHTML;
  const collection=`<section class="panel collection6"><div class="panel-head"><h3>我的宠物图鉴 <small>${species.filter((_,i)=>unlocked(i)).length}/${approved.length}</small></h3><button class="link" data-page="dex">查看全部 →</button></div><div class="mini-dex">${[0,1,2,3,4,5,6,12].map(i=>`<button data-preview="${i}" class="mini-pet ${p.type===i?'chosen':''}"><img loading="lazy" src="${FocusPet3D.portrait(i)}" alt=""><b>${esc(species[i].name)}</b><small>${unlocked(i)?'已解锁':'未解锁'}</small></button>`).join('')}</div></section>`;
- let own=d.pets.find(x=>x.id===p.id);
- let gp=Math.min(100,Math.floor(today()/60/d.goal*100));
+ let own=safePets().find(x=>x.id===p.id);
+ let gp=Math.min(100,Math.floor(today()/60/safeGoal()*100));
  let inter=own?`<button class="outline" data-action="feed" data-value="${esc(own.id)}">喂食 (1份)</button><button class="outline" data-action="train" data-value="${esc(own.id)}">注入能量</button><button class="outline" data-action="play" data-value="${esc(own.id)}">玩耍</button><button class="outline" data-action="touch" data-value="${esc(own.id)}">摸摸</button><button class="outline" data-action="pet" data-value="${esc(own.id)}">更多</button>`:`<button class="outline" data-page="room">我的宠物小屋 ↗</button><small class="muted">首次学习后解锁互动</small>`;
  return `${dailySkyBannerHtml()}<div class="dashboard6"><div class="dash-left"><section class="panel profile6"><span class="avatar profile-icon${(isCustomAv(d.avatar)||String(d.avatar||'').startsWith('pet:'))?' has-img':''}">${(isCustomAv(d.avatar)||String(d.avatar||'').startsWith('pet:'))?`<img class="${isCustomAv(d.avatar)?'custom':''}" src="${avatarImgSrc(d.avatar)}" alt="">`:esc((userName||'萌')[0])}</span><div><b class="p6-name">${esc($('greeting').textContent.replace('你好，','').replace('！',''))}${adminBadgeHtml(user)}</b><small>每一分钟都是成长</small></div></section>${focusGoalCardHtml(gp)}${checkinCard()}${collection}</div><div class="dash-center"><section class="panel companion hero6"><div class="hero-top"><div><small class="eyebrow">YOUR STUDY COMPANION</small><h3>我的学习伙伴</h3></div><span class="tag" id="petStage">${`Lv.${level(p)}`}</span></div><div class="hero-scene"><div class="scene" id="focusArt">${art(p.type,p.seconds,false,p)}</div><div class="hero-message"><button type="button" class="bubble-wardrobe-btn" data-action="bubbleStudio" title="打开气泡衣橱换皮肤">${FocusPet3D.iconImg('bubble','px')} 换气泡</button>${a?`<button class="primary hero-start" data-action="pause">${a.started?'暂停学习':'继续学习'}</button>`:`<button class="primary hero-start" data-action="start">▶ 开始学习</button>`}</div></div><div class="growth6"><div class="growth-title"><div><h3>${esc(p.name)}</h3><small class="muted" id="growthText">一起成长</small></div><div class="gt-right"><span id="growthLabel"></span>${own?`<button type="button" class="rename-inline-btn" data-action="rename" data-value="${esc(own.id)}" title="修改昵称（仅自己可见）">改名</button>`:''}</div></div><div class="progress"><i id="growthBar" style="width:0%"></i></div><select id="petChoice" ${a?'disabled':''} aria-label="选择学习伙伴">${options()}</select><div class="interaction6">${inter}</div></div></section>${timer}</div><div class="dash-right"><section class="panel mini-rank-panel"><div class="panel-head"><h3>学习排行</h3><button class="link" data-page="rank">更多 →</button></div><div id="dashboardRank" aria-live="polite">正在读取…</div></section><section class="panel visit6 journal-entry6 visit-journal"><div class="home-icon">${FocusPet3D.iconImg('task')}</div><div><h3>每日心得</h3><p class="muted" id="focusJournalBrief">写下今天的学习心得</p></div><button class="soft" data-page="journal" aria-label="进入每日心得社区">→</button></section><section class="panel visit6 visit-friends"><div class="home-icon">${FocusPet3D.iconImg('friends')}</div><div><h3>拜访好友家园</h3><p class="muted">去看看朋友的小伙伴吧</p></div><button class="soft" data-page="friends">→</button></section><section class="panel week-bars-panel"><div class="panel-head"><h3>近期学习进度</h3><button class="link" data-page="stats">详情 →</button></div><span class="wb-tag">最近 7 天 · 专注分钟</span>${bars()}</section>${todayDataCardHtml()}</div></div>`;
 }
 function todayDataCardHtml(){
  const a=d.active,todayMin=Math.floor(today()/60),goalMin=Math.max(1,Math.round(Number(d.goal)||60)),gp=Math.min(100,Math.floor(todayMin/goalMin*100)),done=todayMin>=goalMin,remain=Math.max(0,goalMin-todayMin);
- const plan=activePlan(),marks=d.planChecks?.[isoDayKey()]||[],pTotal=plan?plan.items.length:0,pDone=plan?plan.items.filter(t=>marks.includes(t.id)).length:0;
- const cntToday=d.records.filter(r=>dateKey(r.end)===dateKey()).length,totalMin=Math.floor(total()/60),totH=Math.floor(totalMin/60),totM=totalMin%60;
- let weekSec=0;for(let j=0;j<7;j++){const t=new Date();t.setDate(t.getDate()-j);const k=dateKey(t);for(const r of d.records)if(dateKey(r.end)===k)weekSec+=(r.seconds||0)}
+ const plan=activePlan(),marks=planMarksOf(isoDayKey()),pTotal=plan?plan.items.length:0,pDone=plan?plan.items.filter(t=>t&&marks.includes(t.id)).length:0;
+ const cntToday=validRecords().filter(r=>dateKey(r.end)===dateKey()).length,totalMin=Math.floor(total()/60),totH=Math.floor(totalMin/60),totM=totalMin%60;
+ let weekSec=0;for(let j=0;j<7;j++){const t=new Date();t.setDate(t.getDate()-j);const k=dateKey(t);for(const r of validRecords())if(dateKey(r.end)===k)weekSec+=(Number(r.seconds)||0)}
  const wH=Math.floor(weekSec/3600),wM=Math.floor(weekSec%3600/60),now=new Date(),dateStr=`${now.getMonth()+1}月${now.getDate()}日 · 周${'日一二三四五六'[now.getDay()]}`;
  const stateHtml=done?'<span class="data6-state ok">已达标 ✓</span>':a?'<span class="data6-state live">专注中</span>':'<span class="data6-state">进行中</span>';
  const tip=done?`太棒啦！已完成今日 ${goalMin} 分钟专注目标`:remain<=30?`再专注 ${remain} 分钟，就达成今日目标啦！`:`距离今日 ${goalMin} 分钟目标还差 ${remain} 分钟`;
@@ -2259,16 +2329,16 @@ function planPixelBuntingSvg(){
 }
 const planSampleText=`# 高效学习一日规划\n\n| 时间 | 任务 |\n| --- | --- |\n| 07:30-08:00 | 起床、洗漱、早餐 |\n| 08:00-09:00 | 英语晨读：核心词汇与课文朗读 |\n| 09:00-10:30 | 学习时段 A：数学重点难点与错题复盘 |\n| 10:30-10:45 | 休息、远眺 |\n| 10:45-12:15 | 学习时段 B：专业课理解与例题练习 |\n| 12:15-13:15 | 午饭、散步、自由活动 |\n| 13:15-14:15 | 午睡 |\n| 14:30-16:00 | 学习时段 C：第二科目专项练习 |\n| 16:00-16:30 | 休息、零食 |\n| 16:30-17:30 | 学习时段 D：英语阅读与长难句 |\n| 17:30-19:00 | 晚饭、运动、洗漱 |\n| 19:00-20:30 | 学习时段 E：巩固与错题整理 |\n| 20:30-21:30 | 自由娱乐：听音乐或轻松游戏 |\n| 23:00-07:30 | 夜间睡眠 |`;
 function planInputTime(m){m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
-function planTimeText(m){const next=m>=1440,h=(m%1440),hh=String(Math.floor(h/60)).padStart(2,'0'),mm=String(h%60).padStart(2,'0');return `${next?'次日':''}${hh}:${mm}`}
+function planTimeText(m){const v=Number(m);if(!Number.isFinite(v))return'待定';const next=v>=1440,h=(v%1440),hh=String(Math.floor(h/60)).padStart(2,'0'),mm=String(Math.floor(h%60)).padStart(2,'0');return `${next?'次日':''}${hh}:${mm}`}
 function planHourText(minutes){return `${(minutes/60).toFixed(1).replace('.0','')}h`}
-function activePlan(){return (d.plans||[]).find(p=>p.id===d.activePlan)||null}
+function activePlan(){const ps=Array.isArray(d?.plans)?d.plans:[],p=ps.find(x=>x&&x.id===d.activePlan)||null;if(p)p.items=planItemsOf(p);return p}
 function planItemWindow(it){let st=Number(it.start)||0,e=Number(it.end)||0;while(e<=st)e+=1440;return[st,e]}
 function planItemStatus(it,nowMin=new Date().getHours()*60+new Date().getMinutes()){
  const[st,e]=planItemWindow(it);
  if((nowMin>=st&&nowMin<e)||(nowMin+1440>=st&&nowMin+1440<e))return'now';
  return st>=nowMin?'next':'past';
 }
-function planNowSplit(items,nowMin=new Date().getHours()*60+new Date().getMinutes()){
+function planNowSplit(items,nowMin=new Date().getHours()*60+new Date().getMinutes()){items=Array.isArray(items)?items.filter(t=>t&&typeof t==='object'):[];
  const cur=items.filter(t=>planItemStatus(t,nowMin)==='now');
  const next=items.filter(t=>!cur.includes(t)).map(t=>({it:t,dly:(t.start-nowMin+1440)%1440})).sort((a,b)=>a.dly-b.dly||a.it.start-b.it.start).map(x=>x.it);
  return{cur,next};
@@ -2278,22 +2348,22 @@ function planSlotProgress(it,nowMin){
  return Math.max(0,Math.min(100,Math.round((rel-st)/Math.max(1,e-st)*100)));
 }
 function planCheckMiniHtml(it,dateStr,isNow=false){
- const done=(d.planChecks?.[dateStr]||[]).includes(it.id),meta=planKinds[it.kind]||planKinds.task;
+ const done=planMarksOf(dateStr).includes(it.id),meta=planKinds[it.kind]||planKinds.task;
  return `<label class="fg-task-item kind-${esc(it.kind)} ${done?'done':''} ${isNow?'is-now':''}"><input type="checkbox" data-plan-check="${esc(it.id)}" data-plan-date="${dateStr}" ${done?'checked':''} aria-label="完成${esc(it.title)}"><span class="fg-kind">${meta.icon}</span><span class="fg-task-txt"><b title="${esc(it.title)}">${esc(it.title)}</b><small>${planTimeText(it.start)} – ${planTimeText(it.end)}${done?' · 已打卡':''}</small></span></label>`;
 }
 function fgNowBoxHtml(){
  const plan=activePlan(),todayKey=isoDayKey(),now=new Date(),hm=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
  if(!plan)return `<div class="fg-now-empty"><p class="muted">还没有学习计划，去导入一份或新增安排吧。</p><button type="button" class="soft fg-go-plan" data-page="tasks">去制定今日计划 →</button></div>`;
- const{cur,next}=planNowSplit(plan.items),marks=d.planChecks?.[todayKey]||[],nextRows=next.filter(t=>!marks.includes(t.id)).slice(0,2);
+ const{cur,next}=planNowSplit(plan.items),marks=planMarksOf(todayKey),nextRows=next.filter(t=>!marks.includes(t.id)).slice(0,2);
  const nextOne=next[0],upTxt=nextOne?`下一项 ${planTimeText(nextOne.start)} · ${esc(nextOne.title)}`:'今天稍后暂无其他安排';
  return `<div class="fg-now-top"><span class="fg-clock-lab"><i class="pnp-dot"></i>${hm} 当前时刻</span><small title="${upTxt}">${upTxt}</small></div>
  ${cur.length?`<div class="fg-sec-label">正在进行的计划</div>${cur.slice(0,2).map(it=>planCheckMiniHtml(it,todayKey,true)).join('')}`:`<div class="fg-now-idle">当前时段没有排程任务${nextOne?'，下一项在 '+planTimeText(nextOne.start):''}</div>`}
  ${nextRows.length?`<div class="fg-sec-label muted-label">接下来</div>${nextRows.map(it=>planCheckMiniHtml(it,todayKey,false)).join('')}`:''}`;
 }
-function focusPlanDone(){const plan=activePlan(),marks=d.planChecks?.[isoDayKey()]||[];return plan?`${plan.items.filter(t=>marks.includes(t.id)).length} / ${plan.items.length}`:'0 / 0'}
+function focusPlanDone(){const plan=activePlan(),marks=planMarksOf(isoDayKey());return plan?`${plan.items.filter(t=>marks.includes(t.id)).length} / ${plan.items.length}`:'0 / 0'}
 function focusGoalCardHtml(gp){
- const plan=activePlan(),marks=d.planChecks?.[isoDayKey()]||[],total=plan?plan.items.length:0,done=plan?plan.items.filter(t=>marks.includes(t.id)).length:0,pp=total?Math.round(done/total*100):0,todayMin=Math.floor(today()/60);
- return `<section class="panel goal-plan-card"><div class="panel-head"><h3>◎ 今日目标</h3><button class="link" data-action="editGoal">编辑</button></div><div class="goal-line"><span>专注学习 ${d.goal} 分钟</span><b>${gp}%</b></div><div class="progress"><i style="width:${gp}%"></i></div><small class="goal-sub">今日已专注 ${todayMin} / ${d.goal} 分钟</small><div class="fg-plan-line"><span>今日计划完成</span><b>${total?`${done} / ${total}`:'未制定'}</b></div><div class="progress fg-plan-bar"><i style="width:${pp}%"></i></div><div id="fgNowBox" class="fg-now-box">${fgNowBoxHtml()}</div><button class="link fg-more-link" data-page="tasks">查看学习计划 →</button></section>`;
+ const plan=activePlan(),marks=planMarksOf(isoDayKey()),total=plan?plan.items.length:0,done=plan?plan.items.filter(t=>marks.includes(t.id)).length:0,pp=total?Math.round(done/total*100):0,todayMin=Math.floor(today()/60);
+ return `<section class="panel goal-plan-card"><div class="panel-head"><h3>◎ 今日目标</h3><button class="link" data-action="editGoal">编辑</button></div><div class="goal-line"><span>专注学习 ${safeGoal()} 分钟</span><b>${gp}%</b></div><div class="progress"><i style="width:${gp}%"></i></div><small class="goal-sub">今日已专注 ${todayMin} / ${safeGoal()} 分钟</small><div class="fg-plan-line"><span>今日计划完成</span><b>${total?`${done} / ${total}`:'未制定'}</b></div><div class="progress fg-plan-bar"><i style="width:${pp}%"></i></div><div id="fgNowBox" class="fg-now-box">${fgNowBoxHtml()}</div><button class="link fg-more-link" data-page="tasks">查看学习计划 →</button></section>`;
 }
 let lastPlanClockMin=Math.floor(Date.now()/60000);
 function refreshPlanTimeViews(){
@@ -2368,13 +2438,13 @@ function planTimelineRowHtml(t,marks,isToday,nowMin){
 function planNowPanelHtml(plan,isToday,nowMin){
  const hm=String(Math.floor(nowMin/60)).padStart(2,'0')+':'+String(nowMin%60).padStart(2,'0'),{cur,next}=planNowSplit(plan.items,nowMin),nextOne=next[0];
  const card=(t,isCur)=>{
-  const done=(d.planChecks?.[planDate]||[]).includes(t.id),meta=planKinds[t.kind]||planKinds.task,prog=isCur?planSlotProgress(t,nowMin):0;
+  const done=planMarksOf(planDate).includes(t.id),meta=planKinds[t.kind]||planKinds.task,prog=isCur?planSlotProgress(t,nowMin):0;
   return `<div class="pnp-card kind-${esc(t.kind)} ${done?'done':''}"><label class="pnp-card-check"><input type="checkbox" data-plan-check="${esc(t.id)}" data-plan-date="${planDate}" ${done?'checked':''} aria-label="完成${esc(t.title)}"></label><div class="pnp-card-body"><div class="pnp-card-title"><span class="pnp-kind-tag">${planKindIcon(t.kind)}${meta.short}</span><b>${esc(t.title)}</b></div><small>${planTimeText(t.start)} – ${planTimeText(t.end)}${t.detail?' · '+esc(t.detail):''}</small>${isCur?`<div class="pnp-slot-bar" title="当前时段已进行 ${prog}%"><i style="width:${prog}%"></i></div>`:''}</div></div>`;
  };
  return `<div class="plan-now-panel" id="planNowPanel"><div class="pnp-clock"><span class="pnp-clock-ic">${pxArtSvg('clock')}</span><small>现在时刻</small><b>${hm}</b><span>${isToday?'今日实时':'按当前时间参考'}</span></div><div class="pnp-main">${cur.length?`<div class="pnp-head-line"><i class="pnp-dot"></i><b>正在进行的安排 · ${cur.length} 项</b><span>${nextOne?`下一项 ${planTimeText(nextOne.start)} · ${esc(nextOne.title)}`:'当前时段结束后今天暂无后续排程'}</span></div><div class="pnp-cards">${cur.slice(0,2).map(t=>card(t,true)).join('')}</div>`:`<div class="pnp-head-line idle"><i class="pnp-dot idle"></i><b>当前时刻没有排程任务</b><span>${nextOne?`接下来是 ${planTimeText(nextOne.start)} 的「${esc(nextOne.title)}」`:'这份规划今天的后续时段都已排完'}</span></div>${nextOne?`<div class="pnp-cards">${card(nextOne,false)}</div>`:''}`}</div></div>`;
 }
 function planBoardHtml(plan){
- const marks=d.planChecks?.[planDate]||[],doneCount=plan.items.filter(t=>marks.includes(t.id)).length,total=plan.items.length,percent=total?Math.round(doneCount/total*100):0,allDone=total>0&&doneCount===total;
+ plan=plan?Object.assign({},plan,{items:planItemsOf(plan)}):{items:[]};const marks=planMarksOf(planDate),doneCount=plan.items.filter(t=>marks.includes(t.id)).length,total=plan.items.length,percent=total?Math.round(doneCount/total*100):0,allDone=total>0&&doneCount===total;
  const sum=k=>plan.items.filter(t=>t.kind===k).reduce((n,t)=>n+Math.max(1,t.end-t.start),0),kinds=Object.keys(planKinds).filter(k=>sum(k)>0);
  const todayKey=isoDayKey(),isToday=planDate===todayKey,nowMin=new Date().getHours()*60+new Date().getMinutes();
  const{cur,next}=planNowSplit(plan.items,nowMin);
@@ -2747,12 +2817,15 @@ function refreshFarmLiveDom(){
    else{soil.removeAttribute('data-action');soil.disabled=true}
   }
   if(soil.getAttribute('aria-label')!==m.label)soil.setAttribute('aria-label',m.label);
-  const bar=soil.querySelector('.plot-bar i');if(bar)bar.style.width=m.pct+'%';
+  const bar=soil.querySelector('.plot-bar i');if(bar){const bw=m.pct+'%';if(bar.style.width!==bw)bar.style.width=bw}
   const info=box.querySelector('.plot-info');if(info&&info.textContent!==m.label)info.textContent=m.label;
-  const tag=box.querySelector('.plot-tag');
-  if(tag){
-   if(tag.outerHTML!==m.tagHtml){const tmp=document.createElement('div');tmp.innerHTML=m.tagHtml;if(tmp.firstElementChild)tag.replaceWith(tmp.firstElementChild)}
-  }else if(m.tagHtml){const tmp=document.createElement('div');tmp.innerHTML=m.tagHtml;if(tmp.firstElementChild)box.appendChild(tmp.firstElementChild)}
+    if(box._tagHtml!==m.tagHtml){
+     box._tagHtml=m.tagHtml;
+     const tag=box.querySelector('.plot-tag'),tmp=document.createElement('div');tmp.innerHTML=m.tagHtml;
+     if(tag&&tmp.firstElementChild)tag.replaceWith(tmp.firstElementChild);
+     else if(tag&&!m.tagHtml)tag.remove();
+     else if(!tag&&tmp.firstElementChild)box.appendChild(tmp.firstElementChild);
+    }
  });
 }
 function visitTagsInnerHtml(){
@@ -2984,7 +3057,7 @@ function refreshTeaserLiveDom(){
   });
  }
 }
-function farmPage(){const owned=d.garden.length,cost=farmPlotCost(owned),max=owned>=FARM_MAX_PLOTS;return `<section class="farm-page-banner"><div class="farm-page-banner-main"><div class="farm-banner-top"><button class="farm-back" data-page="room">← 返回萌宠小屋</button><div class="farm-eyebrow">SUNNY ACRES · 学习农场</div></div><h2>风吹过小径，作物正在长大</h2><p>按住小人或小猫可以直接拖到农田土壤或草地上摆放；点草地/小路让分身走过去，按住空白处拖动漫游农场。轻点分身切换 MBTI 专属形象，轻点小猫查看养护。</p></div><div class="farm-banner-side"><div class="farm-weather"><span class="fw-icon">☀</span><div><b>晴朗微风</b><small>现有 ${owned} 块地 · 萌宠自由放养中</small></div></div><div class="farm-banner-btns">${max?`<div class="farm-expand-full">土地已全部开垦（${FARM_MAX_PLOTS} 块）</div>`:`<button type="button" class="primary farm-expand-btn" data-action="expandFarm">＋ 开垦新地 · ${cost} 金币</button>`}<button type="button" class="outline farm-my-avatar-btn" data-action="openFarmerWardrobe">${mbtiFarmerSvgHtml(myFarmMbti(),22,31)} 我的分身 · ${myFarmMbti()}</button></div></div></section>${garden(d.garden,false,d.pets)}`}
+function farmPage(){const owned=d.garden.length,cost=farmPlotCost(owned),max=owned>=FARM_MAX_PLOTS;return `<section class="farm-page-banner"><div class="farm-page-banner-main"><div class="farm-banner-top"><button class="farm-back" data-page="room">← 返回萌宠小屋</button><div class="farm-eyebrow">SUNNY ACRES · 学习农场</div></div><h2>风吹过小径，作物正在长大</h2><p>拖空白处漫游，按住小动物或小人摆放；点草地让分身走过去。点空地播种，点成熟作物收获。</p></div><div class="farm-banner-side"><button type="button" class="farm-weather" data-farm-weather-chip="1" data-action="openWeather" title="查看实时天气详情">${wxFarmChipInnerHtml(owned)}</button><div class="farm-banner-btns">${max?`<div class="farm-expand-full">土地已全部开垦（${FARM_MAX_PLOTS} 块）</div>`:`<button type="button" class="primary farm-expand-btn" data-action="expandFarm">＋ 开垦新地 · ${cost} 金币</button>`}<button type="button" class="outline farm-my-avatar-btn" data-action="openFarmerWardrobe">${mbtiFarmerSvgHtml(myFarmMbti(),20,28)} 我的分身 · ${myFarmMbti()}</button></div></div></section>${garden(d.garden,false,d.pets)}`}
 function barn(){const items=Object.keys(CROPS).filter(k=>(d.barn||{})[k]>0);return `<div class="panel barn"><div class="panel-head"><h3>农产品仓库</h3><button class="outline" data-page="shop">去商店买衣服 →</button></div>${items.length?`<div class="barn-list">${items.map(k=>`<div class="barn-item"><svg viewBox="0 0 32 32" class="barn-art" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><div class="barn-name"><b>${CROPS[k].name} ×${d.barn[k]}</b><small>单价 ${cropPrice(k)} 金币</small></div><button class="soft" data-action="sell" data-value="${k}" data-amount="1">卖1个</button><button class="primary" data-action="sell" data-value="${k}" data-amount="all">全卖 +${cropPrice(k)*d.barn[k]}</button></div>`).join('')}</div>`:'<p class="muted">仓库还空着。作物成熟后点击果实收获，再在这里出售换金币。</p>'}<p class="barn-tip">${FocusPet3D.iconImg('coin','px')} 现有金币 <b>${d.coins}</b> · 金币可开垦新地或给萌宠换新衣</p></div>`}
 let farmSvgSeq=0;
 const FARM_BARN_INNER=`<g transform="translate(-16 0)"><rect x="104" y="22" width="18" height="34" fill="#8d5a44"/><rect x="100" y="18" width="26" height="7" fill="#6f4635"/><rect x="110" y="6" width="12" height="8" fill="#f5f1e8" opacity=".85"/><rect x="120" y="0" width="9" height="7" fill="#ffffff" opacity=".65"/><path d="M22 70 L78 26 L134 70 Z" fill="#b95040"/><rect x="30" y="60" width="96" height="6" fill="#cf6752"/><rect x="38" y="51" width="80" height="6" fill="#cf6752"/><rect x="48" y="42" width="60" height="6" fill="#cf6752"/><rect x="16" y="66" width="124" height="8" fill="#e07a62"/><rect x="16" y="72" width="124" height="4" fill="#8f3c31"/><rect x="70" y="44" width="16" height="14" fill="#f8e6bd"/><rect x="74" y="47" width="8" height="8" fill="#79bdd4"/><rect x="30" y="76" width="96" height="62" fill="#faedc9"/><rect x="30" y="76" width="96" height="4" fill="#d9c396"/><rect x="30" y="102" width="96" height="4" fill="#9b6a44"/><rect x="30" y="76" width="5" height="62" fill="#9b6a44"/><rect x="121" y="76" width="5" height="62" fill="#9b6a44"/><rect x="64" y="96" width="28" height="42" fill="#7c4f33"/><rect x="68" y="100" width="20" height="38" fill="#a56f47"/><rect x="74" y="104" width="8" height="8" fill="#ffeaa8"/><rect x="84" y="118" width="3" height="4" fill="#f4c84f"/><rect x="58" y="136" width="40" height="6" fill="#b8ab94"/><rect x="62" y="138" width="32" height="3" fill="#d8ccb6"/><rect x="38" y="86" width="20" height="20" fill="#fff6dc"/><rect x="41" y="89" width="14" height="14" fill="#82c6e0"/><rect x="48" y="89" width="2" height="14" fill="#fff6dc"/><rect x="41" y="95" width="14" height="2" fill="#fff6dc"/><rect x="96" y="86" width="20" height="20" fill="#fff6dc"/><rect x="99" y="89" width="14" height="14" fill="#82c6e0"/><rect x="106" y="89" width="2" height="14" fill="#fff6dc"/><rect x="99" y="95" width="14" height="2" fill="#fff6dc"/><rect x="36" y="106" width="24" height="7" fill="#9b623b"/><rect x="39" y="103" width="5" height="4" fill="#f28ca8"/><rect x="46" y="102" width="5" height="5" fill="#ffd45c"/><rect x="53" y="103" width="5" height="4" fill="#f28ca8"/><rect x="94" y="106" width="24" height="7" fill="#9b623b"/><rect x="97" y="103" width="5" height="4" fill="#ffd45c"/><rect x="104" y="102" width="5" height="5" fill="#f28ca8"/><rect x="111" y="103" width="5" height="4" fill="#ffd45c"/><rect x="28" y="134" width="102" height="6" fill="#b5a78f"/></g>`;
@@ -3265,16 +3338,16 @@ $('modal').addEventListener('close',()=>{$('modal').classList.remove('farmer-war
 
 let myFarmerSt=null,npcFarmerSt=null,farmerWardrobeTab='char',fwStagePose='idle',fwBubbleText='',fwBubbleTimer=0;
 const farmFramesCache=new Map(),farmActors=new Map();
-const farmCam={x:0,y:0,tx:0,ty:0,homeX:0,homeY:0,follow:true,initW:0,initH:0,settled:false,manualUntil:0};
+const farmCam={x:0,y:0,tx:0,ty:0,s:1,ts:1,homeS:1,homeX:0,homeY:0,follow:false,initW:0,initH:0,initVW:0,initVH:0,settled:false,manualUntil:0};
 let farmRaf=0,farmSceneRef=null;
 
 let farmFxSeq=0;
 function playHarvestFx(idx,cropKey,qty){
  const scene=farmSceneRef;if(!scene||!scene.pan||page!=='farm')return;
  const plotEl=document.querySelector(`.farm-pan-layer .farm-plot[data-plot="${idx}"]`);
- const soilEl=plotEl?.querySelector('.soil'),panRect=scene.pan.getBoundingClientRect();
+ const soilEl=plotEl?.querySelector('.soil'),panRect=scene.pan.getBoundingClientRect(),panSc=panRect.width>0&&scene.w>0?panRect.width/scene.w:1;
  let wx=scene.landBox[0]+300,wy=scene.landBox[1]+80,soilBottom=wy+30;
- if(soilEl){const sr=soilEl.getBoundingClientRect();wx=(sr.left+sr.width/2)-panRect.left;soilBottom=sr.bottom-panRect.top;wy=(sr.top+sr.height*0.58)-panRect.top}
+ if(soilEl){const sr=soilEl.getBoundingClientRect();wx=((sr.left+sr.width/2)-panRect.left)/panSc;soilBottom=(sr.bottom-panRect.top)/panSc;wy=((sr.top+sr.height*0.58)-panRect.top)/panSc}
  const layer=scene.fxLayer||scene.pan;
  const pop=document.createElement('div');pop.className='hf-pop-crop';pop.innerHTML=`<svg viewBox="0 0 32 32" shape-rendering="crispEdges">${cropArt(cropKey,3)}</svg>`;
  pop.style.left=(wx-36)+'px';pop.style.top=(wy-64)+'px';layer.appendChild(pop);setTimeout(()=>pop.remove(),720);
@@ -3379,10 +3452,10 @@ function farmGetFrames(pet){
 }
 function garden(plots,guest,pets){
  const nowMs=Date.now()+serverOffset;if(guest)farmPlot=null;
- if(farmPlot!==null&&farmPlot>=plots.length)farmPlot=null;
+ if(farmPlot!==null&&(!Number.isInteger(farmPlot)||farmPlot<0||farmPlot>=plots.length))farmPlot=null;
  const owned=plots.length,buySlot=!guest&&owned<FARM_MAX_PLOTS;
  const cols=guest&&owned<=3?3:(owned<6?4:owned<=15?5:6),cellCount=owned+(buySlot?1:0),rows=Math.max(1,Math.ceil(cellCount/cols));
- const gx=10,gy=10,pad=12,cellW=206,cellH=196,meadowCount=Math.max(0,rows*cols-cellCount),landLeft=236,landTop=232,landW=cols*cellW+(cols-1)*gx+pad*2,landH=rows*cellH+(rows-1)*gy+pad*2;
+ const gx=8,gy=8,pad=10,cellW=172,cellH=158,meadowCount=Math.max(0,rows*cols-cellCount),landLeft=212,landTop=220,landW=cols*cellW+(cols-1)*gx+pad*2,landH=rows*cellH+(rows-1)*gy+pad*2;
  const worldW=landLeft+landW+356,worldH=landTop+landH+256,landRight=landLeft+landW,landBottom=landTop+landH;
  const cells=plots.map((g,i)=>{
   const m=plotLiveModel(g||null,i,nowMs,guest);
@@ -3391,49 +3464,49 @@ function garden(plots,guest,pets){
  const expandCell=buySlot?`<div class="farm-plot farm-plot-buy"><button type="button" class="soil farm-expand-soil" data-action="expandFarm"><span class="farm-expand-plus">＋</span><b>开垦新地</b><span class="farm-expand-cost">${FocusPet3D.iconImg('coin','px')} ${farmPlotCost(owned)} 金币</span></button><p class="plot-info">第 ${owned+1} 块新田</p><span class="plot-tag">点击开垦 · 扩大农场</span></div>`:'';
  const meadowArt=`<svg viewBox='0 0 32 32' shape-rendering='crispEdges' aria-hidden='true'><path fill='#7db85c' d='M7 25h2v-5H7zM9 25h2v-7H9zM12 25h2v-4h-2zM19 25h2v-6h-2zM21 25h2v-4h-2z'/><path fill='#6aa64b' d='M5 26h22v2H5z'/><rect x='14' y='18' width='3' height='3' fill='#fff4b8'/><rect x='23' y='16' width='2' height='2' fill='#ffc7d8'/></svg>`;
  const meadows=meadowCount?Array.from({length:meadowCount},()=>`<div class='farm-plot farm-meadow-cell' aria-hidden='true'><div class='meadow-art'>${meadowArt}</div></div>`).join(''):'';
- const tray=guest?'':`<div class="seed-tray"><div class="seed-tray-head"><b>种子筐</b><span>${FocusPet3D.iconImg('seed','px')} ${d.seeds||0} 粒 · 学习每15分钟得1粒</span></div><div class="seed-row">${Object.entries(CROPS).filter(([k])=>seedCanPlant(k)).map(([k,c])=>{const ownedSeeds=d.seedBag?.[k]||0;return `<div class="seed-choice"><button class="seed-btn" data-action="sow" data-value="${k}" data-seed-tip="${k}"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><b>${c.name}</b><small>${ownedSeeds?'种子袋×'+ownedSeeds:c.seeds?'通用粒×'+c.seeds:'免费'} · ${c.minutes}分钟</small></button><button class="seed-detail" data-action="cropDetail" data-value="${k}" aria-label="查看${c.name}详情">详情 ↗</button></div>`}).join('')}</div><p class="muted">${farmPlot===null?'先点击一块空地，再点下方种子即可播种；鼠标悬停可查看简介。':'正在给 '+(farmPlot+1)+' 号地播种，请选择种子（仅显示当前有种子或免费的作物）。'}</p></div>`;
+ const bagTotal=Object.values(d.seedBag||{}).reduce((a,n)=>a+(Number(n)||0),0),tray=guest?'':`<div class="seed-tray"><div class="seed-tray-head"><b>种子筐</b><span>${FocusPet3D.iconImg('seed','px')} 种子袋 ${bagTotal} 袋 · 通用粒 ${d.seeds||0} 粒</span></div><div class="seed-row">${Object.entries(CROPS).map(([k,c])=>{const ownedSeeds=(d.seedBag&&d.seedBag[k])||0,ok=seedCanPlant(k),small=ok?((ownedSeeds?'种子袋×'+ownedSeeds:(c.seeds?'通用粒×'+c.seeds:'免费'))+' · '+c.minutes+'分钟'):('缺货可补货 · '+c.minutes+'分钟熟');return `<div class="seed-choice"><button type="button" class="seed-btn${ok?'':' seed-lack'}" data-action="${ok?'sow':'seedBuyOpen'}" data-value="${k}" data-plot="${farmPlot===null?'':farmPlot}" data-seed-tip="${k}"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><b>${c.name}</b><small>${small}</small></button><button type="button" class="seed-detail" data-action="cropDetail" data-value="${k}" aria-label="查看${c.name}详情">详情 ↗</button></div>`}).join('')}</div><p class="muted">完成学习每次至少得 1 粒（每满 15 分钟多 1 粒）· ${farmPlot===null?'先点一块空地，再点下方种子播种；悬停或点缺货种子可补货。':'正在给 '+(farmPlot+1)+' 号地播种，点有货种子直接种下，缺货点种子补货。'}</p></div>`;
  const roamPets=(pets||[]).filter(p=>p&&approved.includes(p.type)),roamName=p=>guest?(species[p.type]?.name||'伙伴'):(p.name||species[p.type]?.name||'伙伴');
  return `<div class="farm farm-big"><div class="farm-viewport" data-w="${worldW}" data-h="${worldH}" data-land="${landLeft},${landTop},${landRight},${landBottom}">
  <div class="farm-pan-layer" style="width:${worldW}px;height:${worldH}px">${farmWorldSvg(worldW,worldH,landLeft,landTop,landRight,landBottom)}<div class="farm-land cols-${cols}" style="left:${landLeft}px;top:${landTop}px;width:${landW}px;height:${landH}px;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},${cellH}px);gap:${gy}px ${gx}px;padding:${pad}px">${cells}${expandCell}${meadows}</div><div class="farm-roam-layer">${roamPets.map(p=>`<button type="button" class="farm-roamer" data-look="${p.type}|${esc(p.outfit||"")}|${esc(p.head||"")}" data-action="farmPetOpen" data-value="${esc(p.id)}" title="按住拖动移动位置 · 点击查看养护" aria-label="查看${esc(roamName(p))}"><span class="fr-name">${esc(roamName(p))}</span><img alt="${esc(roamName(p))}" draggable="false"></button>`).join('')}${farmerHtml(0)}${farmerHtml(1)}</div></div>
- <div class="farm-cam-tools"><button type="button" class="${farmCam.follow?'active':''}" data-action="farmFollow">${farmCam.follow?'鼠标跟随：开':'鼠标跟随：关'}</button><button type="button" data-action="farmCamReset">回到农田</button><span class="farm-cam-badge">田地 ${owned}/${FARM_MAX_PLOTS}</span></div>
+ <div class="farm-cam-tools"><button type="button" class="${farmCam.follow?'active':''}" data-action="farmFollow">${farmCam.follow?'鼠标跟随：开':'鼠标跟随：关'}</button><button type="button" data-action="farmCamZoomOut" title="缩小视野" aria-label="缩小视野">－</button><button type="button" data-action="farmCamZoomIn" title="放大视野" aria-label="放大视野">＋</button><button type="button" data-action="farmCamReset">回到农田</button><span class="farm-cam-badge">田地 ${owned}/${FARM_MAX_PLOTS}</span></div>
  <span class="farm-map-hint">${guest?'拜访好友农场 · 移动鼠标或拖动画面逛逛':'按住小人/小猫可拖到农田或草地 · 点草地让分身走过去 · 拖空白处漫游农场'}</span>
  </div></div>${guest?'':tray+barn()}`;
 }
 function seedCanPlant(k){const c=CROPS[k];return (d.seedBag?.[k]||0)>0||(d.seeds||0)>=(c?.seeds||0)}
 function farmSeedTagsHtml(){
  return Object.entries(CROPS).map(([k,c])=>{const ownedSeeds=d.seedBag?.[k]||0,ok=seedCanPlant(k);
-  return `<button type="button" class="farm-seed-tag${ok?'':' seed-lack'}" data-action="${ok?'sow':'seedBuyOpen'}" data-value="${k}" data-seed-tip="${k}" aria-disabled="${ok?'false':'true'}"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><span><b>${c.name}</b><small>${ownedSeeds?'种子袋×'+ownedSeeds+' · ':(c.seeds?'通用粒×'+c.seeds+' · ':'免费 · ')}${c.minutes}分</small></span></button>`}).join('');
+  return `<button type="button" class="farm-seed-tag${ok?'':' seed-lack'}" data-action="${ok?'sow':'seedBuyOpen'}" data-value="${k}" data-seed-tip="${k}" aria-disabled="${ok?'false':'true'}"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><span><b>${c.name}</b><small>${ok?((ownedSeeds?'袋×'+ownedSeeds:(c.seeds?'粒×'+c.seeds:'免费'))+' · '+c.minutes+'分'):'缺货 · 点补货'}</small></span></button>`}).join('');
 }
 function closeFarmSeedPop(){document.getElementById('farmSeedPop')?.remove();hideSeedTip()}
 function openFarmSeedPop(idx,x,y){
  closeFarmSeedPop();closeFarmCropPop();
  if(page!=='farm'||!d||idx<0||idx>=d.garden.length||d.garden[idx])return;
  const pop=document.createElement('div');pop.id='farmSeedPop';pop.dataset.opened=String(Date.now());pop.dataset.plot=String(idx);pop.className='farm-seed-pop';pop.setAttribute('role','dialog');pop.setAttribute('aria-label','选择要播种的植物');
- pop.innerHTML=`<div class="farm-seed-pop-head"><b>第 ${idx+1} 块空地 · 点标签播种</b><button type="button" class="farm-seed-close" data-action="closeSeedPop" aria-label="关闭选种">×</button></div><div class="farm-seed-pop-grid">${farmSeedTagsHtml()}</div><div class="farm-seed-pop-foot">${FocusPet3D.iconImg('seed','px')} 通用种子 ${d.seeds||0} 粒 · 播种先用种子袋，没有才扣通用粒</div>`;
+ pop.innerHTML=`<div class="farm-seed-pop-head"><b>第 ${idx+1} 块空地 · 点种子播种，缺货可补货</b><button type="button" class="farm-seed-close" data-action="closeSeedPop" aria-label="关闭选种">×</button></div><div class="farm-seed-pop-grid">${farmSeedTagsHtml()}</div><div class="farm-seed-pop-foot">${FocusPet3D.iconImg('seed','px')} 通用种子 ${d.seeds||0} 粒 · 播种先用种子袋，没有才扣通用粒</div>`;
  document.body.appendChild(pop);
  const w=pop.offsetWidth,h=pop.offsetHeight,m=8;let left=x+16,top=y+14;
  if(left+w>window.innerWidth-m)left=Math.max(m,x-w-14);
  if(top+h>window.innerHeight-m)top=Math.max(m,window.innerHeight-h-m);
  pop.style.left=left+'px';pop.style.top=top+'px';
 }
-let seedTipHideId=0,seedTipKey='',seedTipPlot=null;
-function hideSeedTip(){clearTimeout(seedTipHideId);document.getElementById('seedTip')?.remove();seedTipKey=''}
-function scheduleHideSeedTip(){clearTimeout(seedTipHideId);seedTipHideId=setTimeout(()=>{const t=document.getElementById('seedTip');if(t&&!t.matches(':hover'))hideSeedTip()},220)}
+let seedTipHideId=0,seedTipShowId=0,seedTipMuteUntil=0,seedTipKey='',seedTipPlot=null;
+function hideSeedTip(){clearTimeout(seedTipHideId);clearTimeout(seedTipShowId);seedTipShowId=0;seedTipMuteUntil=performance.now()+380;document.getElementById('seedTip')?.remove();seedTipKey=''}
+function scheduleHideSeedTip(){clearTimeout(seedTipShowId);seedTipShowId=0;clearTimeout(seedTipHideId);seedTipHideId=setTimeout(()=>{const t=document.getElementById('seedTip');if(t&&!t.matches(':hover'))hideSeedTip()},240)}
 function seedTipHtml(k,plotIdx){
  const c=CROPS[k];if(!c)return '';
  const owned=d.seedBag?.[k]||0,gen=d.seeds||0,item=shopItems.find(z=>z.kind==='seed'&&z.crop===k),price=item?item.price:0;
- const hasPlot=plotIdx!==null&&plotIdx!==undefined&&d.garden[plotIdx]===null;
+ const pIdx=(plotIdx===null||plotIdx===undefined||plotIdx==='')?null:Number(plotIdx),hasPlot=pIdx!==null&&Number.isInteger(pIdx)&&(d.garden||[])[pIdx]===null;
  const ok=seedCanPlant(k),free=c.seeds===0;
  const rows=[`<div class="seed-tip-line"><span>专属种子袋</span><b>${owned} 袋</b></div>`,`<div class="seed-tip-line"><span>通用种子粒</span><b>${gen} 粒</b></div>`];
  if(free)rows.push(`<div class="seed-tip-line"><span>播种消耗</span><b class="free">免费，不用种子</b></div>`);
  else rows.push(`<div class="seed-tip-line"><span>播种消耗</span><b>1袋专属袋 或 ${c.seeds}粒通用粒</b></div>`);
  rows.push(`<div class="seed-tip-line"><span>成熟收获</span><b>${c.minutes}分钟 · 2份卖${cropPrice(k)*2}金币</b></div>`);
  let foot='';
- if(ok)foot=`<div class="seed-tip-hint ok">${free?'免费播种，点击种子即可种下':owned?'有专属种子袋，点击优先扣 1 袋':'袋子为 0，点击扣 '+c.seeds+' 粒通用种子'}</div>`;
+ if(ok)foot=(hasPlot?`<div class="seed-tip-btns"><button type="button" class="seed-tip-buy-main" data-action="sowInTip" data-value="${k}" data-plot="${pIdx}">种到第 ${pIdx+1} 号地</button></div>`:'')+`<div class="seed-tip-hint ok">${free?'免费播种，可直接种下':owned?'有专属种子袋，优先扣 1 袋':'袋子为 0，扣 '+c.seeds+' 粒通用种子'}</div>`;
  else{
-  const canBuy=!!item;
-  const btns=canBuy?(hasPlot?`<div class="seed-tip-btns"><button type="button" class="seed-tip-buy-main" data-action="seedBuyPlant" data-value="${k}" data-plot="${plotIdx}">✦${price} 购买并种下</button><button type="button" class="seed-tip-buy-sub" data-action="seedBuyOnly" data-value="${k}">只买1袋</button></div>`:`<div class="seed-tip-btns"><button type="button" class="seed-tip-buy-main" data-action="seedBuyOnly" data-value="${k}" style="flex:1">✦${price} 购买1袋（存入种子袋）</button></div>`):'';
-  foot=`${btns}<div class="seed-tip-hint">${d.coins<price?`金币不足（现有 ${d.coins}）`:hasPlot?('点上方按钮买后自动种下'+(gen>=c.seeds?'，也可直接用通用粒':'')):'商店买的种子袋优先用；通用粒来自学习奖励'}</div>`;
+   const canBuy=!!item,adm=isAdmin();
+   const btns=canBuy?(hasPlot?`<div class="seed-tip-btns"><button type="button" class="seed-tip-buy-main" data-action="seedBuyPlant" data-value="${k}" data-plot="${pIdx}">${adm?'免费领取并种下':`✦${price} 购买并种下`}</button><button type="button" class="seed-tip-buy-sub" data-action="seedBuyOnly" data-value="${k}">${adm?'免费领1袋':'只买1袋'}</button></div>`:`<div class="seed-tip-btns"><button type="button" class="seed-tip-buy-main" data-action="seedBuyOnly" data-value="${k}" style="flex:1">${adm?'免费领取 1 袋（存入种子袋）':`✦${price} 购买1袋（存入种子袋）`}</button></div>`):'';
+   foot=`${btns}<div class="seed-tip-hint">${adm?(hasPlot?'管理者补种免金币，点上方按钮领取后自动种下':'管理者补种免金币，领取后存入种子袋'):(d.coins<price?`金币不足（现有 ${d.coins}，学习每分钟得 1 金币）`:hasPlot?('点上方按钮买后自动种下'+(gen>=c.seeds?'，也可直接用通用粒':'')):'种子袋优先使用；通用粒来自学习奖励')}</div>`;
  }
  return `<div class="seed-tip-head"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><b>${c.name}</b><span class="seed-tip-own ${owned?'has':''}">${owned?`种袋×${owned}`:'无种袋'}</span></div><p class="seed-tip-desc">${cropNotes[k]||''}</p><div class="seed-tip-rows">${rows.join('')}</div>${foot}`;
 }
@@ -3452,10 +3525,10 @@ function showSeedTip(anchor,px,py){
  const k=anchor?.dataset?.seedTip;if(!k||!CROPS[k]||!d)return;
  let plotIdx=null;
  const pop=anchor.closest('#farmSeedPop');
- if(pop)plotIdx=Number(pop.dataset.plot);
+ if(pop&&pop.dataset.plot!=='')plotIdx=Number(pop.dataset.plot);
  else if(anchor.dataset.plot!==undefined&&anchor.dataset.plot!=='')plotIdx=Number(anchor.dataset.plot);
  else if(farmPlot!==null)plotIdx=farmPlot;
- if(px!==undefined)seedTipCursor={x:px,y:py};
+ if(px!==undefined)seedTipCursor={x:px,y:py};else seedTipCursor=null;if(plotIdx!==null&&!Number.isInteger(plotIdx))plotIdx=null;
  seedTipKey=k;seedTipPlot=plotIdx;
  let tip=document.getElementById('seedTip');
  if(!tip){tip=document.createElement('div');tip.id='seedTip';tip.className='seed-tip';tip.setAttribute('role','tooltip');document.body.appendChild(tip)}
@@ -3468,9 +3541,9 @@ function refreshSeedSurfaces(k){
  if(pop){const grid=pop.querySelector('.farm-seed-pop-grid');if(grid)grid.innerHTML=farmSeedTagsHtml();const foot=pop.querySelector('.farm-seed-pop-foot');if(foot)foot.innerHTML=`${FocusPet3D.iconImg('seed','px')} 通用种子 ${d.seeds||0} 粒 · 播种先用种子袋，没有才扣通用粒`}
  render();
 }
-document.addEventListener('mouseover',e=>{const a=e.target.closest?.('[data-seed-tip]');if(a){clearTimeout(seedTipHideId);showSeedTip(a,e.clientX,e.clientY)}});
+document.addEventListener('mouseover',e=>{const a=e.target.closest?.('[data-seed-tip]');if(!a||performance.now()<seedTipMuteUntil)return;clearTimeout(seedTipHideId);const k=a.dataset.seedTip;if(!document.getElementById('seedTip')){clearTimeout(seedTipShowId);seedTipShowId=0;showSeedTip(a)}else if(seedTipKey!==k){clearTimeout(seedTipShowId);seedTipShowId=setTimeout(()=>{seedTipShowId=0;const hov=document.querySelector('[data-seed-tip]:hover');if(hov&&hov.dataset.seedTip===k&&performance.now()>=seedTipMuteUntil)showSeedTip(hov)},130)}});
 document.addEventListener('mouseout',e=>{const a=e.target.closest?.('[data-seed-tip]');if(a&&!a.contains(e.relatedTarget)&&!document.getElementById('seedTip')?.contains(e.relatedTarget))scheduleHideSeedTip()});
-document.addEventListener('mouseover',e=>{if(e.target.closest?.('#seedTip'))clearTimeout(seedTipHideId)});
+document.addEventListener('mouseover',e=>{if(e.target.closest?.('#seedTip')){clearTimeout(seedTipHideId);clearTimeout(seedTipShowId);seedTipShowId=0}});
 document.addEventListener('mouseout',e=>{const t=e.target.closest?.('#seedTip');if(t&&!t.contains(e.relatedTarget))scheduleHideSeedTip()});
 window.addEventListener('resize',()=>{if(document.getElementById('seedTip'))hideSeedTip()});
 window.addEventListener('scroll',()=>{const p=document.getElementById('farmSeedPop');if(p&&Date.now()-Number(p.dataset.opened||0)>300)closeFarmSeedPop();else if(document.getElementById('seedTip'))hideSeedTip()},true);
@@ -3543,6 +3616,28 @@ window.addEventListener('scroll',()=>{const cp=document.getElementById('farmCrop
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeFarmCropPop()});
 
 const nowFarmer=()=>performance.now();
+function farmComputeHome(vp){
+ const w=+vp.dataset.w||1600,h=+vp.dataset.h||1100,parts=(vp.dataset.land||'0,0,1,1').split(',').map(Number);
+ const ll=parts[0]||0,lt=parts[1]||0,lr=parts[2]||w,lb=parts[3]||h,lw=Math.max(1,lr-ll),lh=Math.max(1,lb-lt),vw=Math.max(1,vp.clientWidth),vh=Math.max(1,vp.clientHeight);
+ const s=Math.max(0.5,Math.min(1,(vw-64)/lw,(vh-104)/lh)),maxTx=Math.max(0,w*s-vw),maxTy=Math.max(0,h*s-vh);
+ const hx=Math.max(0,Math.min(maxTx,ll*s-(vw-lw*s)/2)),hy=Math.max(0,Math.min(maxTy,lt*s-(vh-lh*s)/2-6));
+ return{s,hx,hy};
+}
+function farmCamResetView(){
+ const vp=document.querySelector('#content .farm-viewport');if(!vp)return;
+ const home=farmComputeHome(vp);
+ farmCam.ts=home.s;farmCam.tx=home.hx;farmCam.ty=home.hy;farmCam.homeS=home.s;farmCam.homeX=home.hx;farmCam.homeY=home.hy;
+ farmCam.manualUntil=performance.now()+1500;
+}
+function farmCamZoomBy(f){
+ const vp=document.querySelector('#content .farm-viewport');if(!vp)return;
+ const w=+vp.dataset.w||1600,h=+vp.dataset.h||1100,vw=Math.max(1,vp.clientWidth),vh=Math.max(1,vp.clientHeight);
+ const ns=Math.max(0.5,Math.min(1.6,farmCam.ts*f)),k=ns/Math.max(0.01,farmCam.ts);
+ farmCam.tx=Math.max(0,Math.min(Math.max(0,w*ns-vw),(farmCam.tx+vw/2)*k-vw/2));
+ farmCam.ty=Math.max(0,Math.min(Math.max(0,h*ns-vh),(farmCam.ty+vh/2)*k-vh/2));
+ farmCam.ts=ns;farmCam.manualUntil=performance.now()+2500;
+}
+
 function mountFarmScene(){
  const vp=document.querySelector('#content .farm-viewport');if(!vp)return;
  if(farmSceneRef&&farmSceneRef.vp===vp&&vp.isConnected)return;
@@ -3551,7 +3646,7 @@ function mountFarmScene(){
  const pan=vp.querySelector('.farm-pan-layer');
  const fxLayer=document.createElement('div');fxLayer.className='farm-fx-layer';pan.appendChild(fxLayer);
  for(const st0 of farmActors.values())if(st0&&st0.fxTask)st0.fxTask=null;
- const petList=[...vp.querySelectorAll('.farm-roamer')].map(el=>{const [type,outfit,head]=el.dataset.look.split('|');const pet=(page==='farm'&&d?d.pets:[]).find(p=>p.id===el.dataset.value)||{id:el.dataset.value,type:+type,outfit,head,name:el.querySelector('.fr-name')?.textContent||''};return{el,img:el.querySelector('img'),pet}});
+ const petList=[...vp.querySelectorAll('.farm-roamer')].map(el=>{const [type,outfit,head]=el.dataset.look.split('|');const pet=(page==='farm'&&d?safePets():[]).find(p=>p.id===el.dataset.value)||{id:el.dataset.value,type:+type,outfit,head,name:el.querySelector('.fr-name')?.textContent||''};return{el,img:el.querySelector('img'),pet}});
  const rightPathX=dec.rightPathX+14,bottomPathY=dec.bottomPathY+13,topPathY=dec.topPathY+13;
  const farmerPaths=[[[166,topPathY],[rightPathX,topPathY],[rightPathX,bottomPathY],[166,bottomPathY]],[[rightPathX,bottomPathY],[166,bottomPathY],[166,topPathY],[rightPathX,topPathY]]];
  const meLook0=myFarmerLook();
@@ -3593,16 +3688,16 @@ function mountFarmScene(){
   st.path=(st.path||[]).filter(pt=>!inBlock(pt.x,pt.y,-4));
   return{el,img,pet,st,frames:null,framesKey:''};
  });
- const maxX=Math.max(0,w-vp.clientWidth),maxY=Math.max(0,h-vp.clientHeight),clampCam=()=>{farmCam.tx=Math.max(0,Math.min(maxX,farmCam.tx));farmCam.ty=Math.max(0,Math.min(maxY,farmCam.ty))};
- farmCam.homeX=Math.max(0,Math.min(maxX,landLeft-236));
- farmCam.homeY=Math.max(0,Math.min(maxY,landTop-170));
- if(farmCam.initW!==w||farmCam.initH!==h){farmCam.tx=farmCam.homeX;farmCam.ty=farmCam.homeY;if(!farmCam.settled){farmCam.x=farmCam.tx;farmCam.y=farmCam.ty}farmCam.initW=w;farmCam.initH=h}
+ const maxTX=()=>Math.max(0,w*farmCam.ts-vp.clientWidth),maxTY=()=>Math.max(0,h*farmCam.ts-vp.clientHeight),clampCam=()=>{farmCam.ts=Math.max(0.5,Math.min(1.6,farmCam.ts));farmCam.tx=Math.max(0,Math.min(maxTX(),farmCam.tx));farmCam.ty=Math.max(0,Math.min(maxTY(),farmCam.ty))};
+ const home0=farmComputeHome(vp);farmCam.homeS=home0.s;farmCam.homeX=home0.hx;farmCam.homeY=home0.hy;
+ if(farmCam.initW!==w||farmCam.initH!==h||farmCam.initVW!==vp.clientWidth||farmCam.initVH!==vp.clientHeight){farmCam.ts=home0.s;farmCam.tx=home0.hx;farmCam.ty=home0.hy;if(!farmCam.settled){farmCam.s=farmCam.ts;farmCam.x=farmCam.tx;farmCam.y=farmCam.ty}farmCam.initW=w;farmCam.initH=h;farmCam.initVW=vp.clientWidth;farmCam.initVH=vp.clientHeight}
  clampCam();
+ pan.style.transformOrigin='0 0';{const tf0=`translate3d(${(-farmCam.x).toFixed(1)}px,${(-farmCam.y).toFixed(1)}px,0) scale(${farmCam.s.toFixed(3)})`;pan.style.transform=tf0;pan._lastTf=tf0}
  const scene={vp,pan,w,h,roams,route,landBox:[landLeft,landTop,landRight,landBottom],fx:[],fxLayer};farmSceneRef=scene;
  let drag=null;
  const onMove=e=>{
   if(!vp.isConnected){cleanup();return}
-  if(!drag||e.pointerId!==drag.id){if(e.target&&vp.contains(e.target)&&farmCam.follow&&!e.target.closest('.farm-cam-tools')&&performance.now()>farmCam.manualUntil){const r=vp.getBoundingClientRect();if(r.width>0&&r.height>0){farmCam.tx=((e.clientX-r.left)/r.width)*maxX;farmCam.ty=((e.clientY-r.top)/r.height)*maxY;clampCam()}}return}
+  if(!drag||e.pointerId!==drag.id){if(e.target&&vp.contains(e.target)&&farmCam.follow&&!e.target.closest('.farm-cam-tools')&&performance.now()>farmCam.manualUntil){const r=vp.getBoundingClientRect();if(r.width>0&&r.height>0){farmCam.tx=((e.clientX-r.left)/r.width)*maxTX();farmCam.ty=((e.clientY-r.top)/r.height)*maxTY();clampCam()}}return}
   const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;
   if(Math.abs(dx)+Math.abs(dy)>8){drag.moved=true;vp.classList.add('dragging')}
   if(drag.moved){farmCam.manualUntil=performance.now()+2500;farmCam.tx=drag.bx-dx;farmCam.ty=drag.by-dy;clampCam()}
@@ -3614,13 +3709,13 @@ function mountFarmScene(){
   drag={sx:e.clientX,sy:e.clientY,bx:farmCam.tx,by:farmCam.ty,moved:false,id:e.pointerId};
   window.addEventListener('pointermove',onMove);window.addEventListener('pointerup',onUp);window.addEventListener('pointercancel',onUp);
  });
- vp.addEventListener('pointermove',e=>{if(drag||e.pointerType==='touch')return;if(farmCam.follow&&!e.target.closest('.farm-cam-tools,button')&&performance.now()>farmCam.manualUntil){const r=vp.getBoundingClientRect();if(r.width>0&&r.height>0){farmCam.tx=((e.clientX-r.left)/r.width)*maxX;farmCam.ty=((e.clientY-r.top)/r.height)*maxY;clampCam()}}});
+ vp.addEventListener('pointermove',e=>{if(drag||e.pointerType==='touch')return;if(farmCam.follow&&!e.target.closest('.farm-cam-tools,button')&&performance.now()>farmCam.manualUntil){const r=vp.getBoundingClientRect();if(r.width>0&&r.height>0){farmCam.tx=((e.clientX-r.left)/r.width)*maxTX();farmCam.ty=((e.clientY-r.top)/r.height)*maxTY();clampCam()}}});
  vp.addEventListener('pointerleave',()=>{farmCam.manualUntil=performance.now()+300});
  vp.addEventListener('pointerdown',e=>{if(!e.target.closest('.farm-farmer-me'))closeFarmFarmerPop()});
  vp.addEventListener('click',e=>{
   if(farmCam.suppress||page!=='farm'||!myFarmerSt||!nodes.length)return;
   if(e.target.closest('button,.farm-plot,.farm-cam-tools'))return;
-  const pr=pan.getBoundingClientRect(),tx=e.clientX-pr.left,ty=e.clientY-pr.top;
+  const pr=pan.getBoundingClientRect(),sc=pr.width>0&&w>0?pr.width/w:1,tx=(e.clientX-pr.left)/sc,ty=(e.clientY-pr.top)/sc;
   const goal=nearestNode(Math.max(60,Math.min(w-60,tx)),Math.max(70,Math.min(h-55,ty)));
   if(!goal)return;
   const st=myFarmerSt;st.emoteUntil=0;st.path=route(st.x,st.y,goal.x,goal.y);st.speed=132;st.until=nowFarmer()+9000;
@@ -3650,8 +3745,8 @@ function mountFarmScene(){
    if(!actorDrag.moved&&Math.hypot(dx,dy)>6){actorDrag.moved=true;actorDrag.el.classList.add('actor-dragging');vp.classList.add('actor-grabbing');closeFarmFarmerPop();closeFarmCropPop();closeFarmSeedPop();hideSeedTip()}
    if(!actorDrag.moved)return;
    farmCam.manualUntil=performance.now()+1800;
-   const pr=pan.getBoundingClientRect(),st=actorDrag.st;
-   const pos=clampActorPos(st,e.clientX-pr.left-actorDrag.offX,e.clientY-pr.top-actorDrag.offY);
+   const pr=pan.getBoundingClientRect(),sc=pr.width>0&&w>0?pr.width/w:1,st=actorDrag.st;
+   const pos=clampActorPos(st,(e.clientX-pr.left)/sc-actorDrag.offX,(e.clientY-pr.top)/sc-actorDrag.offY);
    if(Math.abs(pos.x-st.x)>0.5||Math.abs(pos.y-st.y)>0.5){if(Math.abs(pos.x-st.x)>1.5)st.flip=pos.x<st.x?-1:1;st.x=pos.x;st.y=pos.y;st.dragMoveT=performance.now()}
   };
   const onActorUp=e=>{
@@ -3677,7 +3772,7 @@ function mountFarmScene(){
    const{st,kind}=found,pr=pan.getBoundingClientRect();
    if(st.fxTask){const tk=st.fxTask;if(tk.gainEl)tk.gainEl.remove();for(const it of(tk.items||[]))if(!it.done){it.dead=true;it.el?.remove()}st.fxTask=null}
    st.hopY=0;st.path=[];st.dragging=true;st.dragMoveT=0;if(kind==='npc')st.custom=true;vp.classList.add('actor-pressing');
-   actorDrag={el,st,kind,sx:e.clientX,sy:e.clientY,offX:e.clientX-pr.left-st.x,offY:e.clientY-pr.top-st.y,moved:false,id:e.pointerId};
+   actorDrag={el,st,kind,sx:e.clientX,sy:e.clientY,offX:(e.clientX-pr.left)/(pr.width>0&&w>0?pr.width/w:1)-st.x,offY:(e.clientY-pr.top)/(pr.height>0&&h>0?pr.height/h:1)-st.y,moved:false,id:e.pointerId};
    farmCam.manualUntil=performance.now()+1800;
    window.addEventListener('pointermove',onActorMove);window.addEventListener('pointerup',onActorUp);window.addEventListener('pointercancel',onActorUp);
   },true);
@@ -3687,8 +3782,8 @@ function mountFarmScene(){
  const loop=now=>{
   if(!vp.isConnected||farmSceneRef!==scene){farmRaf=0;return}
   const dt=Math.min(.06,Math.max(.001,(now-last)/1000));last=now;
-  const k=Math.min(1,dt*9);farmCam.x+=(farmCam.tx-farmCam.x)*k;farmCam.y+=(farmCam.ty-farmCam.y)*k;
-  pan.style.transform=`translate3d(${-farmCam.x.toFixed(1)}px,${-farmCam.y.toFixed(1)}px,0)`;
+  const k=Math.min(1,dt*9);farmCam.x+=(farmCam.tx-farmCam.x)*k;farmCam.y+=(farmCam.ty-farmCam.y)*k;farmCam.s+=(farmCam.ts-farmCam.s)*k;if(Math.abs(farmCam.tx-farmCam.x)<0.2)farmCam.x=farmCam.tx;if(Math.abs(farmCam.ty-farmCam.y)<0.2)farmCam.y=farmCam.ty;if(Math.abs(farmCam.ts-farmCam.s)<0.002)farmCam.s=farmCam.ts;
+  const ptf=`translate3d(${(-farmCam.x).toFixed(1)}px,${(-farmCam.y).toFixed(1)}px,0) scale(${farmCam.s.toFixed(3)})`;if(ptf!==pan._lastTf){pan._lastTf=ptf;pan.style.transform=ptf}
   for(const r of roams){
    const st=r.st;
    if(!r.framesKey||r.framesKey!==`${r.pet.type}|${r.pet.outfit||''}|${r.pet.head||''}`){
@@ -3705,10 +3800,10 @@ function mountFarmScene(){
     const run=Math.random()<.28;st.speed=run?128:58+Math.random()*22;st.fps=run?11:7;
     if(!st.path.length)st.until=now+800;
    }
-   r.el.style.transform=`translate3d(${(st.x-44).toFixed(1)}px,${(st.y-90-(st.hopY||0)).toFixed(1)}px,0)`;r.el.style.zIndex=10+Math.round(st.y/8);
+   const rtf=`translate3d(${(st.x-44).toFixed(1)}px,${(st.y-90-(st.hopY||0)).toFixed(1)}px,0)`;if(r.el._tf!==rtf){r.el._tf=rtf;r.el.style.transform=rtf}const rz=String(10+Math.round(st.y/8));if(r.el._z!==rz){r.el._z=rz;r.el.style.zIndex=rz}
    const f=Math.floor(now/1000*st.fps);
    if(r.frames&&r.frames.urls){const list=r.frames.urls[st.pose]||r.frames.urls.idle;const u=list&&list[f%list.length];if(u&&r.img.dataset.k!==r.framesKey+'|'+st.pose+'|'+(f%list.length)){r.img.src=u;r.img.dataset.k=r.framesKey+'|'+st.pose+'|'+(f%list.length)}}
-   r.img.style.transform=st.flip<0?'scaleX(-1)':'';
+   const itf=st.flip<0?'scaleX(-1)':'';if(r.img._itf!==itf){r.img._itf=itf;r.img.style.transform=itf}
   }
   for(const f of farmers){
    if(f.isMe){
@@ -3732,7 +3827,7 @@ function mountFarmScene(){
     f.el.classList.toggle('pose-wave',st.emoteUntil>now&&st.pose==='wave');
     f.el.classList.toggle('pose-dance',st.emoteUntil>now&&st.pose==='dance');
     f.el.classList.toggle('pose-love',st.emoteUntil>now&&st.pose==='love');
-    f.el.style.transform=`translate3d(${(st.x-24).toFixed(1)}px,${(st.y-68-hop).toFixed(1)}px,0)`;f.el.style.zIndex=30+Math.round(st.y/8);
+    const ftf=`translate3d(${(st.x-24).toFixed(1)}px,${(st.y-68-hop).toFixed(1)}px,0)`;if(f.el._tf!==ftf){f.el._tf=ftf;f.el.style.transform=ftf}const fz=String(30+Math.round(st.y/8));if(f.el._z!==fz){f.el._z=fz;f.el.style.zIndex=fz}
     const btxt=st.bubbleUntil>now?st.bubble:'';
     if(f.bubTxt!==btxt){f.bubTxt=btxt;const bub=f.el.querySelector('.ff-bubble');bub.textContent=btxt;bub.style.display=btxt?'block':'none'}
     continue;
@@ -3754,7 +3849,7 @@ function mountFarmScene(){
     }
    f.el.classList.toggle('face-left',st.flip<0);f.el.classList.toggle('walking',moving);
    f.el.classList.toggle('pose-wave',st.emoteUntil>now);
-   f.el.style.transform=`translate3d(${(st.x-24).toFixed(1)}px,${(st.y-68).toFixed(1)}px,0)`;f.el.style.zIndex=30+Math.round(st.y/8);
+   const ftf=`translate3d(${(st.x-24).toFixed(1)}px,${(st.y-68).toFixed(1)}px,0)`;if(f.el._tf!==ftf){f.el._tf=ftf;f.el.style.transform=ftf}const fz=String(30+Math.round(st.y/8));if(f.el._z!==fz){f.el._z=fz;f.el.style.zIndex=fz}
    const btxt=st.bubbleUntil>now?st.bubble:'';
    if(f.bubTxt!==btxt){f.bubTxt=btxt;const bub=f.el.querySelector('.ff-bubble');bub.textContent=btxt;bub.style.display=btxt?'block':'none'}
   }
@@ -3971,7 +4066,7 @@ function syncImmersiveFocus(){
  const a=d?.active,appEl=$('app'),root=$('immersiveFocus');
  if(!a){
   if(root)root.remove();
-  document.body.classList.remove('immersive-focus');
+  if(document.body.classList.contains('immersive-focus'))document.body.classList.remove('immersive-focus');
   if(appEl&&appEl.inert)appEl.inert=false;
   if(imFocusOrigTitle){document.title=imFocusOrigTitle;imFocusOrigTitle=''}
   imFocusLastTitleSec=-1;
@@ -3983,7 +4078,7 @@ function syncImmersiveFocus(){
   el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','沉浸专注计时');
   el.innerHTML=immersiveFocusHtml();
   document.body.appendChild(el);
-  document.body.classList.add('immersive-focus');
+  if(!document.body.classList.contains('immersive-focus'))document.body.classList.add('immersive-focus');
   if(appEl)appEl.inert=true;
   document.querySelectorAll('dialog[open]').forEach(dg=>dg.close());
   imFocusOrigTitle=imFocusOrigTitle||document.title;
@@ -4021,8 +4116,80 @@ document.addEventListener('keydown',e=>{
  e.preventDefault();if(!busy)$('imPauseBtn')?.click();
 });
 
-function render(){syncImmersiveFocus();if(!d)return;if(page==='manage'&&!isAdmin())page='focus';const oldView=$('content').querySelector('.fitting .model3d,.dashboard6 .model3d,.mg-stage-box .model3d'),angle=FocusPet3D.getView(oldView);header();$('content').innerHTML=({focus,room,farm:farmPage,dex,stats,tasks,settings,rank,friends,visit,shop,journal,profile:profilePage,manage:managerPage}[page]||focus)();if(typeof syncHeroBubble==='function')syncHeroBubble();const nextView=$('content').querySelector('.fitting .model3d,.dashboard6 .model3d,.mg-stage-box .model3d');if(nextView&&angle&&nextView.dataset.pet3d===oldView.dataset.pet3d)FocusPet3D.restore(nextView,angle);if(page==='farm')mountFarmScene();if(page==='focus'){dashRank();dashJournalBrief();ciPrefetch();if($('minutes'))$('minutes').onchange=e=>{minutes=Math.max(1,Math.min(720,Number(e.target.value)||25));e.target.value=minutes;tick()};$('subject').oninput=e=>subject=e.target.value;$('petChoice').onchange=e=>{choice=e.target.value;render()};tick()}if(page==='tasks'){const pf=$('planPasteForm');if(pf)pf.onsubmit=e=>{e.preventDefault();const ta=$('planPasteText'),text=ta?ta.value.trim():'';if(!text)return toast('请先粘贴计划内容');run(async()=>{await act('planImport',null,{fileName:'粘贴的计划文本',text,date:planDate});render()})};const dz=$('planDropZone');if(dz){dz.ondragover=e=>{e.preventDefault();dz.classList.add('dragging')};dz.ondragleave=()=>dz.classList.remove('dragging');dz.ondrop=e=>{e.preventDefault();dz.classList.remove('dragging');importPlanFile(e.dataTransfer?.files?.[0])}}};if(page==='friends'){$('friendSearch').onsubmit=e=>{e.preventDefault();friendQuery=$('friendQuery').value.trim();render()};const ws=$('wxSearch');if(ws)ws.onsubmit=e=>{e.preventDefault();wxQuery=$('wxQueryInput').value.trim();loadWxSocial()};loadWxSocial()}if(['rank','friends','visit'].includes(page))social();if(page==='journal')loadJournal();if(page==='profile')loadProfilePage();if(page==='manage')mountManagerPage();try{applyWxFx();renderWxFloat()}catch{}if(page==='shop')drawUiBgPanelThumbs()}
-function tick(){syncImmersiveFocus();if(!d)return;refreshPlanTimeViews();refreshFarmLiveDom();refreshTeaserLiveDom();const a=d.active,s=elapsed(a);if(a?.mode==='down'&&s>=a.target){if(!busy)run(async()=>{const old=a.choice;await act('finish');choice=old.startsWith('new:')?(d.pets.at(-1)?.id||'new:0'):old;render()});return}if(page!=='focus'||!$('clock'))return;const p=selected(),lv=level(p),xp=p.xp||0,base=60*(lv-1)**2,next=60*lv**2;$('clock').textContent=clock(a?(a.mode==='down'?a.target-s:s):mode==='down'?minutes*60:0);$('clockHint').textContent=a?(a.started?'正在专注 · 已学习 '+clock(s):'已暂停 · '+clock(s)):'每一秒，都有收获';$('timerStatus').textContent=a?(a.started?'专注中':'已暂停'):'准备开始';$('ring').setAttribute('stroke-dashoffset',String(691.15*(1-(a?Math.min(1,s/(a.mode==='down'?a.target:1500)):0))));$('petStage').textContent=p.id?'Lv.'+lv:'等待领养';$('growthLabel').textContent=`${xp-base} / ${next-base} XP`;$('growthBar').style.width=Math.max(0,Math.min(100,(xp-base)/(next-base)*100))+'%';$('growthText').textContent=p.id?`距离 Lv.${lv+1} 还需 ${next-xp} XP`:'完成首次学习后领养伙伴';}
+function render(){
+ safeRun('render:immersive',()=>syncImmersiveFocus());
+ if(!d)return;
+ if(page==='manage'&&!isAdmin())page='focus';
+ let oldView=null,angle=null;
+ safeRun('render:viewAngle',()=>{oldView=$('content').querySelector('.fitting .model3d,.dashboard6 .model3d,.mg-stage-box .model3d');angle=oldView?FocusPet3D.getView(oldView):null});
+ safeRun('render:header',()=>header());
+ let html=null;
+ try{
+  const fn=({focus,room,farm:farmPage,dex,stats,tasks,settings,rank,friends,visit,shop,journal,profile:profilePage,manage:managerPage}[page]||focus);
+  html=fn();
+  if(typeof html!=='string')throw Error('页面内容格式异常');
+ }catch(e){window.__renderCatchErrors=(window.__renderCatchErrors||0)+1;console.error('render page:'+page,e);html=renderErrorCardHtml()}
+ try{$('content').innerHTML=html}catch(e){console.error('render innerHTML',e);try{$('content').innerHTML=renderErrorCardHtml()}catch(e2){console.error(e2)}}
+ safeRun('render:heroBubble',()=>{if(typeof syncHeroBubble==='function')syncHeroBubble()});
+ safeRun('render:restoreView',()=>{const nextView=$('content').querySelector('.fitting .model3d,.dashboard6 .model3d,.mg-stage-box .model3d');if(nextView&&angle&&oldView&&nextView.dataset.pet3d===oldView.dataset.pet3d)FocusPet3D.restore(nextView,angle)});
+ if(page==='farm')safeRun('render:farmScene',()=>mountFarmScene());
+ if(page==='focus'){
+  safeRun('render:dashRank',()=>dashRank());safeRun('render:dashJournal',()=>dashJournalBrief());safeRun('render:ciPrefetch',()=>ciPrefetch());
+  const mEl=$('minutes');if(mEl)mEl.onchange=e=>{minutes=Math.max(1,Math.min(720,Number(e.target.value)||25));e.target.value=minutes;tick()};
+  const sEl=$('subject');if(sEl)sEl.oninput=e=>{subject=e.target.value};
+  const pEl=$('petChoice');if(pEl)pEl.onchange=e=>{choice=e.target.value;render()};
+  safeRun('render:tick',()=>tick());
+ }
+ if(page==='tasks'){
+  const pf=$('planPasteForm');
+  if(pf)pf.onsubmit=e=>{e.preventDefault();const ta=$('planPasteText'),text=ta?ta.value.trim():'';if(!text)return toast('请先粘贴计划内容');run(async()=>{await act('planImport',null,{fileName:'粘贴的计划文本',text,date:planDate});render()})};
+  const dz=$('planDropZone');
+  if(dz){dz.ondragover=e=>{e.preventDefault();dz.classList.add('dragging')};dz.ondragleave=()=>dz.classList.remove('dragging');dz.ondrop=e=>{e.preventDefault();dz.classList.remove('dragging');importPlanFile(e.dataTransfer?.files?.[0])}}
+ }
+ if(page==='friends'){
+  const fs=$('friendSearch');if(fs)fs.onsubmit=e=>{e.preventDefault();friendQuery=($('friendQuery')?.value||'').trim();render()};
+  const ws=$('wxSearch');if(ws)ws.onsubmit=e=>{e.preventDefault();wxQuery=($('wxQueryInput')?.value||'').trim();loadWxSocial()};
+  safeRun('render:loadWxSocial',()=>loadWxSocial());
+ }
+ if(['rank','friends','visit'].includes(page))safeRun('render:social',()=>social());
+ if(page==='journal')safeRun('render:journal',()=>loadJournal());
+ if(page==='profile')safeRun('render:profile',()=>loadProfilePage());
+ if(page==='manage')safeRun('render:manager',()=>mountManagerPage());
+ updateDateLabel();
+ safeRun('render:dayBg',()=>applyDailyPageBg());
+ safeRun('render:wxFx',()=>applyWxFx());
+ safeRun('render:wxFloat',()=>renderWxFloat());
+ safeRun('render:farmChip',()=>syncFarmWeatherChip());
+ if(page==='shop')safeRun('render:uiBgThumbs',()=>drawUiBgPanelThumbs());
+}
+function tick(){
+ safeRun('tick:immersive',()=>syncImmersiveFocus());
+ if(!d)return;
+ const dk=dateKey(),crossDay=tick._dayKey!==undefined&&tick._dayKey!==dk;
+ tick._dayKey=dk;
+ if(crossDay){updateDateLabel();if(!busy&&!document.querySelector('dialog[open]'))safeRun('tick:crossDayRender',()=>render())}
+ else if(!tick._dateInit){tick._dateInit=true;updateDateLabel()}
+ try{const ck=wxCacheKey();if(wxLastCityKey&&ck!==wxLastCityKey){wxLastCityKey=ck;wxState.city=wxCityLabel();refreshWeather(true)}}catch(e){console.error('tick:wxCity',e)}
+ safeRun('tick:planTime',()=>refreshPlanTimeViews());safeRun('tick:farmLive',()=>refreshFarmLiveDom());safeRun('tick:teaserLive',()=>refreshTeaserLiveDom());
+ const a=d.active,s=elapsed(a);
+ if(a?.mode==='down'&&s>=a.target){
+  if(!busy){const old=String(a.choice||choice||'new:0');run(async()=>{await act('finish');choice=old.startsWith('new:')?(safePets().at(-1)?.id||'new:0'):old;render()})}
+  return;
+ }
+ if(page!=='focus')return;
+ const clockEl=$('clock');if(!clockEl)return;
+ safeRun('tick:focusDom',()=>{
+  const p=selected(),lv=level(p),xp=Number(p.xp)||0,base=60*(lv-1)**2,next=60*lv**2;
+  clockEl.textContent=clock(a?(a.mode==='down'?a.target-s:s):mode==='down'?minutes*60:0);
+  const hint=$('clockHint');if(hint)hint.textContent=a?(a.started?'正在专注 · 已学习 '+clock(s):'已暂停 · '+clock(s)):'每一秒，都有收获';
+  const ts=$('timerStatus');if(ts)ts.textContent=a?(a.started?'专注中':'已暂停'):'准备开始';
+  const ring=$('ring');if(ring)ring.setAttribute('stroke-dashoffset',String(691.15*(1-(a?Math.min(1,s/(a.mode==='down'?Math.max(1,a.target):1500)):0))));
+  const st=$('petStage');if(st)st.textContent=p.id?'Lv.'+lv:'等待领养';
+  const gl=$('growthLabel');if(gl)gl.textContent=`${xp-base} / ${next-base} XP`;
+  const gb=$('growthBar');if(gb)gb.style.width=Math.max(0,Math.min(100,(xp-base)/Math.max(1,next-base)*100))+'%';
+  const gt=$('growthText');if(gt)gt.textContent=p.id?`距离 Lv.${lv+1} 还需 ${Math.max(0,next-xp)} XP`:'完成首次学习后领养伙伴';
+ });
+}
 function careReact(a){const view=$('modal').querySelector('.model3d');if(!view)return;const effects={feed:'好吃！',train:'经验提升',bath:'洗干净啦！',rest:'休息一下',touch:'喜欢你',play:'真开心！'};if(!effects[a])return;window.FocusPet3D.play(view,a);const stage=view.querySelector('.model-stage');let e=document.createElement('div');e.className='care-effect';e.textContent=effects[a];stage.append(e);e.animate([{opacity:0,transform:'translate(-50%, 6px)'},{opacity:1,transform:'translate(-50%, -15px)',offset:.25},{opacity:1,offset:.7},{opacity:0,transform:'translate(-50%, -48px)'}],{duration:1600}).onfinish=()=>e.remove();if(a==='bath'){for(let i=0;i<9;i++){let b=document.createElement('i');b.className='bath-bubble';b.style.left=(15+i*8)+'%';b.style.top=(56+(i%3)*9)+'%';stage.append(b);b.animate([{opacity:0,transform:'translateY(0)'},{opacity:.9,offset:.25},{opacity:0,transform:'translateY(-90px)'}],{duration:1300+i*70}).onfinish=()=>b.remove()}}}
 const careNames={feed:'投喂',train:'能量训练',touch:'抚摸',play:'玩耍',bath:'洗澡',rest:'休息'};
 function careIconHtml(ico,cls='px big'){if(ico==='moon')return `<svg class="care-moon ${cls}" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true"><path fill="#232848" d="M11 0h1v1h-1zM10 1h1v1h-1zM12 1h1v1h-1zM3 2h3v1h-3zM9 2h1v1h-1zM13 2h1v1h-1zM2 3h1v1h-1zM6 3h1v1h-1zM10 3h1v1h-1zM12 3h1v1h-1zM1 4h1v1h-1zM5 4h1v1h-1zM11 4h1v1h-1zM0 5h1v1h-1zM5 5h1v1h-1zM0 6h1v1h-1zM5 6h1v1h-1zM0 7h1v1h-1zM5 7h1v1h-1zM0 8h1v1h-1zM5 8h1v1h-1zM0 9h1v1h-1zM6 9h2v1h-2zM1 10h1v1h-1zM8 10h1v1h-1zM1 11h1v1h-1zM9 11h1v1h-1zM2 12h2v1h-2zM8 12h1v1h-1zM4 13h4v1h-4z"/><path fill="#bfa8f5" d="M3 3h3v1h-3zM2 4h3v1h-3zM4 5h1v1h-1zM4 6h1v1h-1zM4 7h1v1h-1zM4 8h1v1h-1zM4 9h2v1h-2zM2 10h6v1h-6zM2 11h7v1h-7zM4 12h4v1h-4z"/><path fill="#e4dbff" d="M1 5h3v1h-3zM1 6h3v1h-3zM1 7h3v1h-3zM1 8h3v1h-3zM1 9h3v1h-3z"/><path fill="#ffd86b" d="M11 1h1v1h-1zM10 2h3v1h-3zM11 3h1v1h-1z"/></svg>`;return FocusPet3D.iconImg(ico,cls)}
@@ -4988,7 +5155,7 @@ case'unequip':{if(!['outfit','head','background'].includes(v))break;delete trial
     }catch{}
     if(page==='visit'){refreshFarmLiveDom();refreshVisitGiftBtns();const ib=document.querySelector('.vh-inter-body');if(ib)ib.innerHTML=visitInterStateHtml()}
     break;
-   }case'farmPlot':farmPlot=Number(v);render();openFarmSeedPop(farmPlot,e.clientX,e.clientY);break;case'closeSeedPop':closeFarmSeedPop();break;case'closeCropPop':closeFarmCropPop();break;
+   }case'farmPlot':farmPlot=Number(v);render();openFarmSeedPop(farmPlot,e.clientX,e.clientY);break;case'closeSeedPop':closeFarmSeedPop();break;case'renderRetry':hideSeedTip();closeFarmSeedPop();closeFarmCropPop();render();break;case'farmCamZoomIn':farmCamZoomBy(1.2);break;case'farmCamZoomOut':farmCamZoomBy(1/1.2);break;case'closeCropPop':closeFarmCropPop();break;
 case'myFarmer':openFarmFarmerPop(e.clientX,e.clientY);break;
 case'npcFarmer':npcDoEmote();break;
 case'closeFarmerPop':closeFarmFarmerPop();break;
@@ -4999,8 +5166,8 @@ case'fwPreviewItem':{const it=FARMER_ITEM_MAP[v];if(!it)break;fwPreview={...(fwP
 case'fwResetPreview':fwPreview=null;refreshFwSurfaces();break;
 case'farmerEmote':farmerDoEmote(v);if($('modal')?.open&&$('modal').classList.contains('farmer-wardrobe-dialog'))playFwStageEmote(v);break;
 case'buyFarmerItem':{await act('buyFarmer',v);const slot=FARMER_ITEM_MAP[v]?.slot;if(fwPreview&&slot){delete fwPreview[slot];if(!Object.keys(fwPreview).length)fwPreview=null}render();refreshFwSurfaces();playFwStageEmote('confetti');farmerDoEmote('confetti');break}
-case'equipFarmerItem':{await act('equipFarmer',v);const slot=FARMER_ITEM_MAP[v]?.slot;if(fwPreview&&slot){delete fwPreview[slot];if(!Object.keys(fwPreview).length)fwPreview=null}render();refreshFwSurfaces();playFwStageEmote('wave');farmerDoEmote('wave');break}case'cropInfo':openFarmCropPop(Number(v),e.clientX,e.clientY);break;case'speedGrowPlot':{const idx=Number(v),mins=Math.max(1,Number(b.dataset.minutes)||1);await act('speedGrow',idx,{minutes:mins});render();const gNow=d.garden[idx];if(gNow)openFarmCropPop(idx,cropPopPos.x,cropPopPos.y);else closeFarmCropPop();break;}case'expandFarm':await act('expandFarm');render();break;case'farmPetOpen':showPet(v);break;case'farmFollow':farmCam.follow=!farmCam.follow;render();break;case'farmCamReset':farmCam.manualUntil=performance.now()+1500;farmCam.tx=farmCam.homeX;farmCam.ty=farmCam.homeY;break;case'sow':if(farmPlot===null)return toast('先点击一块空地');hideSeedTip();closeFarmCropPop();closeFarmSeedPop();await act('plant',farmPlot,{crop:v});farmPlot=null;render();break;
-case'seedBuyOpen':{const aEl=document.querySelector(`#farmSeedPop [data-seed-tip="${v}"]`)||b;showSeedTip(aEl);break}
+case'equipFarmerItem':{await act('equipFarmer',v);const slot=FARMER_ITEM_MAP[v]?.slot;if(fwPreview&&slot){delete fwPreview[slot];if(!Object.keys(fwPreview).length)fwPreview=null}render();refreshFwSurfaces();playFwStageEmote('wave');farmerDoEmote('wave');break}case'cropInfo':openFarmCropPop(Number(v),e.clientX,e.clientY);break;case'speedGrowPlot':{const idx=Number(v),mins=Math.max(1,Number(b.dataset.minutes)||1);await act('speedGrow',idx,{minutes:mins});render();const gNow=d.garden[idx];if(gNow)openFarmCropPop(idx,cropPopPos.x,cropPopPos.y);else closeFarmCropPop();break;}case'expandFarm':await act('expandFarm');render();break;case'farmPetOpen':showPet(v);break;case'farmFollow':farmCam.follow=!farmCam.follow;render();break;case'farmCamReset':farmCamResetView();break;case'sow':if(farmPlot===null){showSeedTip(b);toast('先点击一块空地，再点种子播种');break}if(!CROPS[v]||!seedCanPlant(v)){showSeedTip(b);toast('这份种子暂时不足，可在提示卡中补货');break}hideSeedTip();closeFarmCropPop();closeFarmSeedPop();await act('plant',farmPlot,{crop:v});farmPlot=null;render();break;case'sowInTip':{const tp=Number(b.dataset.plot);if(!CROPS[v]||!Number.isInteger(tp)||tp<0||tp>=(d.garden||[]).length||d.garden[tp]!==null)break;if(!seedCanPlant(v)){showSeedTip(b);break}hideSeedTip();closeFarmCropPop();closeFarmSeedPop();await act('plant',tp,{crop:v});farmPlot=null;render();break;}
+case'seedBuyOpen':{seedTipCursor=null;showSeedTip(b);break}
 case'seedBuyOnly':{const item=shopItems.find(z=>z.kind==='seed'&&z.crop===v);if(!item)break;await act('buy',null,{item:item.id});refreshSeedSurfaces(v);const next=document.querySelector(`#farmSeedPop [data-seed-tip="${v}"]`)||document.querySelector(`.seed-btn[data-seed-tip="${v}"]`);if(next)showSeedTip(next);break}
 case'seedBuyPlant':{const item=shopItems.find(z=>z.kind==='seed'&&z.crop===v),tipPlot=b.dataset.plot===''?null:Number(b.dataset.plot),target=tipPlot===null?farmPlot:tipPlot;if(!item)break;if(!isAdmin()&&d.coins<item.price)return toast(`金币不足，还差 ${item.price-d.coins} 金币`);if(target===null||target===undefined||d.garden[target]!==null){await act('buy',null,{item:item.id});refreshSeedSurfaces(v);const next=document.querySelector(`#farmSeedPop [data-seed-tip="${v}"]`)||document.querySelector(`.seed-btn[data-seed-tip="${v}"]`);if(next)showSeedTip(next);break}await act('buy',null,{item:item.id});farmPlot=target;hideSeedTip();closeFarmSeedPop();await act('plant',target,{crop:v});farmPlot=null;render();break}case'sell':await act('sell',v,{amount:b.dataset.amount==='all'?'all':Math.max(1,Number(b.dataset.amount)||1)});render();break;case'plant':await act(a,Number(v),{crop:($('crop'+v)||{}).value||'clover'});render();break;case'harvest':{const hIdx=Number(v),hCrop=d.garden[hIdx]?.crop||'clover',hQty=Math.max(1,2-(d.garden[hIdx]?.stolen||0));farmPlot=null;closeFarmSeedPop();closeFarmCropPop();hideSeedTip();await act('harvest',hIdx);render();playHarvestFx(hIdx,hCrop,hQty);break;}case'journalFilter':journalFilter=v;render();break;case'journalTagFilter':journalTag=v;if(page==='profile'){journalFilter='all';journalDayFilter='';page='journal';window.scrollTo(0,0)}render();break;case'journalDayFilter':journalDayFilter=v;render();break;case'journalRefresh':await loadJournal();break;case'journalMore':await loadJournal(true);break;case'journalMood':journalMood=v;document.querySelectorAll('.j-mood').forEach(x=>x.classList.toggle('selected',x.dataset.value===v));break;case'journalTagPick':if(journalTags.includes(v))journalTags=journalTags.filter(t=>t!==v);else if(journalTags.length>=3)toast('一篇记录最多选 3 个话题');else journalTags.push(v);document.querySelectorAll('.j-tagpick').forEach(x=>x.classList.toggle('selected',journalTags.includes(x.dataset.value)));break;case'journalPrompt':{const inp=$('journalText');if(inp){if(inp.value.trim())toast('顺着现在的思路接着写就好');else{inp.value=J_PROMPTS[Math.floor(Math.random()*J_PROMPTS.length)];journalDraft=inp.value;journalDirty=true;if($('jCount'))$('jCount').textContent=String(inp.value.length);inp.focus()}}break}case'journalBackToday':journalEditDay='';journalDirty=false;{const m=journalMeta?.myToday;journalDraft=m?m.content:'';journalMood=m?.mood||'充实';journalTags=m?[...m.tags]:[]}$('jComposerBox').innerHTML=journalComposerInner();break;case'journalBackComposer':if(journalDayFilter){journalDayFilter='';render()}$('journalText')?.focus();$('jComposerBox')?.scrollIntoView({behavior:'smooth',block:'start'});break;case'journalPublish':{const txt=($('journalText')?.value||'').trim();if(!txt){toast('先写一小段今天的心得吧');$('journalText')?.focus();break}const x=await api('journal',{op:'publish',day:journalEditDay||undefined,content:txt,mood:journalMood,tags:journalTags});journalDraft='';journalDirty=false;journalMood='充实';journalTags=[];journalEditDay='';journalHydrated=true;journalFilter='all';journalDayFilter='';journalTag='';if(x.post?.day===isoDayKey())journalTodayDone=true;toast(x.message);render();break}case'journalEdit':{const p=findJPost(v);if(!p)break;journalEditDay=p.day===isoDayKey()?'':p.day;journalDraft=p.content;journalMood=p.mood||'充实';journalTags=[...(p.tags||[])];journalDirty=true;if(page!=='journal'){journalFilter='all';journalTag='';journalDayFilter='';page='journal';render();window.scrollTo(0,0);setTimeout(()=>{$('journalText')?.focus();$('jComposerBox')?.scrollIntoView({behavior:'smooth',block:'start'})},400);break}render();$('journalText')?.focus();$('jComposerBox')?.scrollIntoView({behavior:'smooth',block:'start'});break}case'journalDelete':if(confirm('确定删除这篇记录吗？下面的点赞和评论也会一起删除。')){const x=await api('journal',{op:'delete',id:v});toast(x.message);render()}break;case'journalLike':{const r=await api('journal',{op:'like',id:v});document.querySelectorAll(`.j-like[data-value="${v}"]`).forEach(btn=>{btn.classList.toggle('liked',r.liked);btn.setAttribute('aria-pressed',String(r.liked));btn.querySelector('.j-heart').textContent=r.liked?'♥':'♡';btn.querySelector('b').textContent=r.likeCount;btn.querySelector('.j-like-word').textContent=r.liked?'已赞':'点赞';if(r.liked){btn.classList.remove('pop');void btn.offsetWidth;btn.classList.add('pop')}});const p=findJPost(v);if(p){if(profileData?.rows&&p.liked!==r.liked&&page==='profile'&&p.uid===profileData.profile.id){profileData.stats.likeTotal+=r.liked?1:-1;if($('hpStatLikes'))$('hpStatLikes').textContent=profileData.stats.likeTotal}p.liked=r.liked;p.likeCount=r.likeCount}break}case'journalFocusInput':{const inp=$('jin-'+v);if(inp){inp.focus();inp.scrollIntoView({behavior:'smooth',block:'center'})}break}case'journalCommentSend':await sendJournalComment(v);break;case'journalDelComment':{const [pid,cid]=String(v).split('|'),r=await api('journal',{op:'delComment',id:pid,cid}),p=findJPost(pid);if(p){p.comments=r.comments;p.commentCount=r.commentCount}const box=$('jc-'+pid);if(box)box.innerHTML=journalCommentsInner(p||{id:pid,mine:profileData?.isMe||false,comments:r.comments});const cb=document.querySelector(`.j-cbtn[data-value="${pid}"] b`);if(cb)cb.textContent=r.commentCount;break}case'avatarUploadBtn':$('avatarFile')?.click();break;case'avatarPreset':await act('profileUpdate',{avatar:'pet:'+Number(v)});header();if($('modal').open)showProfile();if(page==='profile')await loadProfilePage();else if(page==='journal')loadJournal();break;case'avatarDefault':await act('profileUpdate',{avatar:''});header();if($('modal').open)showProfile();if(page==='profile')await loadProfilePage();else if(page==='journal')loadJournal();break;case'bioSave':{const val=($('bioInput')?.value||'').trim();if(val.length>60){toast('个性签名最多 60 字');break}await act('profileUpdate',{bio:val});if(page==='profile')await loadProfilePage();break}case'bubbleSkinPick':await act('profileUpdate',{bubbleSkin:v});applyBubbleSkin();render();showBubbleStudio();break;case'bubbleMixToggle':await act('profileUpdate',{bubbleMix:d.bubbleMix===false});showBubbleStudio();break;case'bubbleRangeSet':if(v!=='full'&&v!=='top')break;d.bubbleRange=v;applyBubbleRange();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();else if(page==='settings')render();await act('profileUpdate',{bubbleRange:v});applyBubbleRange();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();break;case'bubbleDensitySet':if(!BUBBLE_DENSITY_CONF[v])break;await savePrefs({bubbleDensity:v});applyBubbleDensity();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();else if(page==='settings')render();break;
    case'bubbleEnableToggle':if(bubbleDensityMode()==='off')await savePrefs({bubbleOff:false});else await savePrefs({bubbleDensity:'off'});applyBubbleDensity();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();else if(page==='settings')render();break;
@@ -5051,7 +5218,7 @@ addEventListener('storage',e=>{
 addEventListener('focus',()=>{pullExternalLook(false)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)pullExternalLook(false)});
 setInterval(()=>{if(user&&d&&!document.hidden)pullExternalLook(false)},3500);
-lookSyncStamp=lookStampVal();loadMe().then(()=>{lookSyncStamp=lookStampVal()}).catch(()=>{});
+lookSyncStamp=lookStampVal();loadMe().then(()=>{lookSyncStamp=lookStampVal()}).catch(e=>{window.__loadMeErrors=(window.__loadMeErrors||0)+1;console.error('loadMe failed',e);try{renderErrorState()}catch{}try{initWeatherForUser()}catch{}try{toast('页面初始化遇到问题，请点击重新加载本页')}catch{}});
 
 // Gallery filtering and full-size 3D preview, independent of gameplay state.
 function filterDex(){const q=$('dexSearch')?.value.trim().toLowerCase()||'',r=$('dexRarity')?.value||'';document.querySelectorAll('[data-dex-index]').forEach(el=>{const p=species[+el.dataset.dexIndex];el.hidden=!( (!r||p.rarity===r)&&(!q||(p.name+p.title+p.rarity).toLowerCase().includes(q)) );});}
@@ -5138,7 +5305,7 @@ function wxNormalizeWeather(data){
   hourly
  });
 }
-function wxTimeout(p,ms){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(Error('天气请求超时')),ms))])}
+function wxTimeout(p,ms){let id=0;const t=new Promise((_,rej)=>{id=setTimeout(()=>rej(Error('天气请求超时')),ms)});return Promise.race([p,t]).finally(()=>{clearTimeout(id)})}
 async function wxFetchOpenMeteo(lat,lon,cityLabel){
  const url='https://api.open-meteo.com/v1/forecast?latitude='+Number(lat).toFixed(4)+'&longitude='+Number(lon).toFixed(4)+'&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,precipitation,wind_speed_10m,is_day&hourly=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=2&timezone=Asia%2FShanghai';
  const r=await wxTimeout(fetch(url,{cache:'no-store'}),6500);
@@ -5220,18 +5387,48 @@ function ensureWxTopPill(){
  }
  return el;
 }
+let wxRetryCount=0,wxRetryTimer=0,wxLastCityKey='';
+function wxCityLabel(){
+ const wc=wxCityName();
+ if(wc!=='自动定位')return wc;
+ const dc=wxState.data&&wxState.data.city;
+ if(dc&&dc!=='自动定位')return dc;
+ return wxState.error?'定位失败':'定位中';
+}
+function wxFarmChipInnerHtml(owned){
+ const dat=wxState.data,kind=dat?wxState.kind:'cloud',isDay=dat?dat.isDay!==false:true,temp=(dat&&wxState.temp!==null&&wxState.temp!==undefined)?Math.round(Number(wxState.temp))+'°':'--';
+ const label=wxState.loading&&!dat?'同步天气中':(dat?wxState.label:(wxState.error?'点击重试天气':'同步天气中'));
+ return `<span class="fw-icon">${wxPixelIcon(kind,22,'#3f7fd9',isDay)}</span><div><b>${esc(wxCityLabel())} ${temp} · ${esc(label)}</b><small>现有 ${owned} 块地 · 萌宠自由放养中</small></div>`;
+}
+function syncFarmWeatherChip(){
+ try{
+  const chips=document.querySelectorAll('[data-farm-weather-chip]');
+  if(!chips.length||!d)return;
+  const owned=Array.isArray(d.garden)?d.garden.length:0;
+  chips.forEach(el=>{const h=wxFarmChipInnerHtml(owned);if(el._chipHtml!==h){el._chipHtml=h;el.innerHTML=h}});
+ }catch(e){console.error('syncFarmWeatherChip',e)}
+}
+function wxScheduleRetry(){
+ if(wxRetryTimer||!user||!d||wxRetryCount>=3)return;
+ const delays=[12000,30000,60000],ms=delays[Math.min(wxRetryCount,delays.length-1)],seq=wxReqSeq,u0=user;
+ wxRetryCount++;
+ wxRetryTimer=setTimeout(()=>{wxRetryTimer=0;if(user===u0&&seq===wxReqSeq&&!document.hidden&&wxState.error)refreshWeather(true)},ms);
+}
+
 function renderWxPill(){
  const el=ensureWxTopPill();if(!el)return;
  if(!user||!d){el.hidden=true;return}
  el.hidden=false;
  const wm=d.weatherFx&&d.weatherFx!=='auto'?d.weatherFx:'';
- const modeTag=wm==='off'?'氛围关':(wm?'演示':'');
+ const modeTag=wm==='off'?'氛围关':(wm?'氛围':'');
  const tempTxt=(wxState.temp!==null&&wxState.temp!==undefined&&wxState.data)?Math.round(Number(wxState.temp))+'°':'--';
  const label=wxState.loading&&!wxState.data?'同步中':(wxState.data?wxState.label:(wxState.error?'点击重试':'同步中'));
  const isDay=wxState.data?wxState.data.isDay!==false:true;
  const iconKind=wxState.data?wxState.kind:'cloud';
- el.innerHTML=`${wxPixelIcon(iconKind,20,'#3f7fd9',isDay)}<span class="wx-p-city">${esc(wxState.city||'北京')}</span><b class="wx-p-temp">${tempTxt}</b><span class="wx-p-label">${esc(label)}</span>${modeTag?`<em class="wx-p-mode">${modeTag}</em>`:''}`;
+ const inner=`${wxPixelIcon(iconKind,20,'#3f7fd9',isDay)}<span class="wx-p-city">${esc(wxCityLabel())}</span><b class="wx-p-temp">${tempTxt}</b><span class="wx-p-label">${esc(label)}</span>${modeTag?`<em class="wx-p-mode">${modeTag}</em>`:''}`;
+ if(el._wxHtml!==inner){el._wxHtml=inner;el.innerHTML=inner}
  el.title='点击查看实时天气、逐小时预报与天气氛围'+(wxState.error?('（'+wxState.error+'）'):'');
+ syncFarmWeatherChip();
 }
 function wxFloatHidden(){
  try{return localStorage.getItem('fpWxFloatHidden_'+(user||''))==='1'}catch{return false}
@@ -5250,10 +5447,10 @@ function renderWxFloat(){
  const kind=dat?wxState.kind:'sun',isDay=dat?dat.isDay!==false:true;
  const cls=wxHeroClass(kind,isDay);
  const tempTxt=dat&&wxState.temp!==null?Math.round(Number(wxState.temp))+'°':'--';
- const city=wxState.city||wxCityName()||'北京';
- const label=wxState.loading&&!dat?'同步中':(dat?wxState.label:'同步天气');
+ const city=wxCityLabel();
+ const label=wxState.loading&&!dat?'同步中':(dat?wxState.label:(wxState.error?'点击重新同步':'同步天气'));
  const high=dat?dat.high:0,low=dat?dat.low:0;
- const html=`${dat?`<span class="wx-f-hl">最高 ${high}° 最低 ${low}°</span>`:'<span class="wx-f-hl">正在获取天气数据</span>'}`;
+ const html=`${dat?`<span class="wx-f-hl">最高 ${high}° 最低 ${low}°</span>`:`<span class="wx-f-hl">${wxState.error?'同步未成功，点击重试':'正在同步天气数据'}</span>`}`;
  const inner=`<button type="button" class="wx-f-close" data-wx-float-close aria-label="关闭桌面天气小卡" title="关闭天气小卡"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
  <div class="wx-f-city">${esc(city)}</div>
  <div class="wx-f-main"><div class="wx-f-temp">${tempTxt}</div><div class="wx-f-ico">${wxSkyIcon(kind,36,'#ffffff',isDay)}</div></div>
@@ -5304,7 +5501,7 @@ function renderWxFloat(){
     toast('桌面天气小卡已隐藏，可在天气面板重新开启');
     return;
    }
-   openWeatherDialog();
+   if(wxState.error&&!wxState.data)refreshWeather(true);openWeatherDialog();
   });
   el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openWeatherDialog()}});
   document.body.appendChild(el);
@@ -5312,20 +5509,31 @@ function renderWxFloat(){
   if(el._wxHtml!==inner){el.innerHTML=inner;el._wxHtml=inner}
  }
  const wasDrag=el.classList.contains('is-dragging');
- el.className='wx-float '+cls+(wasDrag?' is-dragging':'');
+ const wcls='wx-float '+cls+(wasDrag?' is-dragging':'');if(el.className!==wcls)el.className=wcls;
 }
 
 async function refreshWeather(force=false){
  if(!user||!d)return;
- const ck=wxCacheKey();
+ const ck=wxCacheKey();wxLastCityKey=ck;
  if(!force){
   try{
    const raw=sessionStorage.getItem('fpWxCache_'+user+'_'+ck);
-   if(raw){const x=JSON.parse(raw);if(x&&x.data&&Date.now()-Number(x.at||0)<600000){wxApplyWeatherData(x.data,Number(x.at));renderWxPill();applyWxFx();const dlg=$('weatherDialog');if(dlg&&dlg.open)renderWxDialogBody();return}}
+   if(raw){
+    const x=JSON.parse(raw);
+    if(x&&x.data&&Date.now()-Number(x.at||0)<600000){
+     if(wxRetryTimer){clearTimeout(wxRetryTimer);wxRetryTimer=0}
+     wxRetryCount=0;wxState.loading=false;wxApplyWeatherData(x.data,Number(x.at));
+     renderWxPill();applyWxFx();renderWxFloat();
+     const dlg=$('weatherDialog');if(dlg&&dlg.open)renderWxDialogBody();
+     return;
+    }
+   }
   }catch{}
  }
  if(wxState.loading)return;
- wxState.loading=true;wxState.error='';renderWxPill();const od=$('weatherDialog');if(od&&od.open)renderWxDialogBody();
+ wxState.loading=true;wxState.error='';wxState.city=wxCityLabel();
+ renderWxPill();renderWxFloat();
+ const od=$('weatherDialog');if(od&&od.open)renderWxDialogBody();
  const seq=++wxReqSeq,u0=user;
  try{
   const wc=wxCityName(),geo=(wc==='自动定位'&&wxValidGeo(d.weatherGeo))?d.weatherGeo.trim():'';
@@ -5340,16 +5548,21 @@ async function refreshWeather(force=false){
    let lat,lon,label;
    if(geo){const parts=geo.split(',').map(Number);lat=parts[0];lon=parts[1];label=wxNearestCityLabel(lat,lon)}
    else{const c=WX_CITY_COORDS[cityName]||WX_CITY_COORDS['北京'];lat=c[0];lon=c[1];label=cityName}
-   data=await wxFetchOpenMeteo(lat,lon,label);
+   data=await wxTimeout(wxFetchOpenMeteo(lat,lon,label),7000);
   }
   if(user!==u0||seq!==wxReqSeq)return;
   wxApplyWeatherData(data,Date.now());
+  wxRetryCount=0;if(wxRetryTimer){clearTimeout(wxRetryTimer);wxRetryTimer=0}
   try{sessionStorage.setItem('fpWxCache_'+user+'_'+ck,JSON.stringify({at:wxState.updatedAt,data}))}catch{}
  }catch(e){
-  if(user===u0){wxState.error=(e&&e.message)||'天气同步失败';if(!wxState.data){wxState.kind='cloud';wxState.label='暂不可用'}}
+  if(user===u0&&seq===wxReqSeq){
+   wxState.error=(e&&e.message)||'天气同步失败';
+   if(!wxState.data){wxState.kind='cloud';wxState.label='暂不可用'}
+   wxScheduleRetry();
+  }
  }finally{
-  if(user===u0){
-   wxState.loading=false;renderWxPill();applyWxFx();
+  if(user===u0&&seq===wxReqSeq){
+   wxState.loading=false;renderWxPill();applyWxFx();renderWxFloat();
    const dlg=$('weatherDialog');if(dlg&&dlg.open)renderWxDialogBody();
   }
  }
@@ -5380,12 +5593,12 @@ function ensureWxSkyLayer(){
 
 function wxResizeFx(){
  ensureWxSkyLayer();
- const w=window.innerWidth||1280,h=window.innerHeight||800,dpr=Math.min(2,window.devicePixelRatio||1);
+ const w=window.innerWidth||1280,h=window.innerHeight||800,sc=Math.max(0.5,Math.min(1,1600/w,1100/h)),pw=Math.max(1,Math.round(w*sc)),ph=Math.max(1,Math.round(h*sc));
  for(const c of [wxFxCanvas,wxFxBgCanvas]){
   if(!c)continue;
-  const pw=Math.round(w*dpr),ph=Math.round(h*dpr);
   if(c.width!==pw||c.height!==ph){c.width=pw;c.height=ph}
  }
+ wxFxLoop._lastBg=0;
 }
 
 function wxSeedParts(kind,isNight){
@@ -5412,7 +5625,6 @@ function applyWxFx(){
  if(!document.body)return;
  ensureWxSkyLayer();
  const body=document.body,clsList=['wx-sky-sun','wx-sky-cloud','wx-sky-rain','wx-sky-snow','wx-sky-storm','wx-sky-fog','wx-sky-night'];
- body.classList.remove(...clsList);
  let on=false,skyKind='sun',isNight=false;
  if(user&&d){
   const m=(d.weatherFx&&WX_FX_OPTIONS.some(o=>o[0]===d.weatherFx))?d.weatherFx:'auto';
@@ -5422,106 +5634,130 @@ function applyWxFx(){
    if(m==='auto')isNight=wxState.data?wxState.data.isDay===false:false;
   }
  }
- body.classList.toggle('wx-sky-on',on);
- if(on){
-  body.classList.add('wx-sky-'+skyKind);
-  if(isNight&&(skyKind==='sun'||skyKind==='cloud'))body.classList.add('wx-sky-night');
- }
+ if(body.classList.contains('wx-sky-on')!==on)body.classList.toggle('wx-sky-on',on);
+ const wantList=on?['wx-sky-'+skyKind]:[];if(on&&isNight&&(skyKind==='sun'||skyKind==='cloud'))wantList.push('wx-sky-night');
+ const wantSet=new Set();for(const s of wantList)for(const k of s.split(' '))if(k)wantSet.add(k);
+ for(const c of clsList){const want=wantSet.has(c);if(body.classList.contains(c)!==want)body.classList.toggle(c,want)}
+ try{applyDailyPageBg()}catch{}
  const key=on?(skyKind+(isNight?'|n':'|d')):'off';
  if(!on){
-  wxFxKindNow='off';wxFxParts=[];
+  wxFxKindNow='off';wxFxParts=[];wxFxLoop._lastBg=0;
   if(wxFxRaf){cancelAnimationFrame(wxFxRaf);wxFxRaf=0}
   for(const cv of [wxFxCanvas,wxFxBgCanvas]){
    if(cv){const cx=cv.getContext('2d');if(cx)cx.clearRect(0,0,cv.width,cv.height);cv.style.display='none'}
   }
   return;
  }
- if(wxFxCanvas)wxFxCanvas.style.display='block';
+ const fgActive=skyKind==='snow'||skyKind==='rain'||skyKind==='storm';
+ if(wxFxCanvas)wxFxCanvas.style.display=fgActive?'block':'none';
  if(wxFxBgCanvas)wxFxBgCanvas.style.display='block';
  wxResizeFx();
  if(wxFxKindNow!==key||!wxFxParts.length){
   wxFxKindNow=key;
   wxFxParts=wxSeedParts(skyKind,isNight);
   wxFlash=0;wxNextFlash=6+Math.random()*7;
+  for(const cv of [wxFxCanvas,wxFxBgCanvas]){if(cv){const cx=cv.getContext('2d');if(cx)cx.clearRect(0,0,cv.width,cv.height)}}
  }
  wxFxLastT=performance.now();
+ wxFxLoop._lastBg=0;
  if(!wxFxRaf)wxFxRaf=requestAnimationFrame(wxFxLoop);
 }
 
+const wxSpriteCache=new Map();
+function wxGlowSprite(key,rgb){
+ const ck=key+'|'+rgb;
+ if(wxSpriteCache.has(ck))return wxSpriteCache.get(ck);
+ const c=document.createElement('canvas');c.width=256;c.height=256;
+ const ctx=c.getContext('2d'),g=ctx.createRadialGradient(128,128,3,128,128,128);
+ g.addColorStop(0,'rgba('+rgb+',1)');g.addColorStop(0.45,'rgba('+rgb+',0.5)');g.addColorStop(1,'rgba('+rgb+',0)');
+ ctx.fillStyle=g;ctx.fillRect(0,0,256,256);
+ wxSpriteCache.set(ck,c);return c;
+}
+function wxSnowSprite(){
+ if(wxSpriteCache.has('snow'))return wxSpriteCache.get('snow');
+ const c=document.createElement('canvas');c.width=32;c.height=32;
+ const ctx=c.getContext('2d'),g=ctx.createRadialGradient(16,16,0,16,16,16);
+ g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(0.42,'rgba(255,255,255,0.98)');g.addColorStop(0.6,'rgba(255,255,255,0.4)');g.addColorStop(1,'rgba(255,255,255,0)');
+ ctx.fillStyle=g;ctx.fillRect(0,0,32,32);
+ wxSpriteCache.set('snow',c);return c;
+}
 function wxFxLoop(t){
  if(!document.body||!document.body.classList.contains('wx-sky-on')){wxFxRaf=0;return}
  if(!wxFxCanvas||!wxFxBgCanvas||!wxFxCanvas.isConnected||!wxFxBgCanvas.isConnected)ensureWxSkyLayer();
  const fg=wxFxCanvas,bg=wxFxBgCanvas;
  if(!fg||!bg){wxFxRaf=0;return}
  const w=window.innerWidth||1280,h=window.innerHeight||800;
- const prep=c=>{const ctx=c.getContext('2d');ctx.setTransform(c.width/w,0,0,c.height/h,0,0);ctx.clearRect(0,0,w,h);return ctx};
- const fgCtx=prep(fg),bgCtx=prep(bg);
- const dt=Math.min(0.05,Math.max(0.001,(t-(wxFxLastT||t))/1000)),nowSec=t/1000;
+ const isSnow=document.body.classList.contains('wx-sky-snow'),isRain=document.body.classList.contains('wx-sky-rain'),isStorm=document.body.classList.contains('wx-sky-storm');
+ const bgOnly=!isSnow&&!isRain&&!isStorm;
+ if(bgOnly&&wxFxLoop._lastBg&&t-wxFxLoop._lastBg<31){wxFxRaf=requestAnimationFrame(wxFxLoop);return}
+ wxFxLoop._lastBg=t;
+ const dt=Math.min(0.06,Math.max(0.001,(t-(wxFxLastT||t))/1000)),nowSec=t/1000;
  wxFxLastT=t;
+ const prep=c=>{const ctx=c.getContext('2d');ctx.setTransform(c.width/w,0,0,c.height/h,0,0);ctx.clearRect(0,0,w,h);return ctx};
  const parts=wxFxParts,isNight=document.body.classList.contains('wx-sky-night');
- if(document.body.classList.contains('wx-sky-snow')){
-  const ctx=fgCtx;
+ if(isSnow){
+  const ctx=prep(fg),sp=wxSnowSprite();
   for(const p of parts){
    p.y+=p.vy*dt;p.x+=(p.vx+Math.sin(nowSec*0.9+p.ph)*20)*dt;
    if(p.y>h+8){p.y=-8;p.x=Math.random()*w}
    if(p.x>w+10)p.x=-8;if(p.x<-10)p.x=w+8;
-   ctx.fillStyle='rgba(255,255,255,'+(p.a*0.24).toFixed(3)+')';
-   ctx.beginPath();ctx.arc(p.x,p.y,p.r*2.05,0,Math.PI*2);ctx.fill();
-   ctx.fillStyle='rgba(255,255,255,'+Math.min(1,p.a+0.2).toFixed(3)+')';
-   ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();
+   ctx.globalAlpha=Math.min(1,p.a+0.12);
+   const s=p.r*4.8;ctx.drawImage(sp,p.x-s/2,p.y-s/2,s,s);
   }
- }else if(document.body.classList.contains('wx-sky-rain')||document.body.classList.contains('wx-sky-storm')){
-  const ctx=fgCtx;
-  ctx.lineCap='round';ctx.lineWidth=1.45;
+  ctx.globalAlpha=1;
+ }else if(isRain||isStorm){
+  const ctx=prep(fg);
+  ctx.lineCap='round';ctx.lineWidth=1.45;ctx.strokeStyle='rgba(216,236,255,0.55)';
+  ctx.beginPath();
   for(const p of parts){
    p.y+=p.vy*dt;p.x+=p.vx*dt;
    if(p.y>h+30){p.y=-30-Math.random()*40;p.x=Math.random()*(w+160)}
    if(p.x<-30)p.x+=w+60;
-   ctx.strokeStyle='rgba(216,236,255,'+(p.a+0.12).toFixed(3)+')';
-   ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x+p.vx*0.034,p.y+p.vy*0.034);ctx.stroke();
+   ctx.moveTo(p.x,p.y);ctx.lineTo(p.x+p.vx*0.034,p.y+p.vy*0.034);
   }
-  if(document.body.classList.contains('wx-sky-storm')){
+  ctx.stroke();
+  if(isStorm){
+   const bctx=prep(bg);
    wxNextFlash-=dt;
    if(wxNextFlash<=0){wxFlash=1;wxNextFlash=7+Math.random()*10}
-   if(wxFlash>0){wxFlash=Math.max(0,wxFlash-dt*3.6);bgCtx.fillStyle='rgba(235,242,255,'+(wxFlash*0.12).toFixed(3)+')';bgCtx.fillRect(0,0,w,h)}
+   if(wxFlash>0){wxFlash=Math.max(0,wxFlash-dt*3.6);bctx.fillStyle='rgba(235,242,255,'+wxFlash*0.12+')';bctx.fillRect(0,0,w,h)}
   }
  }else if(document.body.classList.contains('wx-sky-cloud')){
-  const ctx=bgCtx;
+  const ctx=prep(bg),sp=wxGlowSprite('cloud','255,255,255');
   for(const p of parts){
    p.x+=p.vx*dt;if(p.x-p.rx>w+40)p.x=-p.rx-30;
-   const g=ctx.createRadialGradient(0,0,4,0,0,p.rx);
-   g.addColorStop(0,'rgba(255,255,255,'+p.a.toFixed(3)+')');g.addColorStop(1,'rgba(255,255,255,0)');
-   ctx.save();ctx.translate(p.x,p.y);ctx.scale(1,p.ry/p.rx);
-   ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,p.rx,0,Math.PI*2);ctx.fill();ctx.restore();
+   ctx.globalAlpha=Math.min(1,p.a*1.35);
+   ctx.drawImage(sp,p.x-p.rx,p.y-p.ry,p.rx*2,p.ry*2);
   }
+  ctx.globalAlpha=1;
  }else if(document.body.classList.contains('wx-sky-fog')){
-  const ctx=bgCtx;
+  const ctx=prep(bg),sp=wxGlowSprite('fog','246,250,255');
   for(const p of parts){
-   p.off+=p.vx*dt;const cx=((p.off%w)+w)%w;
+   p.off+=p.vx*dt;const cx=((p.off%w)+w)%w,rw=p.w*0.55,rh=rw*0.58;
    for(const ox of [cx-w,cx,cx+w]){
-    const g=ctx.createRadialGradient(ox,p.y,10,ox,p.y,p.w*0.55);
-    g.addColorStop(0,'rgba(246,250,255,'+(p.a*1.4).toFixed(3)+')');g.addColorStop(1,'rgba(246,250,255,0)');
-    ctx.fillStyle=g;ctx.beginPath();ctx.arc(ox,p.y,p.w*0.55,0,Math.PI*2);ctx.fill();
+    if(ox+rw<0||ox-rw>w)continue;
+    ctx.globalAlpha=Math.min(1,p.a*1.5);
+    ctx.drawImage(sp,ox-rw,p.y-rh,rw*2,rh*2);
    }
   }
+  ctx.globalAlpha=1;
  }else if(document.body.classList.contains('wx-sky-sun')&&isNight){
-  const ctx=bgCtx;
+  const ctx=prep(bg),sp=wxGlowSprite('star','235,244,255');
   for(const p of parts){
-   const a=0.35+0.4*(0.5+0.5*Math.sin(nowSec*1.4+p.ph));
-   ctx.fillStyle='rgba(235,244,255,'+a.toFixed(3)+')';
-   ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();
+   ctx.globalAlpha=0.35+0.4*(0.5+0.5*Math.sin(nowSec*1.4+p.ph));
+   const s=p.r*5;ctx.drawImage(sp,p.x-s/2,p.y-s/2,s,s);
   }
+  ctx.globalAlpha=1;
  }else{
-  const ctx=bgCtx;
+  const ctx=prep(bg),sp=wxGlowSprite('mote','255,255,255');
   for(const p of parts){
    p.x+=p.vx*dt;p.y+=p.vy*dt;
    if(p.y<-12){p.y=h+10;p.x=Math.random()*w}
    if(p.x>w+12)p.x=-10;if(p.x<-12)p.x=w+10;
-   const a=p.a*(0.65+0.35*Math.sin(nowSec*1.2+p.ph));
-   const g=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r*3);
-   g.addColorStop(0,'rgba(255,255,255,'+a.toFixed(3)+')');g.addColorStop(1,'rgba(255,255,255,0)');
-   ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y,p.r*3,0,Math.PI*2);ctx.fill();
+   ctx.globalAlpha=p.a*(0.65+0.35*Math.sin(nowSec*1.2+p.ph));
+   const s=p.r*6;ctx.drawImage(sp,p.x-s/2,p.y-s/2,s,s);
   }
+  ctx.globalAlpha=1;
  }
  wxFxRaf=requestAnimationFrame(wxFxLoop);
 }
@@ -5648,11 +5884,14 @@ function wxLocateNow(){
  },{timeout:8000,maximumAge:600000});
 }
 function resetWeatherForAccount(){
+ if(wxRetryTimer){clearTimeout(wxRetryTimer);wxRetryTimer=0}
+ wxRetryCount=0;wxLastCityKey='';
  wxState={data:null,kind:'sun',temp:null,label:'同步中',city:'北京',loading:false,locating:false,error:'',updatedAt:0};
  wxReqSeq++;
  wxFxParts=[];wxFxKindNow='off';wxFlash=0;
  if(wxFxRaf){cancelAnimationFrame(wxFxRaf);wxFxRaf=0}
  if(document.body)document.body.classList.remove('wx-sky-on','wx-sky-sun','wx-sky-cloud','wx-sky-rain','wx-sky-snow','wx-sky-storm','wx-sky-fog','wx-sky-night');
+ try{applyDailyPageBg()}catch{}
  if(wxSkyLayerEl){wxSkyLayerEl.remove();wxSkyLayerEl=null}
  const oldFg=$('weatherFxLayer');if(oldFg)oldFg.remove();
  wxFxCanvas=null;wxFxBgCanvas=null;
@@ -5661,22 +5900,25 @@ function resetWeatherForAccount(){
  const dlg=$('weatherDialog');if(dlg&&dlg.open)dlg.close();
 }
 function initWeatherForUser(){
- wxState={data:null,kind:'sun',temp:null,label:'同步中',city:wxCityName()==='自动定位'?'北京':wxCityName(),loading:false,locating:false,error:'',updatedAt:0};
+ if(wxRetryTimer){clearTimeout(wxRetryTimer);wxRetryTimer=0}
+ wxRetryCount=0;wxReqSeq++;
+ wxState={data:null,kind:'sun',temp:null,label:'同步中',city:wxCityName()==='自动定位'?'定位中':wxCityName(),loading:false,locating:false,error:'',updatedAt:0};
+ wxLastCityKey=wxCacheKey();
  renderWxPill();
  applyWxFx();
  renderWxFloat();
  refreshWeather(false);
- if(!wxTimer)wxTimer=setInterval(()=>{if(user&&d){refreshWeather(false);applyWxFx();renderWxFloat()}},600000);
+ if(!wxTimer)wxTimer=setInterval(()=>{if(user&&d){try{const ck=wxCacheKey();if(ck!==wxLastCityKey){wxLastCityKey=ck;refreshWeather(true);return}}catch{}refreshWeather(false);applyWxFx();renderWxFloat()}},600000);
  if(!initWeatherForUser._visBound){
   initWeatherForUser._visBound=true;
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&user&&d){applyWxFx();renderWxFloat()}});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&user&&d){if(wxState.error||!wxState.data)refreshWeather(true);else{applyWxFx();renderWxFloat()}}});
   addEventListener('resize',()=>{if(document.body&&document.body.classList.contains('wx-sky-on')){wxResizeFx();wxFxParts=wxSeedParts(wxEffectiveFx(),wxState.data?wxState.data.isDay===false:false)}});
  }
 }
 function studioUrl(petId){
  let p=null;
  if(d&&Array.isArray(d.pets)){
-  const list=d.pets.filter(x=>!x.archived);
+  const list=safePets().filter(x=>!x.archived);
   if(petId)p=list.find(x=>x.id===petId)||null;
   if(!p&&page==='room'&&typeof roomHeroPetId!=='undefined'&&roomHeroPetId)p=list.find(x=>x.id===roomHeroPetId)||null;
   if(!p&&page==='shop'&&shopPet)p=list.find(x=>x.id===shopPet)||null;
@@ -5694,7 +5936,7 @@ function syncStudioLinks(){
  document.querySelectorAll('a[href*="/models-demo.html"]').forEach(a=>{
   let explicit=null;
   try{explicit=new URL(a.getAttribute('href')||'',location.origin).searchParams.get('petId')}catch{}
-  a.href=studioUrl(explicit||undefined);
+  try{a.href=studioUrl(explicit||undefined)}catch(e){console.error('studioUrl',e)}
  });
 }
 
@@ -5742,7 +5984,7 @@ function showcaseBgId(){
   }
  }catch{}
  if(stageBgMode()==='shop'&&d){
-  const list=d.pets||[],p=list.find(x=>x.id===choice&&!x.archived)||list.find(x=>!x.archived);
+  const list=safePets(),p=list.find(x=>x.id===choice&&!x.archived)||list.find(x=>!x.archived);
   return (p&&p.background)||'default';
  }
  if(uiBgRawValue(pg)!=='off'){const ui=resolveUiBgScene(uiBgRawValue(pg));if(ui)return ui}
@@ -5750,12 +5992,13 @@ function showcaseBgId(){
 }
 function popStageBgId(){return showcaseBgId()}
 function syncShowcaseScenes(){
- if(typeof showcaseBgId!=='function')return;
- const sbg=showcaseBgId(),lbl=uiBgSceneLabel(sbg);
- document.querySelectorAll('canvas.pp-stage-canvas[data-live-scene],canvas.dhx-mini-stage-canvas[data-live-scene]').forEach(c=>{c.dataset.liveScene=sbg});
- document.querySelectorAll('[data-pp-bg-label]').forEach(el=>{el.textContent='明星舞台 · '+lbl});
- document.querySelectorAll('[data-dhx-bg-label]').forEach(el=>{el.textContent='舞台背景 · '+lbl});
-
+ try{
+  if(typeof showcaseBgId!=='function')return;
+  const sbg=showcaseBgId(),lbl=uiBgSceneLabel(sbg);
+  document.querySelectorAll('canvas.pp-stage-canvas[data-live-scene],canvas.dhx-mini-stage-canvas[data-live-scene]').forEach(c=>{if(c.dataset.liveScene!==sbg)c.dataset.liveScene=sbg});
+  document.querySelectorAll('[data-pp-bg-label]').forEach(el=>{const t='明星舞台 · '+lbl;if(el.textContent!==t)el.textContent=t});
+  document.querySelectorAll('[data-dhx-bg-label]').forEach(el=>{const t='舞台背景 · '+lbl;if(el.textContent!==t)el.textContent=t});
+ }catch(e){console.error('syncShowcaseScenes',e)}
 }
 function refreshDexShowcaseDom(){
  const sc=$('dhxShowcase');if(!sc)return;
@@ -5788,7 +6031,7 @@ function loadDailyHub(force=false){
   dailyHub=x;dailyHubFetchedAt=Date.now();applyDailyPageBg();
   try{sessionStorage.setItem(dailyHubCacheKey(),JSON.stringify(x))}catch{}
   const nextId=x.bg?x.bg.id:'',nextTmr=x.tomorrowBg?x.tomorrowBg.id:'';
-  if(d&&(prevId!==nextId||prevTmr!==nextTmr)&&!document.querySelector('dialog[open]'))render();
+  if(d&&(prevId!==nextId||prevTmr!==nextTmr)&&!document.querySelector('dialog[open]')){try{render()}catch(e){console.error('dailyHub render',e)}}
   return x;
  }).catch(()=>null).finally(()=>{dailyHubPromise=null});
  return dailyHubPromise;
@@ -6204,8 +6447,8 @@ async function saveProfileEdit(){
 /* ---------- 管理者真实购买与装备（免金币、免等级、持久入库） ---------- */
 async function managerRefreshMe(){
  const me=await api('me');
- if(me&&me.data){d=me.data;serverOffset=me.serverNow-Date.now()}
- applyBubbleSkin();header();
+ if(me&&me.data){d=me.data;sanitizeClientData();serverOffset=me.serverNow-Date.now()}
+ safeRun('applyBubbleSkin',()=>applyBubbleSkin());header();
 }
 async function managerShopRequest(payload,extraNote=''){
  if(!isAdmin()){toast('此功能仅供管理者本人使用');return null}
