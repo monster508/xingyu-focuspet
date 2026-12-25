@@ -196,7 +196,7 @@ async function nativeCtl(action){
 }
 function updateNativeStatus(running,supported){
  const st=$b('wbNativeStatus');if(!st)return;
- st.textContent=supported?(running?'状态：正在你的桌面上陪伴中 ✓（自动同步网页形象与状态）':'状态：未开启（可点击下方按钮召唤）'):'当前设备非 macOS，可使用网页内陪伴';
+ st.textContent=supported?(running?'运行状态：桌面伙伴正在陪伴中（已自动同步网页形象与状态）':'运行状态：尚未开启（可点击下方按钮开启）'):'当前设备使用网页端陪伴组件';
 }
 const escH=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function previewUrl(p){const f=getFrames(p.type,p.outfit||'',p.head||'');return f&&f.urls&&f.urls.idle?f.urls.idle[0]:''}
@@ -220,15 +220,15 @@ function renderBuddyPanel(){
  const pets=(typeof d!=='undefined'&&d&&Array.isArray(d.pets))?d.pets.filter(p=>!p.archived):[];
  const inv=(typeof d!=='undefined'&&d&&Array.isArray(d.inventory))?d.inventory:[];
  const stateText=f.active?(f.running?'专注中，桌面同步倒计时':'专注暂停中，桌面同步休息'):'日常陪伴中';
- const curSummary=`当前桌面小猫：<b>${escH(pet.name)}</b>（${escH(speciesName(pet.type))}） · 衣服：${escH(itemName(pet.outfit,'无（原装）'))} · 饰品：${escH(itemName(pet.head,'无'))}`;
+ const curSummary=`当前桌面伙伴：<b>${escH(pet.name)}</b>（${escH(speciesName(pet.type))}） · 衣服：${escH(itemName(pet.outfit,'无（原装）'))} · 饰品：${escH(itemName(pet.head,'无'))}`;
  let optHtml='';
  if(buddyOpt==='switch'){
   if(pets.length){
-   optHtml=`<p class="muted">点选一只已领养的伙伴，桌面小猫就会换成它（名字与当前装扮一起切换）。</p>
+   optHtml=`<p class="muted">点选一只已领养的伙伴，即可切换桌面展示的伙伴（名称与当前装扮将同步更新）。</p>
     <div class="wb-cat-grid">${pets.map(p=>`<button type="button" class="wb-cat-card ${p.id===pet.id?'chosen':''}" data-buddy="pickPet" data-value="${escH(p.id)}"><img src="${previewUrl(p)}" alt=""><b>${escH(p.name)}</b><small>${escH(speciesName(p.type))}${p.id===pet.id?' · 当前':''}</small></button>`).join('')}</div>
     <div class="buddy-btns"><button type="button" class="soft" data-buddy="switch">下一只</button></div>`;
   }else{
-   optHtml=`<p class="muted">还没有领养伙伴，可先挑选经典桌面小猫造型：</p>
+   optHtml=`<p class="muted">当前尚未领养伙伴，可先挑选经典桌面伙伴造型：</p>
     <div class="wb-cat-grid">${CATS.map(c=>`<button type="button" class="wb-cat-card ${!ownPet&&c.id===pet.type?'chosen':''}" data-buddy="pickBreed" data-value="${c.id}"><img src="${previewUrl({type:c.id,outfit:'',head:''})}" alt=""><b>${escH(c.name)}</b><small>${escH(speciesName(c.id))}</small></button>`).join('')}</div>`;
   }
  }else{
@@ -239,7 +239,7 @@ function renderBuddyPanel(){
    const heads=typeof shopItems!=='undefined'?shopItems.filter(x=>x.kind==='head'&&fit(x)&&inv.includes(x.id)):[];
    const oopts=[`<option value="" ${!ownPet.outfit?'selected':''}>原装（不穿独立服装）</option>`].concat(outfits.map(x=>`<option value="${escH(x.id)}" ${ownPet.outfit===x.id?'selected':''} ${lv<x.level?'disabled':''}>${escH(x.name)}${lv<x.level?`（需 Lv.${x.level}）`:''}</option>`)).join('');
    const hops=[`<option value="" ${!ownPet.head?'selected':''}>不戴饰品</option>`].concat(heads.map(x=>`<option value="${escH(x.id)}" ${ownPet.head===x.id?'selected':''} ${lv<x.level?'disabled':''}>${escH(x.name)}${lv<x.level?`（需 Lv.${x.level}）`:''}</option>`)).join('');
-   optHtml=`<p class="muted">给「<b>${escH(ownPet.name)}</b>」挑选衣服与饰品，选择后立即穿上并同步到桌面小猫。</p>
+   optHtml=`<p class="muted">给「<b>${escH(ownPet.name)}</b>」挑选服装与饰品，确认选择后将立即穿戴并同步至桌面伙伴。</p>
     <div class="wb-dress-layout">
      <img class="wb-dress-prev" src="${previewUrl(ownPet)}" alt="当前装扮预览">
      <div class="wb-dress-fields">
@@ -247,26 +247,26 @@ function renderBuddyPanel(){
       <label class="wb-field">饰品（发夹/耳夹）<select id="wbHeadSelect" ${dressBusy?'disabled':''}>${hops}</select></label>
      </div>
     </div>
-    <div class="buddy-btns"><button type="button" class="outline" data-buddy="unequipAll" ${!ownPet.outfit&&!ownPet.head||dressBusy?'disabled':''}>恢复原装</button><button type="button" class="primary" data-buddy="goShop">去商店购买新装</button></div>
-    <p class="muted tiny">只列出已拥有的服装和饰品；想穿新款式可去商店试穿购买，这里也能直接给当前猫换已收藏的衣服。</p>`;
+    <div class="buddy-btns"><button type="button" class="outline" data-buddy="unequipAll" ${!ownPet.outfit&&!ownPet.head||dressBusy?'disabled':''}>恢复默认</button><button type="button" class="primary" data-buddy="goShop">去商店购买新装</button></div>
+    <p class="muted tiny">只列出已拥有的服装和饰品；如需新款式可前往商店试穿购买，此处亦支持直接更换当前伙伴已拥有的服装。</p>`;
   }else{
    optHtml=`<p class="muted">当前还没有可换装的已领养伙伴，先去学习领养一只小猫吧。</p><div class="buddy-btns"><button type="button" class="primary" data-buddy="goShop">去商店逛逛</button></div>`;
   }
  }
- $('modalContent').innerHTML=`<div class="dialog-hero resource-hero"><div><div class="eyebrow">DESKTOP BUDDY / 桌面陪伴</div><h2>桌面小猫</h2><p>换猫与换装分开设置：在下方选择「换猫」挑选桌面上的小猫，或选择「换装」给它搭配衣服和饰品。</p></div><button class="dialog-close" data-action="close" aria-label="关闭">×</button></div>
+ $('modalContent').innerHTML=`<div class="dialog-hero resource-hero"><div><div class="eyebrow">DESKTOP BUDDY / 桌面陪伴</div><h2>桌面伙伴</h2><p>伙伴切换与服装搭配分开设置：在下方选择「更换伙伴」指定桌面展示的伙伴，或选择「服装搭配」为其调整衣服与饰品。</p></div><button class="dialog-close" data-action="close" aria-label="关闭">×</button></div>
  <div class="buddy-panel">
   <section class="buddy-box">
-   <h3>系统桌面悬浮小猫（macOS 原生）</h3>
+   <h3>桌面悬浮伙伴</h3>
    <p class="buddy-status" id="wbNativeStatus">正在读取状态…</p>
-   <div class="buddy-btns"><button type="button" class="primary" data-buddy="nativeStart">召唤桌面小猫</button><button type="button" class="outline" data-buddy="nativeStop">收回桌面小猫</button><button type="button" class="soft" data-buddy="syncNow">立即同步形象</button></div>
-   <p class="muted">左键摸头、拖动换位、双击跳舞；右键菜单可换猫、和TA聊天。专注与喂食、洗澡等互动也会同步到桌面气泡与动作。</p>
+   <div class="buddy-btns"><button type="button" class="primary" data-buddy="nativeStart">开启桌面伙伴</button><button type="button" class="outline" data-buddy="nativeStop">收回桌面伙伴</button><button type="button" class="soft" data-buddy="syncNow">立即同步形象</button></div>
+   <p class="muted">交互说明：支持单击抚摸互动与按住拖动调整位置；右键菜单提供伙伴切换、聊天互动、专注陪伴等功能。专注计时与喂食、清洁等养护行为也会同步至桌面伙伴的气泡与动作。</p>
   </section>
   <div class="buddy-opt-btns" role="tablist" aria-label="桌面小猫设置选项">
-   <button type="button" class="buddy-opt-btn ${buddyOpt==='switch'?'active':''}" data-buddy="optSwitch" role="tab" aria-selected="${buddyOpt==='switch'}"><b>换猫</b><small>更换桌面上是哪只小猫</small></button>
-   <button type="button" class="buddy-opt-btn ${buddyOpt==='dress'?'active':''}" data-buddy="optDress" role="tab" aria-selected="${buddyOpt==='dress'}"><b>换装</b><small>更换衣服与头饰装扮</small></button>
+   <button type="button" class="buddy-opt-btn ${buddyOpt==='switch'?'active':''}" data-buddy="optSwitch" role="tab" aria-selected="${buddyOpt==='switch'}"><b>更换伙伴</b><small>指定桌面展示的伙伴</small></button>
+   <button type="button" class="buddy-opt-btn ${buddyOpt==='dress'?'active':''}" data-buddy="optDress" role="tab" aria-selected="${buddyOpt==='dress'}"><b>服装搭配</b><small>调整衣服与头饰装扮</small></button>
   </div>
   <section class="buddy-box buddy-opt-box" id="wbOptBox">
-   <div class="wb-now"><img src="${previewUrl(pet)}" alt="当前桌面小猫"><div><p>${curSummary}</p><p class="muted tiny">${stateText}</p></div></div>
+   <div class="wb-now"><img src="${previewUrl(pet)}" alt="当前桌面伙伴"><div><p>${curSummary}</p><p class="muted tiny">${stateText}</p></div></div>
    ${optHtml}
   </section>
   <section class="buddy-box">
@@ -281,7 +281,7 @@ function renderBuddyPanel(){
 function speciesName(t){try{return species[t].name}catch{return '小猫'}}
 function openBuddyPanel(opt){
  if(opt==='switch'||opt==='dress')buddyOpt=opt;
- const dlg=$('modal');dlg.classList.remove('care-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
+ const dlg=$('modal');dlg.classList.remove('care-dialog','resource-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
  renderBuddyPanel();
  if(!dlg.open)dlg.showModal();
 }
@@ -358,7 +358,7 @@ document.addEventListener('click',e=>{
 function mountEntry(){
  const sb=document.querySelector('.side-bottom');
  if(sb&&!$('deskBuddyEntry')){
-  const btn=document.createElement('button');btn.id='deskBuddyEntry';btn.className='nav-extra';btn.type='button';btn.textContent='桌面小猫';
+  const btn=document.createElement('button');btn.id='deskBuddyEntry';btn.className='nav-extra';btn.type='button';btn.textContent='桌面伙伴';
   sb.insertBefore(btn,sb.firstChild);
  }
 }

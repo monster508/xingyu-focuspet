@@ -3527,3 +3527,16 @@ dialog#modal.resource-dialog::backdrop{background:rgba(86,70,46,.26);backdrop-fi
  .rh-foot{padding:12px 14px 14px}
  .rh-foot-btns{width:100%;justify-content:flex-end}
 }
+
+
+/* Task 25: 图标满幅填充与像素图标占比优化 */
+.brand .logo.app-icon{width:52px;height:52px;padding:0;border:2px solid #f0dfc1;border-radius:15px;background:#fff6ea;box-sizing:border-box;display:block;object-fit:cover;overflow:hidden;box-shadow:0 4px 0 #efe2cb;flex:none}
+.auth-brand .logo.app-icon{width:50px;height:50px}
+.about-logo{width:48px;height:48px;border-radius:14px;padding:0;border:2px solid #f0dfc1;background:#fff6ea;object-fit:cover;display:block;box-shadow:0 3px 0 #f2e5cf}
+.intro-brand-top img{padding:0;border:2px solid #f0dfc1;border-radius:14px;object-fit:cover;background:#fff6ea;image-rendering:auto}
+.intro-ic{flex:0 0 42px;width:42px;height:42px;border-radius:13px}
+.intro-ic img{width:33px;height:33px}
+@media(max-width:780px){
+ .brand .logo.app-icon{width:44px;height:44px;border-radius:13px}
+ .intro-brand-top img{width:42px;height:42px}
+}
