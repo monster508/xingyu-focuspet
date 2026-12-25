@@ -401,7 +401,7 @@ def _atomic_write(dest,blob):
  tmp=dest.with_name(dest.name+f'.tmp.{os.getpid()}.{threading.get_ident()}')
  with open(tmp,'wb') as fh:fh.write(blob)
  os.replace(tmp,dest)
-DESKTOP_LOOK_REV='082'
+DESKTOP_LOOK_REV='083'
 def _desktop_look_raw(pt,slot,head):
  pt=int(pt);s=str(slot or '')[:32];h=str(head or '')[:32]
  raw=f'{"e2|" if pt==0 else ""}{pt}|{s}|{h}'+(f'|r{DESKTOP_LOOK_REV}' if (s or h) else '')
@@ -427,51 +427,10 @@ def _desktop_dedup_briefs(briefs):
 def _desktop_pets_brief(pets):
  return _desktop_dedup_briefs([_desktop_brief(p) for p in (pets or []) if not p.get('archived')][:32])
 def sync_desktop_from_data(d,pet_id=None,uid=None):
- st,fr=_desktop_paths()
- with _desktop_lock:
-  prev={}
-  try:prev=json.loads(st.read_text(encoding='utf-8'))
-  except Exception:prev={}
-  act_s=d.get('active')
-  live_pets=_desktop_pets_brief(d.get('pets',[]))
-  q=None
-  if pet_id:q=next((p for p in d.get('pets',[]) if p.get('id')==pet_id and not p.get('archived')),None)
-  bp=d.get('buddyPetId')
-  if not q and bp:q=next((p for p in d.get('pets',[]) if p.get('id')==bp and not p.get('archived')),None)
-  if not q and act_s:q=next((p for p in d.get('pets',[]) if p.get('id')==act_s.get('choice') and not p.get('archived')),None)
-  prev_pet=prev.get('pet') or {}
-  if not q:
-   q=next((p for p in d.get('pets',[]) if not p.get('archived') and p.get('type')==prev_pet.get('type') and p.get('name')==prev_pet.get('name')),None)
-  if not q and live_pets:q=next((p for p in d['pets'] if p.get('id')==live_pets[0]['id']),None)
-  if not q:return
-  pt=int(q.get('type') or 0)
-  if pt not in (0,1,2,3,4,5,6,12):return
-  slot=str(q.get('outfit') or '')[:32];head=str(q.get('head') or '')[:32]
-  dir_name=_desktop_dir_name(pt,slot,head)
-  fdir=fr/dir_name
-  same_look=(prev_pet.get('type')==pt and prev_pet.get('outfit','')==slot and prev_pet.get('head','')==head)
-  prev_fdir=str(prev.get('frameDir') or '')
-  if _desktop_has_frames(fdir,pt):
-   use_key=dir_name;use_dir=str(fdir.resolve())
-  elif same_look and prev_fdir and Path(prev_fdir).is_dir():
-   use_key=str(prev.get('lookKey') or dir_name);use_dir=prev_fdir
-  else:
-   use_key=_desktop_dir_name(pt,'','')
-   use_dir=str((fr/use_key).resolve())
-  care_log=q.get('careLog') or []
-  last_care=care_log[-1] if care_log else {}
-  prev_care=prev.get('care') or {}
-  care_time=float(last_care.get('time') or 0)
-  if same_look and prev_care.get('time')==care_time:care_kind=prev_care.get('kind','')
-  else:care_kind=str(last_care.get('kind') or '')
-  if act_s:
-   el=float(act_s.get('elapsed') or 0)+(max(0,now()-act_s['started'])/1000.0 if act_s.get('started') else 0)
-   focus=dict(active=True,running=bool(act_s.get('started')),mode=str(act_s.get('mode') or 'down'),elapsed=el,target=float(act_s.get('target') or 0),subject=str(act_s.get('subject') or '')[:24])
-  else:focus=dict(active=False,running=False,mode='down',elapsed=0,target=0,subject='')
-  payload=dict(version=1,updatedAt=now(),lookKey=use_key,frameDir=use_dir,
-   pet=dict(id=str(q.get('id') or '')[:40],type=pt,name=str(q.get('name') or '')[:16],outfit=slot,head=head),
-   focus=focus,care=dict(kind=care_kind,time=care_time),hint=prev.get('hint'),pets=live_pets or prev.get('pets') or [],uid=str(uid or prev.get('uid') or ''),bubbleStyle=str(d.get('bubbleStyle') or ''),bubbleSkin=str(d.get('bubbleSkin') or ''))
-  _atomic_write(st,json.dumps(payload,ensure_ascii=False).encode())
+ import sys as _sys_s
+ if str(ROOT) not in _sys_s.path:_sys_s.path.insert(0,str(ROOT))
+ import feedback_hub as _fh_s
+ return _fh_s.desktop_sync_from_data(d,pet_id=pet_id,uid=str(uid or (d.get("_uid") if isinstance(d,dict) else "") or ""))
 def action(c,u,b):
  d=data(u); a=b.get('action'); v=b.get('value'); msg='已保存'; celebrate=False; bonus=0; is_mgr=u['id']=='65e3a747ff26a96eca9b'; p=lambda: next((p for p in d['pets'] if p['id']==v),None)
  if a=='start':
@@ -762,8 +721,7 @@ def action(c,u,b):
  save(c,u,d)
  if a in ('start','pause','finish','cancel','buy','equip','touch','play','feed','rename','train','bath','rest','buddyPet'):
   try:
-   is_bub=SHOP.get(str(b.get('item','')),{}).get('kind')=='bubble' or b.get('kind')=='bubble'
-   sync_desktop_from_data(d,pet_id=v if a not in ('start','pause','finish','cancel') and isinstance(v,str) and not is_bub else None)
+   sync_desktop_from_data(d,pet_id=None,uid=u['id'])
   except Exception:pass
  result=dict(data=d,message=msg,serverNow=now())
  if a=='checkin': result['checkin']=ck_res
@@ -1097,12 +1055,18 @@ class Handler(BaseHTTPRequestHandler):
      with connect() as cc:authed=self.user(cc) is not None
     require(authed,'聊天凭证无效')
     return self.reply(pet_chat_llm(b))
-   if path in ('/api/hub/ping','/api/hub/summary','/api/hub/users','/api/feedback','/api/feedback/read','/api/feedback/mine','/api/hub/daily','/api/hub/daily/plan','/api/hub/daily/rebind-poem','/api/hub/daily/weather','/api/hub/manager/shop','/api/hub/user-detail','/api/hub/profile','/api/hub/profile/prefs','/api/hub/shop/buy-equip','/api/hub/daily/poems','/api/hub/daily/poems/add','/api/hub/daily/checkin','/api/hub/daily/checkin-state','/api/hub/daily/dictation','/api/feedback/reply','/api/feedback/reply-read','/api/feedback/adopt-poem','/api/hub/visit/state'):
+   if path in ('/api/hub/ping','/api/hub/summary','/api/hub/users','/api/feedback','/api/feedback/read','/api/feedback/mine','/api/hub/daily','/api/hub/daily/plan','/api/hub/daily/rebind-poem','/api/hub/daily/weather','/api/hub/desktop-pet','/api/hub/manager/shop','/api/hub/user-detail','/api/hub/profile','/api/hub/profile/prefs','/api/hub/shop/buy-equip','/api/hub/daily/poems','/api/hub/daily/poems/add','/api/hub/daily/checkin','/api/hub/daily/checkin-state','/api/hub/daily/dictation','/api/feedback/reply','/api/feedback/reply-read','/api/feedback/adopt-poem','/api/hub/visit/state'):
     import sys as _sys
     if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
     import feedback_hub
     st,obj=feedback_hub.handle_api(method,path,q,b if method=='POST' else {},self.headers.get('Cookie',''),native=True)
     if obj is not None:return self.reply(obj,st)
+   if path=='/api/desktop-pet' and method=='POST' and str(b.get('action') or '') in ('sync','switchBuddy'):
+    import sys as _sys_d
+    if str(ROOT) not in _sys_d.path:_sys_d.path.insert(0,str(ROOT))
+    import feedback_hub as _fh_d
+    st_d,obj_d=_fh_d.handle_api('POST','/api/hub/desktop-pet',{},b,self.headers.get('Cookie',''),native=True)
+    if obj_d is not None:return self.reply(obj_d,st_d)
    with LOCK,connect() as c:
     if method=='POST' and path!='/api/desktop-pet':user_store.begin_immediate(c)
     u=self.user(c,admin)
@@ -1165,57 +1129,6 @@ class Handler(BaseHTTPRequestHandler):
       else:
        x=c.execute('SELECT * FROM users WHERE login=?',(login,)).fetchone();require(x and not x['disabled'] and hmac.compare_digest(x['pw'],hashpw(p,x['salt'])),'用户名或密码错误，或账号已停用');i=x['id']
      cookie=self.session(c,i,bool(b.get('remember',False)),admin);c.commit();return self.reply(dict(ok=True),cookie=cookie)
-    if path=='/api/desktop-pet' and method=='POST' and str(b.get('action') or '')=='switchBuddy':
-     with LOCK:
-      user_store.begin_immediate(c)
-      pet_id=str(b.get('petId') or '')[:40]
-      if not pet_id and b.get('breedType') is not None:
-       try:bt=int(b.get('breedType'))
-       except Exception:bt=-1
-       require(bt in (0,1,2,3,4,5,6,12) and bt<len(SPEC),'暂不支持这只小猫')
-       st_env=Path(os.environ.get('FOCUSPET_DESKTOP_STATE') or str(ROOT/'data'/'desktop-pet-live.json'))
-       fr_env=Path(os.environ.get('FOCUSPET_DESKTOP_FRAMES') or str(ROOT/'data'/'desktop-frames'))
-       prev_live={}
-       try:prev_live=json.loads(st_env.read_text(encoding='utf-8'))
-       except Exception:prev_live={}
-       lk=f'{"e2|" if bt==0 else ""}{bt}||'
-       dname=hashlib.sha256(lk.encode()).hexdigest()[:16]
-       bdir=fr_env/dname
-       use_dir=bdir if _desktop_has_frames(bdir,bt) else fr_env/_desktop_dir_name(bt,'','')
-       nm=str(SPEC[bt].get('name') or '小伙伴')[:16]
-       payload=dict(prev_live)
-       payload.update(dict(version=1,updatedAt=now(),lookKey=dname,frameDir=str(use_dir.resolve()),
-        pet=dict(id='',type=bt,name=nm,outfit='',head=''),pets=list(prev_live.get('pets') or [])))
-       want_buid=str(b.get('uid') or prev_live.get('uid') or '')
-       if want_buid:
-        orow=c.execute("SELECT * FROM users WHERE id=? AND disabled=0 AND role='user'",(want_buid,)).fetchone()
-        if orow:
-         odd=data(orow);odd['buddyBreedType']=bt;odd['buddyPetId']='';save(c,orow,odd);c.commit()
-       st_env.parent.mkdir(parents=True,exist_ok=True)
-       _atomic_write(st_env,json.dumps(payload,ensure_ascii=False).encode())
-       return self.reply(dict(ok=True,synced=True,breedType=bt))
-      require(pet_id,'缺少伙伴标识')
-      st_env=Path(os.environ.get('FOCUSPET_DESKTOP_STATE') or str(ROOT/'data'/'desktop-pet-live.json'))
-      prev_live={}
-      try:prev_live=json.loads(st_env.read_text(encoding='utf-8'))
-      except Exception:prev_live={}
-      want_uid=str(b.get('uid') or prev_live.get('uid') or '')
-      rows=c.execute("SELECT * FROM users WHERE disabled=0 AND role='user'").fetchall()
-      def find_owner(rs):
-       for r in rs:
-        dd=data(r)
-        if any(p.get('id')==pet_id and not p.get('archived') for p in dd.get('pets',[])):return r
-       return None
-      owner=find_owner([r for r in rows if r['id']==want_uid]) if want_uid else None
-      if not owner:owner=find_owner(rows)
-      require(owner,'未找到该伙伴，请先在网页同步一次桌面小猫')
-      dd=data(owner)
-      dd['buddyPetId']=pet_id
-      dd['buddyBreedType']=None
-      save(c,owner,dd)
-      c.commit()
-      sync_desktop_from_data(dd,pet_id=pet_id,uid=owner['id'])
-      return self.reply(dict(ok=True,synced=True,petId=pet_id))
     if not u:return self.reply({'error':'请先登录'},401)
     if path=='/api/ping' and method=='POST':c.execute('UPDATE users SET last_seen=? WHERE id=?',(now(),u['id']));c.commit();return self.reply(dict(ok=True))
     if path=='/api/logout' and method=='POST':c.execute('DELETE FROM sessions WHERE token=?',(hashlib.sha256(self.token(admin).encode()).hexdigest(),));c.commit();return self.reply({'ok':True},cookie=self.cookie('',delete=True,admin=admin))
@@ -1258,98 +1171,6 @@ class Handler(BaseHTTPRequestHandler):
       tmp=dest.with_name(dest.name+f'.tmp.{os.getpid()}.{threading.get_ident()}')
       with open(tmp,'wb') as fh:fh.write(blob)
       os.replace(tmp,dest)
-     if act_name=='sync':
-      with _desktop_lock:
-       prev_live={}
-       try:prev_live=json.loads(st_file.read_text(encoding='utf-8'))
-       except Exception:prev_live={}
-       pet_in=b.get('pet') if isinstance(b.get('pet'),dict) else {}
-       try:pt=int(pet_in.get('type',0))
-       except Exception:pt=0
-       if pt not in (0,1,2,3,4,5,6,12):pt=0
-       look_raw=str(b.get('lookKey') or _desktop_look_raw(pt,str(pet_in.get('outfit') or ''),str(pet_in.get('head') or '')))[:160]
-       dir_name=hashlib.sha256(look_raw.encode()).hexdigest()[:16]
-       fdir=(fr_root/dir_name)
-       frames=b.get('frames')
-       if isinstance(frames,dict):
-        decoded={}
-        for pname,cnt in pose_counts.items():
-         lst=frames.get(pname)
-         require(isinstance(lst,list) and len(lst)==cnt,'陪伴帧数量不完整')
-         decoded[pname]=[]
-         for item in lst:
-          require(isinstance(item,str) and len(item)<140000,'陪伴帧格式错误')
-          try:raw=base64.b64decode(item.encode(),validate=True)
-          except Exception:require(False,'陪伴帧编码无效')
-          require(raw[:8]==b'\x89PNG\r\n\x1a\n' and len(raw)<102400,'陪伴帧不是有效图片')
-          decoded[pname].append(raw)
-        fdir.mkdir(parents=True,exist_ok=True)
-        for pname,lst in decoded.items():
-         for i,raw in enumerate(lst):atomic_write(fdir/f'{pt}_{pname}_{i}.png',raw)
-       def clean_pet(p):
-        if not isinstance(p,dict):return None
-        try:t=int(p.get('type',0))
-        except Exception:return None
-        if t not in (0,1,2,3,4,5,6,12):return None
-        return dict(id=str(p.get('id') or '')[:40],type=t,name=str(p.get('name') or '')[:16],outfit=str(p.get('outfit') or '')[:32],head=str(p.get('head') or '')[:32])
-       owner=u if u else None
-       if not owner:
-        uid_in=str(b.get('uid') or prev_live.get('uid') or '')
-        if uid_in:owner=c.execute('SELECT * FROM users WHERE id=? AND disabled=0',(uid_in,)).fetchone()
-       out_pt=pt;out_out=str(pet_in.get('outfit') or '')[:32];out_head=str(pet_in.get('head') or '')[:32];out_name=str(pet_in.get('name') or '')[:16];out_id=str(pet_in.get('id') or '')[:40]
-       out_dir=dir_name;out_fdir=fdir;use_dir=str(fdir.resolve());use_key=dir_name
-       d_owner=None
-       if owner:
-        d_own=data(owner);d_owner=d_own;bp_id=d_own.get('buddyPetId')
-        bq=next((p for p in d_own.get('pets',[]) if p.get('id')==bp_id and not p.get('archived')),None) if bp_id else None
-        if bq and str(pet_in.get('id') or '')!=bq['id']:
-         bpt=int(bq.get('type') or 0);bslot=str(bq.get('outfit') or '')[:32];bhead=str(bq.get('head') or '')[:32]
-         bdir=_desktop_dir_name(bpt,bslot,bhead)
-         out_pt=bpt;out_out=bslot;out_head=bhead;out_name=str(bq.get('name') or '')[:16];out_id=str(bq['id'])
-         out_dir=bdir;out_fdir=fr_root/bdir
-        elif bq and str(pet_in.get('id') or '')==bq['id']:
-         out_id=str(bq['id'])
-        elif not bq and d_own.get('buddyBreedType') in (0,1,2,3,4,5,6,12):
-         bbt=int(d_own.get('buddyBreedType'));bdn=_desktop_dir_name(bbt,'','')
-         out_pt=bbt;out_out='';out_head='';out_name=str(SPEC[bbt].get('name') or '小伙伴')[:16];out_id=''
-         out_dir=bdn;out_fdir=fr_root/bdn
-       need_frames=not _desktop_has_frames(out_fdir,out_pt)
-       if need_frames:
-        naked=fr_root/_desktop_dir_name(out_pt,'','')
-        if _desktop_has_frames(naked,out_pt):use_dir=str(naked.resolve())
-       else:
-        use_key=out_dir;use_dir=str(out_fdir.resolve())
-       focus_in=b.get('focus') if isinstance(b.get('focus'),dict) else {}
-       care_in=b.get('care') if isinstance(b.get('care'),dict) else {}
-       hint_in=b.get('hint') if isinstance(b.get('hint'),dict) else {}
-       pets_clean=(_desktop_pets_brief(data(owner).get('pets',[])) if owner else _desktop_dedup_briefs([x for x in (clean_pet(p) for p in (b.get('pets') if isinstance(b.get('pets'),list) else [])[:32]) if x]))
-       hp=str(hint_in.get('pose') or '')
-       live_uid=(owner['id'] if owner else str(b.get('uid') or prev_live.get('uid') or ''))
-       if d_owner is not None:
-        act_d=d_owner.get('active')
-        if act_d:
-         el=float(act_d.get('elapsed') or 0)+(max(0,now()-act_d['started'])/1000.0 if act_d.get('started') else 0)
-         focus_out=dict(active=True,running=bool(act_d.get('started')),mode=str(act_d.get('mode') or 'down')[:8],elapsed=el,target=float(act_d.get('target') or 0),subject=str(act_d.get('subject') or '')[:24])
-        else:focus_out=dict(active=False,running=False,mode='down',elapsed=0,target=0,subject='')
-       else:
-        focus_out=dict(active=bool(focus_in.get('active')),running=bool(focus_in.get('running')),mode=str(focus_in.get('mode') or 'down')[:8],elapsed=max(0,float(focus_in.get('elapsed') or 0)),target=max(0,float(focus_in.get('target') or 0)),subject=str(focus_in.get('subject') or '')[:24])
-       payload=dict(version=1,updatedAt=now(),lookKey=(out_dir if not need_frames else use_key),frameDir=use_dir,
-        pet=dict(id=out_id,type=out_pt,name=out_name,outfit=out_out,head=out_head),
-        focus=focus_out,
-        care=dict(kind=str(care_in.get('kind') or '')[:16],time=float(care_in.get('time') or 0)),
-        hint=(dict(pose=hp,until=float(hint_in.get('until') or 0)) if hp in pose_counts else None),
-        pets=pets_clean,uid=live_uid,
-        bubbleStyle=(str(d_owner.get('bubbleStyle') or '') if d_owner is not None else str(prev_live.get('bubbleStyle') or '')),
-        bubbleSkin=(str(d_owner.get('bubbleSkin') or '') if d_owner is not None else str(prev_live.get('bubbleSkin') or '')))
-       atomic_write(st_file,json.dumps(payload,ensure_ascii=False).encode())
-       try:
-        naked_hashes={hashlib.sha256((('e2|'+str(t)+'||') if t==0 else (str(t)+'||')).encode()).hexdigest()[:16] for t in (0,1,2,3,4,5,6,12)}
-        dirs=[p for p in fr_root.iterdir() if p.is_dir() and re.fullmatch(r'[0-9a-f]{16}',p.name) and p.name not in naked_hashes]
-        if len(dirs)>24:
-         dirs.sort(key=lambda p:p.stat().st_mtime)
-         for old in dirs[:-24]:shutil.rmtree(old,ignore_errors=True)
-       except Exception:pass
-      return self.reply(dict(running=pet_running(),supported=mac,synced=True,needFrames=need_frames,petId=out_id))
      if act_name=='start':
       require(mac,'系统级桌面悬浮小猫目前支持 macOS；网页内悬浮小猫可以直接使用')
       require(app_bin.is_file(),'桌面小猫程序未找到')

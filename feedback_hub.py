@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import base64
 import contextlib
 import hashlib
 import json
@@ -7,7 +8,9 @@ import os
 import re
 import ssl
 import secrets
+import shutil
 import signal
+import subprocess
 import socket
 import sys
 import sqlite3
@@ -791,6 +794,43 @@ def _parse_weather_latlon(lat_s, lon_s):
     return round(lat, 4), round(lon, 4)
 
 
+def _wx_short_label(code):
+    code = _safe_int(code, 0)
+    if code == 0:
+        return '晴'
+    if code == 1:
+        return '晴间多云'
+    if code == 2:
+        return '多云'
+    if code == 3:
+        return '阴'
+    if code in (45, 48):
+        return '雾'
+    if code in (51, 53, 55, 56, 57):
+        return '毛毛雨'
+    if code in (61, 80):
+        return '小雨'
+    if code in (63, 81):
+        return '中雨'
+    if code in (65, 66, 67, 82):
+        return '大雨'
+    if code == 71:
+        return '小雪'
+    if code == 73:
+        return '中雪'
+    if code in (75, 77):
+        return '大雪'
+    if code == 85:
+        return '阵雪'
+    if code == 86:
+        return '暴雪'
+    if code == 95:
+        return '雷雨'
+    if code in (96, 99):
+        return '雷雨冰雹'
+    return WMO_LABELS.get(code, '多云')[:4]
+
+
 def _daily_weather(u, query):
     require_login(u)
     city_req = (_query_val(query, 'city', '北京') or '').strip() or '北京'
@@ -809,13 +849,15 @@ def _daily_weather(u, query):
     if label:
         city_label = label
     cached_hit = _WEATHER_CACHE.get(cache_key)
-    if cached_hit and now() - cached_hit[0] < 600000:
+    if cached_hit and now() - cached_hit[0] < 600000 and cached_hit[1].get('hv') == 2:
         out = dict(cached_hit[1])
         out['city'] = city_label
         out['cached'] = True
         return out
     url = ('https://api.open-meteo.com/v1/forecast?latitude=' + f'{lat:.4f}&longitude={lon:.4f}'
-           '&current=temperature_2m,weather_code,precipitation,wind_speed_10m,is_day&timezone=Asia%2FShanghai')
+           '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,precipitation,wind_speed_10m,is_day'
+           '&hourly=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min'
+           '&forecast_days=2&timezone=Asia%2FShanghai')
     data = None
     for opener in (lambda: _HTTPS_DIRECT_OPENER.open(url, timeout=5.0), lambda: _HTTPS_ENV_OPENER.open(url, timeout=6.0)):
         try:
@@ -835,12 +877,62 @@ def _daily_weather(u, query):
         raise HubError(503, '实时气象数据格式异常，请稍后再试')
     bg_id = _weather_bg_for_code(code)
     bg = dict(_daily_bg_map()[bg_id])
+    high, low = temp, temp
+    try:
+        dmax = (data.get('daily') or {}).get('temperature_2m_max') or []
+        dmin = (data.get('daily') or {}).get('temperature_2m_min') or []
+        if dmax and dmax[0] is not None:
+            high = round(float(dmax[0]), 1)
+        if dmin and dmin[0] is not None:
+            low = round(float(dmin[0]), 1)
+    except (TypeError, ValueError):
+        pass
+    try:
+        feels = round(float(cur.get('apparent_temperature')), 1) if cur.get('apparent_temperature') is not None else temp
+    except (TypeError, ValueError):
+        feels = temp
+    try:
+        humidity = max(0, min(100, int(round(float(cur.get('relative_humidity_2m')))))) if cur.get('relative_humidity_2m') is not None else None
+    except (TypeError, ValueError):
+        humidity = None
+    try:
+        wind = round(float(cur.get('wind_speed_10m')), 1) if cur.get('wind_speed_10m') is not None else 0.0
+    except (TypeError, ValueError):
+        wind = 0.0
+    hourly = []
+    try:
+        hh = data.get('hourly') or {}
+        times = hh.get('time') or []
+        temps = hh.get('temperature_2m') or []
+        codes = hh.get('weather_code') or []
+        isdays = hh.get('is_day') or []
+        cur_h = str(cur.get('time') or '')[:13]
+        start_i = 0
+        for idx, tv in enumerate(times):
+            if str(tv)[:13] >= cur_h:
+                start_i = idx
+                break
+        for k in range(start_i, min(start_i + 8, len(times), len(temps), len(codes))):
+            ck = int(codes[k])
+            ts = str(times[k])
+            hh_txt = ts[11:13]
+            hh_label = (str(int(hh_txt)) + '时') if hh_txt.isdigit() else ts[11:16]
+            isd = bool(int(isdays[k])) if k < len(isdays) and isdays[k] is not None else True
+            hourly.append({
+                'time': ts[11:16], 'label': hh_label,
+                'temp': round(float(temps[k]), 1), 'code': ck,
+                'kind': _weather_kind_for_code(ck, 0), 'labelKind': _wx_short_label(ck), 'isDay': isd,
+            })
+    except (TypeError, ValueError, IndexError):
+        hourly = []
     out = {
-        'ok': True, 'city': city_label, 'temp': temp, 'code': code,
+        'ok': True, 'hv': 2, 'city': city_label, 'temp': temp, 'code': code,
         'weatherLabel': WMO_LABELS.get(code, '天气变化'),
+        'shortLabel': _wx_short_label(code),
         'kind': _weather_kind_for_code(code, precip),
         'isDay': bool(int(cur.get('is_day', 1) or 0) == 1) if cur.get('is_day') is not None else True,
-        'precip': precip,
+        'precip': precip, 'high': high, 'low': low, 'feelsLike': feels,
+        'humidity': humidity, 'wind': wind, 'hourly': hourly,
         'suggestedBgId': bg_id, 'bg': bg,
         'observedAt': str(cur.get('time') or ''), 'cached': False,
         'cityOptions': list(WEATHER_CITIES.keys()),
@@ -1282,7 +1374,7 @@ def _save_user_prefs(u, body):
     if 'bubbleDensity' in updates:
         msg = PREFS_MSGS['bubbleDensity'][updates['bubbleDensity']]
     elif 'dailyPageBg' in updates and len(updates) == 1:
-        msg = '已启用今日限定页面背景，图鉴与排行榜同步生效' if updates['dailyPageBg'] else '已恢复经典页面背景'
+        msg = '已启用今日限定页面背景，排行榜明星舞台同步生效' if updates['dailyPageBg'] else '已恢复经典页面背景'
     elif 'uiBgGlobal' in updates or 'uiBgPages' in updates or 'dailyPageBg' in updates:
         msg = '界面背景设置已保存'
     elif 'stageBgMode' in updates:
@@ -1334,7 +1426,13 @@ def _shop_buy_equip(u, body):
             if kind not in ('outfit', 'background', 'head', 'accessory'):
                 raise HubError(400, '装扮部位有误')
             q[kind] = ''
+            if kind == 'background':
+                d['stageBgMode'] = 'shop'
             msg = '已恢复原装'
+        elif a == 'equip' and kind_arg == 'background' and item in _daily_bg_map():
+            q['background'] = item
+            d['stageBgMode'] = 'shop'
+            msg = '已装备天幕场景背景'
         else:
             if not z or z.get('kind') not in ('outfit', 'background', 'head', 'accessory'):
                 raise HubError(400, '商品不存在')
@@ -1365,9 +1463,17 @@ def _shop_buy_equip(u, body):
                     inv.append(item)
                 msg = '已装备'
             q[z['kind']] = item
+            if z['kind'] == 'background':
+                d['stageBgMode'] = 'shop'
         return msg
 
     d, msg = user_store.update_user_data(u['id'], _mut)
+    kind_eff = kind_arg if (a == 'equip' and item == '') else (str(z.get('kind') or '') if z else kind_arg)
+    if kind_eff in ('outfit', 'head', 'accessory'):
+        try:
+            desktop_sync_from_data(d, uid=u['id'])
+        except Exception:
+            pass
     return {'ok': True, 'data': d, 'message': msg, 'serverNow': now()}
 
 
@@ -1819,6 +1925,8 @@ def _manager_shop(u, body):
                 if slot not in ('outfit', 'head', 'background', 'accessory'):
                     raise HubError(400, '请指定要卸下的装扮部位')
                 q[slot] = ''
+                if slot == 'background':
+                    d['stageBgMode'] = 'shop'
                 msg = '已卸下对应装扮，恢复初始外观'
             else:
                 if not z:
@@ -1835,6 +1943,8 @@ def _manager_shop(u, body):
                 if item_id not in inv:
                     inv.append(item_id)
                 q[zkind] = item_id
+                if zkind == 'background':
+                    d['stageBgMode'] = 'shop'
                 msg = f"已为伙伴装备「{z.get('name') or item_id}」，未消耗金币"
         return {'old_bubble': old_bubble, 'pet_id_out': pet_id_out, 'msg': msg}
 
@@ -1960,6 +2070,556 @@ def _user_detail(u, query):
     }
 
 
+DESKTOP_POSE_COUNTS = {'idle': 3, 'walk': 4, 'sleep': 2, 'dance': 4, 'touch': 4}
+DESKTOP_TYPES = (0, 1, 2, 3, 4, 5, 6, 12)
+DESKTOP_LOOK_REV = '083'
+DESKTOP_BREED_NAMES = {0: '雪球', 1: '橘猫大橘', 2: '浪人小猫', 3: '魔法小猫', 4: '灰猫波波', 5: '金黄团子', 6: '粉猫嘟嘟', 12: '小猫麦麦'}
+_DESKTOP_LOCK = threading.RLock()
+
+
+def _desktop_paths():
+    st = Path(os.environ.get('FOCUSPET_DESKTOP_STATE') or str(ROOT / 'data' / 'desktop-pet-live.json'))
+    fr = Path(os.environ.get('FOCUSPET_DESKTOP_FRAMES') or str(ROOT / 'data' / 'desktop-frames'))
+    return st, fr
+
+
+def _desktop_atomic(dest, blob):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + f'.tmp.{os.getpid()}.{threading.get_ident()}')
+    with open(tmp, 'wb') as fh:
+        fh.write(blob)
+    os.replace(tmp, dest)
+
+
+def _desktop_look_raw(pt, slot, head):
+    pt = int(pt)
+    s = str(slot or '')[:32]
+    h = str(head or '')[:32]
+    raw = f'{"e2|" if pt == 0 else ""}{pt}|{s}|{h}' + (f'|r{DESKTOP_LOOK_REV}' if (s or h) else '')
+    return raw[:160]
+
+
+def _desktop_dir_name(pt, slot, head):
+    return hashlib.sha256(_desktop_look_raw(pt, slot, head).encode()).hexdigest()[:16]
+
+
+def _desktop_has_frames(fdir, pt):
+    pt = int(pt)
+    d = Path(fdir)
+    return all((d / f'{pt}_{p}_{i}.png').is_file() for p, cnt in DESKTOP_POSE_COUNTS.items() for i in range(cnt))
+
+
+def _desktop_running():
+    if sys.platform != 'darwin':
+        return False
+    try:
+        return subprocess.run(['pgrep', '-x', 'FocusPetCat'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3).returncode == 0
+    except Exception:
+        return False
+
+
+def _desktop_norm_look(d, q):
+    shop = _shop_map()
+    pt = _safe_int(q.get('type'), 0)
+    if pt not in DESKTOP_TYPES:
+        pt = 0
+    slot = str(q.get('outfit') or '')[:32]
+    head = str(q.get('head') or '')[:32]
+    z_out = shop.get(slot) if slot else None
+    if z_out and z_out.get('kind') in ('head', 'accessory'):
+        if not head and z_out.get('kind') == 'head':
+            head = slot
+        slot = ''
+    if slot:
+        z = shop.get(slot)
+        zpt = z.get('petType') if z else None
+        if not z or z.get('kind') != 'outfit' or (zpt is not None and _safe_int(zpt, -1) != pt):
+            slot = ''
+    if head:
+        zh = shop.get(head)
+        hpt = zh.get('petType') if zh else None
+        if not zh or zh.get('kind') not in ('head', 'accessory') or (hpt is not None and _safe_int(hpt, -1) != pt):
+            head = ''
+    return pt, slot, head
+
+
+def _desktop_brief(q, name_fallback='伙伴'):
+    if not q:
+        return {'id': '', 'type': 0, 'name': name_fallback, 'outfit': '', 'head': ''}
+    try:
+        pt, slot, head = _desktop_norm_look(None, q)
+    except Exception:
+        pt, slot, head = 0, '', ''
+    return {
+        'id': str(q.get('id') or '')[:40], 'type': pt,
+        'name': str(q.get('name') or name_fallback or DESKTOP_BREED_NAMES.get(pt, '伙伴'))[:16],
+        'outfit': slot, 'head': head,
+    }
+
+
+def _desktop_pets_brief(pets):
+    from collections import Counter
+    out = []
+    for p in (pets or [])[:32]:
+        if not isinstance(p, dict) or p.get('archived'):
+            continue
+        out.append(_desktop_brief(p))
+    cnt = Counter(b['name'] for b in out)
+    seen = Counter()
+    used = set()
+    shop = _shop_map()
+    for b in out:
+        nm = b['name']
+        seen[nm] += 1
+        cand = nm
+        if cnt[nm] > 1:
+            tag = str((shop.get(b['outfit']) or {}).get('name') or '')[:8]
+            cand = f'{nm[:14]}·{tag}' if tag else f'{nm[:14]} {seen[nm]}'
+        if cand in used:
+            cand = f'{cand[:20]} {seen[nm]}'
+        used.add(cand)
+        b['name'] = cand
+    return out
+
+
+def _desktop_repo_naked_dir():
+    d = ROOT / 'public' / 'buddy'
+    return d if d.is_dir() else None
+
+
+def _desktop_naked_dir(out_pt, fr_root):
+    pt = int(out_pt)
+    ndn = _desktop_dir_name(pt, '', '')
+    ndir = Path(fr_root) / ndn
+    if _desktop_has_frames(ndir, pt):
+        return ndir
+    repo = _desktop_repo_naked_dir()
+    if repo is not None and _desktop_has_frames(repo, pt):
+        return repo
+    alt = ROOT / 'desktop-pet' / 'frames'
+    if _desktop_has_frames(alt, pt):
+        return alt
+    return ndir
+
+
+_NAKED_IDLE_SHA = {}
+
+
+def _desktop_naked_idle_hashes(out_pt, fr_root):
+    pt = int(out_pt)
+    ndn = _desktop_dir_name(pt, '', '')
+    key = (pt, ndn, str(fr_root))
+    if key in _NAKED_IDLE_SHA:
+        return _NAKED_IDLE_SHA[key]
+    cands = [Path(fr_root) / ndn / f'{pt}_idle_0.png']
+    repo = _desktop_repo_naked_dir()
+    if repo is not None:
+        cands.append(repo / f'{pt}_idle_0.png')
+    cands.append(ROOT / 'desktop-pet' / 'frames' / f'{pt}_idle_0.png')
+    hs = set()
+    for ref in cands:
+        try:
+            if ref.is_file():
+                hs.add(hashlib.sha256(ref.read_bytes()).hexdigest())
+        except Exception:
+            pass
+    res = frozenset(hs)
+    _NAKED_IDLE_SHA[key] = res
+    return res
+
+
+def _desktop_naked_idle_sha(out_pt, fr_root):
+    ref = Path(_desktop_naked_dir(out_pt, fr_root)) / f'{int(out_pt)}_idle_0.png'
+    try:
+        return hashlib.sha256(ref.read_bytes()).hexdigest() if ref.is_file() else ''
+    except Exception:
+        return ''
+
+
+def _desktop_has_real_frames(fdir, out_pt, slot, head, fr_root):
+    pt = int(out_pt)
+    d = Path(fdir)
+    if not _desktop_has_frames(d, pt):
+        return False
+    if not slot and not head:
+        return True
+    ref_hs = _desktop_naked_idle_hashes(pt, fr_root)
+    if ref_hs:
+        try:
+            h = hashlib.sha256((d / f'{pt}_idle_0.png').read_bytes()).hexdigest()
+        except Exception:
+            return False
+        if h in ref_hs:
+            return False
+    return True
+
+def _desktop_write_state_for_user(d_owner, target_brief, body, prev_live, allow_takeover=True):
+    st_file, fr_root = _desktop_paths()
+    uid_now = str(d_owner.get('_uid') or '') if isinstance(d_owner, dict) else ''
+    live_uid = str((prev_live or {}).get('uid') or '') if isinstance(prev_live, dict) else ''
+    if not allow_takeover and (not uid_now or (live_uid and live_uid != uid_now)):
+        return False, dict(prev_live or {}, ownerSkipped=True), ''
+    out_id = target_brief['id']
+    out_pt = int(target_brief['type'])
+    out_out = target_brief['outfit']
+    out_head = target_brief['head']
+    out_dir = _desktop_dir_name(out_pt, out_out, out_head)
+    out_fdir = fr_root / out_dir
+
+    pet_in = body.get('pet') if isinstance(body.get('pet'), dict) else {}
+    frames = body.get('frames')
+    if isinstance(frames, dict) and _safe_int(pet_in.get('type'), -1) == out_pt and str(pet_in.get('outfit') or '')[:32] == out_out and str(pet_in.get('head') or '')[:32] == out_head:
+        decoded = {}
+        for pname, cnt in DESKTOP_POSE_COUNTS.items():
+            lst = frames.get(pname)
+            if not isinstance(lst, list) or len(lst) != cnt:
+                raise HubError(400, '陪伴帧数量不完整，请重新同步')
+            decoded[pname] = []
+            for item in lst:
+                if not isinstance(item, str) or len(item) > 140000:
+                    raise HubError(400, '陪伴帧格式有误')
+                try:
+                    raw = base64.b64decode(item.encode('ascii'), validate=True)
+                except Exception:
+                    raise HubError(400, '陪伴帧编码无效')
+                if raw[:8] != b'\x89PNG\r\n\x1a\n' or len(raw) >= 102400:
+                    raise HubError(400, '陪伴帧图片无效')
+                decoded[pname].append(raw)
+        out_fdir.mkdir(parents=True, exist_ok=True)
+        for pname, lst in decoded.items():
+            for i, raw in enumerate(lst):
+                _desktop_atomic(out_fdir / f'{out_pt}_{pname}_{i}.png', raw)
+        try:
+            os.utime(out_fdir, None)
+        except Exception:
+            pass
+
+    need_frames = not _desktop_has_real_frames(out_fdir, out_pt, out_out, out_head, fr_root)
+    if need_frames:
+        ndir = _desktop_naked_dir(out_pt, fr_root)
+        use_dir = str(ndir.resolve())
+        use_key = out_dir + '_n'
+    else:
+        use_dir = str(out_fdir.resolve())
+        use_key = out_dir
+
+    act_d = d_owner.get('active') if isinstance(d_owner, dict) else None
+    if isinstance(act_d, dict):
+        el = float(act_d.get('elapsed') or 0) + (max(0, now() - act_d['started']) / 1000.0 if act_d.get('started') else 0)
+        focus_out = dict(active=True, running=bool(act_d.get('started')), mode=str(act_d.get('mode') or 'down')[:8],
+                         elapsed=el, target=float(act_d.get('target') or 0), subject=str(act_d.get('subject') or '')[:24])
+    else:
+        focus_in = body.get('focus') if isinstance(body.get('focus'), dict) else {}
+        focus_out = dict(active=bool(focus_in.get('active')), running=bool(focus_in.get('running')),
+                         mode=str(focus_in.get('mode') or 'down')[:8], elapsed=max(0.0, float(focus_in.get('elapsed') or 0)),
+                         target=max(0.0, float(focus_in.get('target') or 0)), subject=str(focus_in.get('subject') or '')[:24])
+
+    care_in = body.get('care') if isinstance(body.get('care'), dict) else {}
+    hint_in = body.get('hint') if isinstance(body.get('hint'), dict) else None
+    hp = str((hint_in or {}).get('pose') or '')
+    pets_src = d_owner.get('pets') if isinstance(d_owner, dict) and isinstance(d_owner.get('pets'), list) else (body.get('pets') if isinstance(body.get('pets'), list) else [])
+    pets_clean = _desktop_pets_brief(pets_src)
+    uid_out = (uid_now or live_uid)
+
+    payload = dict(
+        version=1, updatedAt=now(), lookKey=use_key, frameDir=use_dir,
+        pet={'id': out_id, 'type': out_pt, 'name': target_brief['name'], 'outfit': out_out, 'head': out_head},
+        focus=focus_out,
+        care=dict(kind=str(care_in.get('kind') or '')[:16], time=float(care_in.get('time') or 0)),
+        hint=(dict(pose=hp, until=float(hint_in.get('until') or 0)) if hp in DESKTOP_POSE_COUNTS and hint_in else None),
+        pets=pets_clean or prev_live.get('pets') or [], uid=uid_out,
+        bubbleStyle=(str(d_owner.get('bubbleStyle') or '') if isinstance(d_owner, dict) else str(prev_live.get('bubbleStyle') or '')),
+        bubbleSkin=(str(d_owner.get('bubbleSkin') or '') if isinstance(d_owner, dict) else str(prev_live.get('bubbleSkin') or '')),
+    )
+    _desktop_atomic(st_file, json.dumps(payload, ensure_ascii=False).encode('utf-8'))
+
+    try:
+        naked_hashes = {_desktop_dir_name(t, '', '') for t in DESKTOP_TYPES}
+        protected = set(naked_hashes) | {out_dir, Path(use_dir).name}
+        if isinstance(d_owner, dict):
+            for p in (d_owner.get('pets') or [])[:64]:
+                if isinstance(p, dict) and not p.get('archived'):
+                    pt0, s0, h0 = _desktop_norm_look(d_owner, p)
+                    protected.add(_desktop_dir_name(pt0, s0, h0))
+        dirs = []
+        for p in fr_root.iterdir():
+            if p.is_dir() and re.fullmatch(r'[0-9a-f]{16}', p.name) and p.name not in protected:
+                try:
+                    st_m = p.stat().st_mtime
+                except Exception:
+                    continue
+                dirs.append((st_m, p))
+        if len(dirs) > 64:
+            dirs.sort(key=lambda x: x[0])
+            import time as _t
+            cutoff = _t.time() - 6 * 3600
+            extra = len(dirs) - 64
+            for mt, old in dirs:
+                if extra <= 0:
+                    break
+                if mt < cutoff:
+                    shutil.rmtree(old, ignore_errors=True)
+                    extra -= 1
+    except Exception:
+        pass
+    return need_frames, payload, out_dir
+
+
+def desktop_sync_from_data(d, pet_id=None, uid=''):
+    if not isinstance(d, dict):
+        return None
+    with _DESKTOP_LOCK:
+        st_file, _ = _desktop_paths()
+        prev_live = {}
+        try:
+            prev_live = json.loads(st_file.read_text(encoding='utf-8'))
+        except Exception:
+            pass
+        d2 = dict(d)
+        d2['_uid'] = str(uid or d.get('_uid') or '')
+        pets = [p for p in (d.get('pets') or []) if isinstance(p, dict) and not p.get('archived')]
+        bp_id = str(d.get('buddyPetId') or '')
+        bq = next((p for p in pets if p.get('id') == bp_id), None) if bp_id else None
+        tb = None
+        if bq is not None:
+            pt, slot, head = _desktop_norm_look(d2, bq)
+            tb = {'id': str(bq['id']), 'type': pt, 'name': str(bq.get('name') or '伙伴')[:16], 'outfit': slot, 'head': head}
+        elif d.get('buddyBreedType') in DESKTOP_TYPES:
+            bt = int(d.get('buddyBreedType'))
+            tb = {'id': '', 'type': bt, 'name': DESKTOP_BREED_NAMES.get(bt, '伙伴'), 'outfit': '', 'head': ''}
+        else:
+            q = next((p for p in pets if pet_id and p.get('id') == pet_id), None)
+            if q is None:
+                ac = d.get('active') if isinstance(d.get('active'), dict) else {}
+                q = next((p for p in pets if ac.get('choice') and p.get('id') == ac.get('choice')), None) or (pets[0] if pets else None)
+            if q is None and pet_id is None and prev_live.get('pet'):
+                pp = prev_live.get('pet')
+                tb = {'id': str(pp.get('id') or '')[:40], 'type': _safe_int(pp.get('type'), 0),
+                      'name': str(pp.get('name') or '伙伴')[:16], 'outfit': '', 'head': ''}
+                if tb['outfit'] == '' and pp.get('outfit'):
+                    q2 = {'type': tb['type'], 'outfit': pp.get('outfit'), 'head': pp.get('head') or ''}
+                    pt, slot, head = _desktop_norm_look(d2, q2)
+                    tb['outfit'] = slot
+                    tb['head'] = head
+            elif q is not None:
+                pt, slot, head = _desktop_norm_look(d2, q)
+                tb = {'id': str(q['id']), 'type': pt, 'name': str(q.get('name') or '伙伴')[:16], 'outfit': slot, 'head': head}
+        if tb is None:
+            return None
+        need_frames, payload, _ = _desktop_write_state_for_user(d2, tb, {}, prev_live, allow_takeover=False)
+        if payload.get('ownerSkipped'):
+            return {'skipped': True, 'ownerMismatch': True}
+        return {'needFrames': need_frames, 'pet': payload['pet'], 'lookKey': payload['lookKey']}
+
+
+def _desktop_find_uid_by_pet(pet_id):
+    c = user_store.connect_ro()
+    try:
+        rows = c.execute("SELECT id, data FROM users WHERE disabled=0 AND role='user' ORDER BY created DESC LIMIT 500").fetchall()
+        for r in rows:
+            try:
+                dd = json.loads(r[1] or '{}')
+            except Exception:
+                continue
+            if any(isinstance(p, dict) and p.get('id') == pet_id and not p.get('archived') for p in (dd.get('pets') or [])):
+                return str(r[0])
+    finally:
+        c.close()
+    return ''
+
+
+def _desktop_pet_api(u, body, cookie_header=''):
+    if not isinstance(body, dict):
+        raise HubError(400, '请求格式有误')
+    act_name = str(body.get('action') or 'status')[:24]
+    st_file, _ = _desktop_paths()
+
+    if act_name == 'status':
+        return {'ok': True, 'running': _desktop_running(), 'supported': sys.platform == 'darwin', 'synced': st_file.is_file()}
+
+    if act_name in ('start', 'stop'):
+        require_login(u)
+        if sys.platform != 'darwin':
+            raise HubError(400, '系统级桌面悬浮小猫目前支持 macOS，网页内悬浮小猫可以直接使用')
+        if act_name == 'stop':
+            if _desktop_running():
+                subprocess.run(['pkill', '-TERM', '-x', 'FocusPetCat'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            return {'ok': True, 'running': False, 'message': '桌面小猫已退出'}
+        app_bin = ROOT / 'desktop-pet' / 'FocusPetCat.app' / 'Contents' / 'MacOS' / 'FocusPetCat'
+        if not app_bin.is_file():
+            raise HubError(400, '桌面小猫程序未找到')
+        if not _desktop_running():
+            env = {k: v for k, v in os.environ.items() if not k.startswith('FOCUSPET_DESKTOP_')}
+            env['FOCUSPET_STATE_FILE'] = str(st_file)
+            env['FOCUSPET_SERVER_PORT'] = str(env.get('FOCUSPET_SERVER_PORT') or '8765')
+            env['FOCUSPET_HUB_PORT'] = str(env.get('FOCUSPET_HUB_PORT') or '18765')
+            subprocess.Popen([str(app_bin)], cwd=str(ROOT), env=env, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            time.sleep(0.6)
+        return {'ok': True, 'running': _desktop_running(), 'message': '桌面小猫已启动，会自动同步伙伴穿搭'}
+
+    if act_name == 'switchBuddy':
+        pet_id = str(body.get('petId') or '')[:40]
+        breed_in = body.get('breedType')
+        target_uid = u['id'] if u else ''
+
+        if pet_id:
+            if not target_uid:
+                want_uid = str(body.get('uid') or '')[:40]
+                if want_uid:
+                    c = user_store.connect_ro()
+                    try:
+                        row = c.execute("SELECT id FROM users WHERE id=? AND disabled=0 AND role='user'", (want_uid,)).fetchone()
+                    finally:
+                        c.close()
+                    if row and user_store.read_user_data(want_uid) and any(p.get('id') == pet_id and not p.get('archived') for p in (user_store.read_user_data(want_uid).get('pets') or [])):
+                        target_uid = want_uid
+                if not target_uid:
+                    target_uid = _desktop_find_uid_by_pet(pet_id)
+            if not target_uid:
+                raise HubError(404, '未找到该伙伴所属账号，请先在网页端登录后再切换')
+            found_box = {}
+
+            def _mut_sw(d):
+                q = next((p for p in (d.get('pets') or []) if isinstance(p, dict) and p.get('id') == pet_id and not p.get('archived')), None)
+                if not q:
+                    raise HubError(404, '未找到该伙伴或伙伴已归档')
+                d['buddyPetId'] = pet_id
+                d['buddyBreedType'] = None
+                found_box['pet'] = q
+                return True
+
+            d_new, _ = user_store.update_user_data(target_uid, _mut_sw)
+            d_new['_uid'] = target_uid
+            pt, slot, head = _desktop_norm_look(d_new, found_box['pet'])
+            tb = {'id': pet_id, 'type': pt, 'name': str(found_box['pet'].get('name') or '伙伴')[:16], 'outfit': slot, 'head': head}
+            with _DESKTOP_LOCK:
+                prev_live = {}
+                try:
+                    prev_live = json.loads(st_file.read_text(encoding='utf-8'))
+                except Exception:
+                    pass
+                need_frames, payload, _ = _desktop_write_state_for_user(d_new, tb, {}, prev_live)
+            return {'ok': True, 'synced': True, 'petId': pet_id, 'breedType': None, 'needFrames': need_frames,
+                    'lookKey': payload['lookKey'], 'pet': payload['pet'], 'buddyPetId': pet_id, 'buddyBreedType': None,
+                    'data': {k: v for k, v in d_new.items() if k != '_uid'}, 'serverNow': now()}
+
+        if breed_in is not None:
+            bt = _safe_int(breed_in, -1)
+            if bt not in DESKTOP_TYPES:
+                raise HubError(400, '暂不支持这只小猫')
+            d_new = None
+            if not target_uid:
+                want_uid = str(body.get('uid') or '')[:40]
+                if want_uid:
+                    c = user_store.connect_ro()
+                    try:
+                        row = c.execute("SELECT id FROM users WHERE id=? AND disabled=0 AND role='user'", (want_uid,)).fetchone()
+                    finally:
+                        c.close()
+                    if row:
+                        target_uid = want_uid
+            if target_uid:
+                def _mut_bt(d):
+                    d['buddyBreedType'] = bt
+                    d['buddyPetId'] = ''
+                    return True
+                d_new, _ = user_store.update_user_data(target_uid, _mut_bt)
+                d_new['_uid'] = target_uid
+            tb = {'id': '', 'type': bt, 'name': DESKTOP_BREED_NAMES.get(bt, '伙伴'), 'outfit': '', 'head': ''}
+            with _DESKTOP_LOCK:
+                prev_live = {}
+                try:
+                    prev_live = json.loads(st_file.read_text(encoding='utf-8'))
+                except Exception:
+                    pass
+                need_frames, payload, _ = _desktop_write_state_for_user(d_new, tb, {}, prev_live)
+            return {'ok': True, 'synced': True, 'petId': '', 'breedType': bt, 'needFrames': need_frames,
+                    'lookKey': payload['lookKey'], 'pet': payload['pet'], 'buddyPetId': '', 'buddyBreedType': bt,
+                    'data': ({k: v for k, v in d_new.items() if k != '_uid'} if d_new else None), 'serverNow': now()}
+
+        raise HubError(400, '缺少伙伴标识')
+
+    if act_name == 'sync':
+        with _DESKTOP_LOCK:
+            prev_live = {}
+            try:
+                prev_live = json.loads(st_file.read_text(encoding='utf-8'))
+            except Exception:
+                pass
+            target_uid = u['id'] if u else ''
+            if not target_uid:
+                want_uid = str(body.get('uid') or prev_live.get('uid') or '')[:40]
+                if want_uid:
+                    c = user_store.connect_ro()
+                    try:
+                        row = c.execute('SELECT id FROM users WHERE id=? AND disabled=0', (want_uid,)).fetchone()
+                    finally:
+                        c.close()
+                    if row:
+                        target_uid = want_uid
+
+            d_owner = user_store.read_user_data(target_uid) if target_uid else None
+            if d_owner is not None:
+                d_owner['_uid'] = target_uid
+
+            pet_in = body.get('pet') if isinstance(body.get('pet'), dict) else {}
+            tb = None
+            if d_owner is not None:
+                pets = [p for p in (d_owner.get('pets') or []) if isinstance(p, dict) and not p.get('archived')]
+                bp_id = str(d_owner.get('buddyPetId') or '')
+                bq = next((p for p in pets if p.get('id') == bp_id), None) if bp_id else None
+                bbt = d_owner.get('buddyBreedType')
+                if bq is not None:
+                    pt, slot, head = _desktop_norm_look(d_owner, bq)
+                    tb = {'id': str(bq['id']), 'type': pt, 'name': str(bq.get('name') or '伙伴')[:16], 'outfit': slot, 'head': head}
+                elif bbt in DESKTOP_TYPES:
+                    bt = int(bbt)
+                    tb = {'id': '', 'type': bt, 'name': DESKTOP_BREED_NAMES.get(bt, '伙伴'), 'outfit': '', 'head': ''}
+                else:
+                    pin_id = str(pet_in.get('id') or '')[:40]
+                    q = next((p for p in pets if p.get('id') == pin_id), None) if pin_id else None
+                    if q is None and pets:
+                        ac = d_owner.get('active') if isinstance(d_owner.get('active'), dict) else {}
+                        q = next((p for p in pets if p.get('id') == ac.get('choice')), None) or pets[0]
+                    if q is not None:
+                        pt, slot, head = _desktop_norm_look(d_owner, q)
+                        tb = {'id': str(q['id']), 'type': pt, 'name': str(q.get('name') or '伙伴')[:16], 'outfit': slot, 'head': head}
+                        if not str(d_owner.get('buddyPetId') or '') and target_uid:
+                            d_owner['buddyPetId'] = str(q['id'])
+                            try:
+                                user_store.update_user_data(target_uid, lambda _d, _pid=str(q['id']): (True if not _d.get('buddyPetId') and (_d.update({'buddyPetId': _pid}) or True) else user_store.NO_CHANGE))
+                            except Exception:
+                                pass
+            if tb is None:
+                tb = _desktop_brief(pet_in if pet_in else {'type': 0}, DESKTOP_BREED_NAMES.get(_safe_int(pet_in.get('type'), 0), '伙伴'))
+                if tb['type'] not in DESKTOP_TYPES:
+                    tb = {'id': '', 'type': 0, 'name': DESKTOP_BREED_NAMES[0], 'outfit': '', 'head': ''}
+
+            live_uid = str(prev_live.get('uid') or '')
+            if u and u.get('id'):
+                allow_take = (not live_uid) or (live_uid == target_uid) or bool(body.get('claim'))
+            else:
+                allow_take = (not live_uid) or (bool(target_uid) and live_uid == target_uid)
+            need_frames, payload, _ = _desktop_write_state_for_user(d_owner, tb, body, prev_live, allow_takeover=allow_take)
+            if payload.get('ownerSkipped'):
+                prev_p = prev_live.get('pet') if isinstance(prev_live.get('pet'), dict) else {}
+                return {
+                    'ok': True, 'running': _desktop_running(), 'supported': sys.platform == 'darwin',
+                    'synced': False, 'ownerMismatch': True, 'needFrames': False,
+                    'petId': str(prev_p.get('id') or ''), 'lookKey': str(prev_live.get('lookKey') or ''),
+                    'pet': prev_p, 'serverNow': now(),
+                }
+            return {
+                'ok': True, 'running': _desktop_running(), 'supported': sys.platform == 'darwin', 'synced': True,
+                'needFrames': need_frames, 'petId': tb['id'],
+                'breedType': (None if tb['id'] else tb['type']),
+                'lookKey': payload['lookKey'], 'pet': payload['pet'], 'serverNow': now(),
+            }
+
+    raise HubError(400, '不支持的桌面宠物操作')
+
+
 def handle_api(method, path, query, body, cookie_header, native=True):
     is_hub = (
         path in ('/api/hub/ping', '/api/hub/summary', '/api/hub/users', '/api/hub/daily')
@@ -1969,7 +2629,7 @@ def handle_api(method, path, query, body, cookie_header, native=True):
         or path in ('/api/feedback', '/api/feedback/read', '/api/feedback/mine',
                     '/api/feedback/reply', '/api/feedback/reply-read', '/api/feedback/adopt-poem')
         or path in ('/api/hub/manager/shop', '/api/hub/user-detail', '/api/hub/profile', '/api/hub/profile/prefs')
-        or path in ('/api/hub/shop/buy-equip',)
+        or path in ('/api/hub/shop/buy-equip', '/api/hub/desktop-pet')
         or path in ('/api/hub/visit/state',)
     )
     if not is_hub:
@@ -2017,6 +2677,9 @@ def handle_api(method, path, query, body, cookie_header, native=True):
 
         if path == '/api/hub/shop/buy-equip' and method == 'POST':
             return 200, _shop_buy_equip(u, body)
+
+        if path == '/api/hub/desktop-pet' and method == 'POST':
+            return 200, _desktop_pet_api(u, body or {}, cookie_header)
 
         if path == '/api/hub/daily/poems' and method == 'GET':
             return 200, _all_poems_payload(u)
@@ -2175,7 +2838,7 @@ class HubHandler(BaseHTTPRequestHandler):
                 n = int(self.headers.get('Content-Length', '0'))
             except ValueError:
                 n = -1
-            if n < 0 or n > 131072:
+            if n < 0 or n > 8388608:
                 self.close_connection = True
                 self._send_json(413, {'error': '提交内容篇幅超出限制'}, cors_origin)
                 return

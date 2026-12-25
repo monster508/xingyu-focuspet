@@ -12,7 +12,7 @@ let bubbleUntil=0,dragging=false,moved=false,downX=0,downY=0,origX=0,origY=0,pos
 try{pos=JSON.parse(localStorage.getItem('fpWebBuddyPos')||'null')}catch{}
 let overrideId='';
 let buddyOpt='switch',dressBusy=false;
-const LOOK_REV='082';
+const LOOK_REV='083';
 const lookKeyFor=pet=>{const s=pet.outfit||'',h=pet.head||'';return (Number(pet.type)===0?'e2|':'')+pet.type+'|'+s+'|'+h+((s||h)?'|r'+LOOK_REV:'');};
 const frameCache=new Map();
 let hint={pose:'',until:0},lastSig='',lastFramesKey='',lastPush=0,pushing=false,lastSyncOk=false;
@@ -20,15 +20,50 @@ let walkLeft=false;
 let buddyUid='';
 const curUid=()=>{try{return typeof user==='string'&&user?user:''}catch{return ''}};
 const bkey=base=>base+'_'+(buddyUid||'guest');
+function buddyHubBase(){
+ try{if(window.FOCUSPET_HUB_BASE)return String(window.FOCUSPET_HUB_BASE).replace(/\/+$/,'')}catch{}
+ const hp=(typeof window!=='undefined'&&window.FOCUSPET_HUB_PORT)?window.FOCUSPET_HUB_PORT:18765;
+ if(location.protocol==='http:'||location.protocol==='https:')return location.protocol+'//'+location.hostname+':'+hp;
+ return '';
+}
+async function postDesktopJson(url,bodyObj,ms){
+ const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),ms||10000);
+ try{
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:JSON.stringify(bodyObj),signal:ctl.signal});
+  const x=await r.json().catch(()=>({}));
+  return {httpOk:r.ok,status:r.status,x};
+ }finally{clearTimeout(tm)}
+}
+async function desktopPost(bodyObj,ms){
+ const raw=JSON.stringify(bodyObj);
+ const hb=buddyHubBase();
+ if(hb){
+  try{
+   const res=await postDesktopJson(hb+'/api/hub/desktop-pet',bodyObj,ms||10000);
+   if(res.httpOk&&res.x&&res.x.ok!==false)return res.x;
+   if(res.status!==404&&res.status!==405&&res.status!==501){
+    throw Object.assign(Error((res.x&&(res.x.error||res.x.message))||'操作未完成'),{httpStatus:res.status});
+   }
+  }catch(e){
+   if(e&&e.httpStatus)throw e;
+  }
+ }
+ const r=await fetch('/api/desktop-pet',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:raw});
+ const x=await r.json().catch(()=>({}));
+ if(!r.ok||!x||x.ok===false)throw Error((x&&(x.error||x.message))||'同步失败');
+ return x;
+}
 function loadBuddyScope(){
  buddyUid=curUid();
+ overrideId='';
+ try{localStorage.removeItem(bkey('fpBuddyPetId'))}catch{}
  catIdx=+(localStorage.getItem(bkey('fpWebCat'))||0);if(!Number.isInteger(catIdx)||catIdx<0||catIdx>=CATS.length)catIdx=0;
  hidden=localStorage.getItem(bkey('fpWebBuddyHidden'))==='1';
- overrideId=localStorage.getItem(bkey('fpBuddyPetId'))||'';
  lastSig='';lastFramesKey='';
 }
 loadBuddyScope();
 setInterval(()=>{if(curUid()!==buddyUid)loadBuddyScope()},600);
+window.addEventListener('storage',e=>{if(e.key==='fpPetLookUpdated'||(e.key&&e.key.indexOf('fpStageBgMode')===0)){lastSig=''}});
 
 const root=document.createElement('div');
 root.id='webBuddy';root.hidden=true;
@@ -45,19 +80,38 @@ function say(t,sec=3){bubble.textContent=t;bubbleUntil=performance.now()+sec*100
 function currentBuddyPet(){
  if(typeof d==='undefined'||!d)return null;
  const pets=(Array.isArray(d.pets)?d.pets:[]).filter(x=>!x.archived);
- if(overrideId){const p=pets.find(x=>x.id===overrideId);if(p)return p}
+ overrideId='';
  if(d.buddyPetId){const p=pets.find(x=>x.id===d.buddyPetId);if(p)return p}
- if(typeof selected==='function'){try{const s=selected();if(s&&pets.some(x=>x.id===s.id))return s}catch{}}
+ if(d.buddyBreedType!==undefined&&d.buddyBreedType!==null&&d.buddyBreedType!==''){
+  const bt=Number(d.buddyBreedType);
+  if(CATS.some(c=>c.id===bt)){const c=CATS.find(x=>x.id===bt);return {id:'',type:bt,name:c.name,outfit:'',head:''}}
+ }
+ if(d.active&&d.active.choice){const q=pets.find(x=>x.id===d.active.choice);if(q)return q}
  return pets[0]||null;
 }
-function persistBuddyPet(id,breedType){
- overrideId=id||'';
- if(buddyUid){if(overrideId)localStorage.setItem(bkey('fpBuddyPetId'),overrideId);else localStorage.removeItem(bkey('fpBuddyPetId'));}
- if(typeof d!=='undefined'&&d)d.buddyPetId=overrideId;
- if(typeof api==='function'&&typeof user!=='undefined'&&user&&user.role!=='admin'){
-  return api('action',{action:'buddyPet',value:overrideId,breedType:breedType===undefined?undefined:breedType}).then(x=>{if(x&&x.data&&typeof d!=='undefined'&&d)d.buddyPetId=x.data.buddyPetId||overrideId;return true}).catch(e=>{if(typeof toast==='function')toast(e.message||'切换伙伴失败，请稍后再试');return false});
+async function persistBuddyPet(id,breedType){
+ overrideId='';
+ try{localStorage.removeItem(bkey('fpBuddyPetId'))}catch{}
+ const hasD=typeof d!=='undefined'&&d;
+ const prevPid=hasD?(d.buddyPetId||''):'',prevBt=hasD?(d.buddyBreedType===undefined?null:d.buddyBreedType):null;
+ const targetPid=id||'';
+ const targetBt=(!targetPid&&breedType!==undefined&&breedType!==null)?Number(breedType):null;
+ if(hasD){d.buddyPetId=targetPid;d.buddyBreedType=targetBt}
+ lastSig='';lastFramesKey='';
+ try{
+  const x=await desktopPost({action:'switchBuddy',petId:targetPid,breedType:targetBt,uid:curUid()||buddyUid},8000);
+  if(hasD){
+   if(x.data){d.buddyPetId=x.data.buddyPetId||'';d.buddyBreedType=(x.data.buddyBreedType===undefined?null:x.data.buddyBreedType)}
+   else{d.buddyPetId=x.buddyPetId||targetPid;d.buddyBreedType=(x.buddyBreedType===undefined?targetBt:x.buddyBreedType)}
+  }
+  try{localStorage.setItem('fpPetLookUpdated',String(Date.now()))}catch{}
+  setTimeout(()=>{lastFramesKey='';pushSync(true,0,true)},80);
+  return true;
+ }catch(e){
+  if(hasD){d.buddyPetId=prevPid;d.buddyBreedType=prevBt}
+  if(typeof toast==='function')toast((e&&e.message)||'切换伙伴失败，请稍后再试');
+  return false;
  }
- return Promise.resolve(true);
 }
 function effectivePet(){
  const p=currentBuddyPet();
@@ -106,31 +160,41 @@ function sigOf(p){
  const f=p.focus;
  return JSON.stringify([p.pet.id,p.lookKey,p.pet.name,f.active,f.running,f.mode,f.running?Math.floor(f.elapsed/5):f.elapsed,f.target,p.care.time,p.hint?p.hint.until:0]);
 }
-async function pushSync(forceFrames=false){
+let resyncQueued=false;
+async function pushSync(forceFrames=false,depth=0,claim=false){
  if(typeof d==='undefined'||!d||typeof user==='undefined'||!user||user.role==='admin')return false;
- if(pushing)return false;
+ if(pushing){
+  if(forceFrames&&!resyncQueued){resyncQueued=true;setTimeout(()=>{resyncQueued=false;pushSync(true,depth,claim)},160)}
+  return false;
+ }
  const pet=effectivePet();
  pushing=true;
  try{
   const lk=lookKeyFor(pet);
-  const payload=buildSyncPayload(pet,forceFrames||lk!==lastFramesKey);
-  const r=await fetch('/api/desktop-pet',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({action:'sync'},payload))});
-  const x=await r.json();
-  if(!r.ok)throw Error(x.error||'同步失败');
-  lastFramesKey=x.needFrames?'':lk;
-  lastSig=sigOf(payload);
+  const payload=buildSyncPayload(pet,forceFrames||claim||lk!==lastFramesKey);
+  payload.claim=!!claim;
+  const x=await desktopPost(Object.assign({action:'sync'},payload),15000);
   lastPush=Date.now();
   lastSyncOk=true;
-  if(x.petId&&x.petId!==pet.id){
-   overrideId=x.petId;if(buddyUid)localStorage.setItem(bkey('fpBuddyPetId'),overrideId);
-   if(typeof d!=='undefined'&&d)d.buddyPetId=x.petId;
-   lastSig='';lastFramesKey='';
-   setTimeout(()=>pushSync(true),80);
+  if(x&&(x.ownerMismatch||x.synced===false)){
+   lastSig=sigOf(payload);
+   return true;
+  }
+  lastFramesKey=x.needFrames?'':lk;
+  lastSig=sigOf(payload);
+  const sp=x&&x.pet&&typeof x.pet==='object'?x.pet:null;
+  if(sp&&sp.id&&d.buddyPetId!==sp.id){
+   d.buddyPetId=sp.id;d.buddyBreedType=null;
+   try{if(typeof pullExternalLook==='function')pullExternalLook(true)}catch{}
+  }
+  if(x&&x.needFrames&&payload.frames&&depth<2){
+   setTimeout(()=>{lastFramesKey='';pushSync(true,depth+1,claim)},350);
   }
   return true;
  }catch{lastSyncOk=false;return false}
  finally{pushing=false}
 }
+window.__fpBuddyPushSync=()=>{lastSig='';lastFramesKey='';return pushSync(true,0,true)};
 setInterval(()=>{
  if(typeof d==='undefined'||!d||typeof user==='undefined'||!user)return;
  const p=buildSyncPayload(effectivePet(),false),sig=sigOf(p);
@@ -155,7 +219,7 @@ function renderLoop(now){
    const k=pet.type+'|'+(pet.outfit||'')+'|'+(pet.head||'')+'|'+pose+'|'+f;
    if(img.dataset.bk!==k){img.src=u;img.dataset.bk=k}
   }else{
-   const u=src(CATS[catIdx].id,pose,f);
+   const u=src(pet.type,pose,f);
    if(!img.src.endsWith(u)){img.src=u;img.dataset.bk=''}
   }
   img.style.transform=pose==='walk'&&walkLeft?'scaleX(-1)':'';
@@ -203,8 +267,7 @@ root.addEventListener('pointerup',e=>{
 root.addEventListener('dblclick',e=>{if(!e.target.closest('[data-buddy]')){setPose('dance',3.6);say('开心转圈圈！喵~',3);hint={pose:'dance',until:Date.now()+3600};pushSync(true)}});
 
 async function nativeCtl(action){
- const r=await fetch('/api/desktop-pet',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})});
- const x=await r.json();if(!r.ok)throw Error(x.error||'操作失败');return x;
+ return desktopPost({action},action==='start'?15000:8000);
 }
 function updateNativeStatus(running,supported){
  const st=$b('wbNativeStatus');if(!st)return;
@@ -215,7 +278,7 @@ function previewUrl(p){const f=getFrames(p.type,p.outfit||'',p.head||'');return 
 async function applyDress(kind,item){
  if(dressBusy)return;
  const p=currentBuddyPet();
- if(!p){if(typeof toast==='function')toast('请先领养一只伙伴再换装');renderBuddyPanel();return}
+ if(!p||!p.id){if(typeof toast==='function')toast('请先选择一只已领养的伙伴再换装');renderBuddyPanel();return}
  dressBusy=true;
  try{
   if(typeof act!=='function')throw Error('换装功能未就绪');
@@ -244,7 +307,7 @@ function renderBuddyPanel(){
     <div class="wb-cat-grid">${CATS.map(c=>`<button type="button" class="wb-cat-card ${!ownPet&&c.id===pet.type?'chosen':''}" data-buddy="pickBreed" data-value="${c.id}"><img src="${previewUrl({type:c.id,outfit:'',head:''})}" alt=""><b>${escH(c.name)}</b><small>${escH(speciesName(c.id))}</small></button>`).join('')}</div>`;
   }
  }else{
-  if(ownPet){
+  if(ownPet&&ownPet.id){
    const lv=typeof level==='function'?level(ownPet):1;
    const fit=x=>!x.archived&&(x.petType===undefined||x.petType===ownPet.type);
    const outfits=typeof shopItems!=='undefined'?shopItems.filter(x=>x.kind==='outfit'&&fit(x)&&inv.includes(x.id)):[];
@@ -261,6 +324,8 @@ function renderBuddyPanel(){
     </div>
     <div class="buddy-btns"><button type="button" class="outline" data-buddy="unequipAll" ${!ownPet.outfit&&!ownPet.head||dressBusy?'disabled':''}>恢复默认</button><button type="button" class="primary" data-buddy="goShop">去商店购买新装</button></div>
     <p class="muted tiny">只列出已拥有的服装和饰品；如需新款式可前往商店试穿购买，此处亦支持直接更换当前伙伴已拥有的服装。</p>`;
+  }else if(ownPet){
+   optHtml=`<p class="muted">当前桌面伙伴为「<b>${escH(ownPet.name)}</b>」经典造型（未绑定已领养伙伴），经典造型本身为固定原装。若要换装，请在「更换伙伴」中选择一只已领养的伙伴。</p><div class="buddy-btns"><button type="button" class="outline" data-buddy="optSwitch">去选择已领养伙伴</button></div>`;
   }else{
    optHtml=`<p class="muted">当前还没有可换装的已领养伙伴，先去学习领养一只小猫吧。</p><div class="buddy-btns"><button type="button" class="primary" data-buddy="goShop">去商店逛逛</button></div>`;
   }
@@ -330,7 +395,7 @@ document.addEventListener('click',e=>{
  }
  else if(a==='unequipAll'){
   if(dressBusy)return;dressBusy=true;
-  (async()=>{try{let p=currentBuddyPet();if(p&&p.outfit){await act('equip',p.id,{item:'',kind:'outfit'});p=currentBuddyPet()}if(p&&p.head)await act('equip',p.id,{item:'',kind:'head'});lastSig='';lastFramesKey='';await pushSync(true);if(typeof render==='function')render();if($('modal')?.open)renderBuddyPanel()}catch(e){if(typeof toast==='function')toast(e.message)}finally{dressBusy=false}})();
+  (async()=>{try{let p=currentBuddyPet();if(p&&p.id&&p.outfit){await act('equip',p.id,{item:'',kind:'outfit'});p=currentBuddyPet()}if(p&&p.id&&p.head)await act('equip',p.id,{item:'',kind:'head'});lastSig='';lastFramesKey='';await pushSync(true);if(typeof render==='function')render();if($('modal')?.open)renderBuddyPanel()}catch(e){if(typeof toast==='function')toast(e.message)}finally{dressBusy=false}})();
  }
  else if(a==='goShop'){
   const p=currentBuddyPet();

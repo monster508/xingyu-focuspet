@@ -1987,6 +1987,9 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if let env = ProcessInfo.processInfo.environment["FOCUSPET_STATE_FILE"], !env.isEmpty {
             return URL(fileURLWithPath: env)
         }
+        if let env = ProcessInfo.processInfo.environment["FOCUSPET_DESKTOP_STATE"], !env.isEmpty {
+            return URL(fileURLWithPath: env)
+        }
         if let exec = Bundle.main.executableURL {
             var root = exec.deletingLastPathComponent()
             for _ in 0..<4 { root = root.deletingLastPathComponent() }
@@ -2050,9 +2053,10 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     func image(_ pose: PetPose, _ idx: Int) -> NSImage? {
         let pid = livePetType ?? currentCat().id
-        let key = "\(pid)_\(pose.rawValue)_\(idx)"
+        let fileKey = "\(pid)_\(pose.rawValue)_\(idx)"
+        let key = "\(frameDir.path)#\(fileKey)"
         if let im = imageCache[key] { return im }
-        let url = frameDir.appendingPathComponent(key + ".png")
+        let url = frameDir.appendingPathComponent(fileKey + ".png")
         if let im = NSImage(contentsOf: url) {
             imageCache[key] = im
             return im
@@ -2111,7 +2115,11 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                     say("戴上新饰品啦，好看吗~", seconds: 3.5)
                 }
             }
+            if t != livePetType || outfit != liveOutfit || head != liveHead || livePetId != ((pet["id"] as? String) ?? livePetId) {
+                imageCache.removeAll()
+            }
             livePetType = t
+            if let ci = allCats.firstIndex(where: { $0.id == t }) { catIndex = ci }
             livePetId = (pet["id"] as? String) ?? livePetId
             liveName = name
             liveOutfit = outfit
@@ -2125,7 +2133,10 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         if let arr = obj["pets"] as? [[String: Any]] {
             livePets = arr.filter { !(($0["id"] as? String) ?? "").isEmpty }
         }
-        if let lk = obj["lookKey"] as? String { lastLookKey = lk }
+        if let lk = obj["lookKey"] as? String {
+            if lk != lastLookKey { imageCache.removeAll() }
+            lastLookKey = lk
+        }
 
         if let care = obj["care"] as? [String: Any] {
             let ct = numVal(care["time"])
@@ -2770,34 +2781,66 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         return menu
     }
 
+    func postDesktopSwitch(_ body: [String: Any], completion: @escaping (Bool) -> Void) {
+        let env = ProcessInfo.processInfo.environment
+        let hubPort = env["FOCUSPET_HUB_PORT"] ?? "18765"
+        let nativePort = env["FOCUSPET_SERVER_PORT"] ?? "8765"
+        let payload = try? JSONSerialization.data(withJSONObject: body)
+        func makeReq(_ urlStr: String, _ timeout: TimeInterval) -> URLRequest? {
+            guard let url = URL(string: urlStr) else { return nil }
+            var req = URLRequest(url: url, timeoutInterval: timeout)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = payload
+            return req
+        }
+        func isOK(_ data: Data?, _ resp: URLResponse?) -> Bool {
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 200, let d = data,
+                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return false }
+            if let b = o["ok"] as? Bool { return b }
+            return (o["ok"] as? NSNumber)?.boolValue ?? false
+        }
+        func fallbackNative() {
+            guard let req = makeReq("http://127.0.0.1:\(nativePort)/api/desktop-pet", 6) else {
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
+            URLSession.shared.dataTask(with: req) { data, resp, _ in
+                let ok = isOK(data, resp)
+                DispatchQueue.main.async { completion(ok) }
+            }.resume()
+        }
+        if hubPort != nativePort, let hubReq = makeReq("http://127.0.0.1:\(hubPort)/api/hub/desktop-pet", 5) {
+            URLSession.shared.dataTask(with: hubReq) { data, resp, _ in
+                if isOK(data, resp) {
+                    DispatchQueue.main.async { completion(true) }
+                } else {
+                    fallbackNative()
+                }
+            }.resume()
+        } else {
+            fallbackNative()
+        }
+    }
+
     @objc func switchLivePet(_ sender: NSMenuItem) {
         guard let pid = sender.representedObject as? String, !pid.isEmpty, !switchingPet else { return }
         if pid == livePetId { return }
         switchingPet = true
-        let port = ProcessInfo.processInfo.environment["FOCUSPET_SERVER_PORT"] ?? "8765"
-        guard let url = URL(string: "http://127.0.0.1:\(port)/api/desktop-pet") else { switchingPet = false; return }
-        var req = URLRequest(url: url, timeoutInterval: 6)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String: Any] = ["action": "switchBuddy", "petId": pid, "uid": liveUid]
-        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.switchingPet = false
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                var ok = false
-                if let d = data, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], (o["ok"] as? Bool) == true { ok = true }
-                if code == 200 && ok {
-                    self.lastStateMod = nil
-                    self.syncFromFile(force: true)
-                    self.setTemporary(.touch, seconds: 2.4)
-                    self.say("我是\(self.liveName)，请多关照~", seconds: 3)
-                } else {
-                    self.say("连不上网页服务，先打开网页再换猫喵", seconds: 4)
-                }
+        postDesktopSwitch(body) { [weak self] ok in
+            guard let self = self else { return }
+            self.switchingPet = false
+            self.lastStateMod = nil
+            self.syncFromFile(force: true)
+            if ok {
+                self.setTemporary(.touch, seconds: 2.4)
+                self.say("我是\(self.liveName)，请多关照~", seconds: 3)
+            } else {
+                self.say("暂时没连上服务，稍后再换试试", seconds: 4)
             }
-        }.resume()
+        }
     }
 
     @objc func pickCat(_ sender: NSMenuItem) {
@@ -2811,34 +2854,15 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         liveName = c.name
         liveOutfit = ""
         liveHead = ""
-        if let h = nakedFrameDirs[c.id], let sf = stateFileURL {
-            let dir = sf.deletingLastPathComponent().appendingPathComponent("desktop-frames/\(h)")
-            if FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(c.id)_idle_0.png").path) {
-                frameDir = dir
-            }
-        }
         imageCache.removeAll()
         setTemporary(.touch, seconds: 2.2)
         say("我是\(c.name)，请多关照~", seconds: 3.2)
-        let port = ProcessInfo.processInfo.environment["FOCUSPET_SERVER_PORT"] ?? "8765"
-        guard let url = URL(string: "http://127.0.0.1:\(port)/api/desktop-pet") else { return }
-        var req = URLRequest(url: url, timeoutInterval: 6)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String: Any] = ["action": "switchBuddy", "breedType": c.id, "uid": liveUid]
-        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                var ok = false
-                if let d = data, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], (o["ok"] as? Bool) == true { ok = true }
-                if code == 200 && ok {
-                    self.lastStateMod = nil
-                    self.syncFromFile(force: true)
-                }
-            }
-        }.resume()
+        postDesktopSwitch(body) { [weak self] _ in
+            guard let self = self else { return }
+            self.lastStateMod = nil
+            self.syncFromFile(force: true)
+        }
     }
 
     @objc func menuWalk() { startWalk() }
