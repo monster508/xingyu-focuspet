@@ -58,22 +58,35 @@ def species_names():
    _SPECIES_NAMES={}
  return _SPECIES_NAMES
 
+def all_poems_lib():
+ try:
+  import sys as _sys
+  if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
+  import feedback_hub
+  items,_=feedback_hub._all_poems()
+  return items
+ except Exception:
+  return POEMS
+
+def all_poem_map_lib():
+ return {p['id']:p for p in all_poems_lib()}
+
 def planned_daily_poem(day_str):
  try:
   import sys as _sys
   if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
   import feedback_hub
   pid=feedback_hub.planned_poem_id_for_date(day_str)
-  return POEM_MAP.get(pid) if pid else None
+  return all_poem_map_lib().get(pid) if pid else None
  except Exception:
   return None
 
 def checkin_state(d,day_str):
- ck=d.get('checkins',{})
- history=[dict(date=k,poem=POEM_MAP.get(ck[k].get('poemId'))) for k in sorted(ck.keys(),reverse=True) if k<=day_str and ck[k].get('poemId') in POEM_MAP]
+ ck=d.get('checkins',{}); pm=all_poem_map_lib()
+ history=[dict(date=k,poem=pm.get(ck[k].get('poemId'))) for k in sorted(ck.keys(),reverse=True) if isinstance(ck.get(k),dict) and k<=day_str and ck[k].get('poemId') in pm]
  pd=d.get('poemDict') if isinstance(d.get('poemDict'),dict) else {}
  dt=pd.get(day_str) if isinstance(pd.get(day_str),dict) else None
- return dict(date=day_str,rewardCoins=CHECKIN_COINS,checked=day_str in ck,todayPoem=(POEM_MAP.get(ck[day_str].get('poemId')) if day_str in ck else None),streak=checkin_streak(ck),total=len(ck),history=history[:365],dictToday=dt,dictCount=len(pd),dictCoins=sum(int(x.get('coins',0)) for x in pd.values() if isinstance(x,dict)))
+ return dict(date=day_str,rewardCoins=CHECKIN_COINS,checked=day_str in ck,todayPoem=(pm.get(ck[day_str].get('poemId')) if day_str in ck and isinstance(ck[day_str],dict) else None),streak=checkin_streak(ck),total=len(ck),history=history[:365],dictToday=dt,dictCount=len(pd),dictCoins=sum(int(x.get('coins',0)) for x in pd.values() if isinstance(x,dict)))
 CROPS={
  'clover':dict(name='幸运草',seeds=0,minutes=15,coins=3,sell=4),
  'carrot':dict(name='胡萝卜',seeds=1,minutes=20,coins=5,sell=8),
@@ -608,10 +621,10 @@ def action(c,u,b):
   price=z.get('sell',max(1,(z['coins']+1)//2));gain=price*qty
   d['barn'][crop]=have-qty;d['coins']+=gain;msg=f"卖出{z['name']}×{qty}，获得{gain}金币，可以去商店买衣服啦"
  elif a=='checkin':
-  today_str=local_day(); ck=d['checkins']; already=today_str in ck
+  today_str=local_day(); ck=d['checkins']; already=today_str in ck; pm=all_poem_map_lib()
   if already:
-   poem=POEM_MAP.get(ck[today_str].get('poemId')); gained=0
-   msg='今天已经签过到啦，今日小诗请查收~'
+   poem=pm.get(ck[today_str].get('poemId')) or pick_daily_poem(d,u['id'],today_str); gained=0
+   msg='今日已完成签到，今日小诗请查收'
   else:
    poem=planned_daily_poem(today_str) or pick_daily_poem(d,u['id'],today_str); gained=CHECKIN_COINS
    d['coins']+=gained
@@ -660,13 +673,21 @@ def action(c,u,b):
    msg='飘屏气泡已切换为全屏扩散' if br=='full' else '飘屏气泡已切换为只在最上方'
   if 'bubbleDensity' in src:
    bd=str(src.get('bubbleDensity') or '')
-   require(bd in ('low','medium','high'),'飘屏气泡密度无效')
-   d['bubbleDensity']=bd
-   msg={'low':'飘屏密度已切换为稀疏（同屏最多 2 条）','medium':'飘屏密度已切换为适中（同屏最多 4 条）','high':'飘屏密度已切换为密集（同屏最多 7 条）'}[bd]
+   require(bd in ('off','low','medium','high'),'飘屏气泡密度无效')
+   d['bubbleDensity']=bd; d['bubbleOff']=(bd=='off')
+   msg={'off':'已关闭悬浮气泡生成','low':'飘屏密度已切换为稀疏（同屏最多 2 条）','medium':'飘屏密度已切换为适中（同屏最多 4 条）','high':'飘屏密度已切换为密集（同屏最多 7 条）'}[bd]
+  if 'dailyPageBg' in src:
+   d['dailyPageBg']=bool(src.get('dailyPageBg'));msg='偏好设置已保存'
+  if 'farmMbti' in src:
+   fm=str(src.get('farmMbti') or '').upper()
+   require(fm=='' or fm in ('ISTJ','ISFJ','INFJ','INTJ','ISTP','ISFP','INFP','INTP','ESTP','ESFP','ENFP','ENTP','ESTJ','ESFJ','ENFJ','ENTJ'),'MBTI 类型无效')
+   if fm:d['farmMbti']=fm
+   else:d.pop('farmMbti',None)
+   msg='农场 MBTI 形象已更新'
  elif a=='poemDictation':
-  today_str=local_day(); ck=d['checkins']
-  require(today_str in ck and ck[today_str].get('poemId') in POEM_MAP,'请先完成今日签到领取小诗')
-  poem=POEM_MAP[ck[today_str]['poemId']]
+  today_str=local_day(); ck=d['checkins']; pm=all_poem_map_lib()
+  require(today_str in ck and ck[today_str].get('poemId') in pm,'请先完成今日签到领取小诗')
+  poem=pm[ck[today_str]['poemId']]
   pd=d['poemDict']; rec=pd.get(today_str)
   if isinstance(rec,dict) and rec.get('poemId')==poem['id']:
    msg=f'今日默写已通过啦，{rec.get("coins",POEM_DICT_COINS)} 金币奖励已入账~'
@@ -1020,7 +1041,7 @@ class Handler(BaseHTTPRequestHandler):
      with connect() as cc:authed=self.user(cc) is not None
     require(authed,'聊天凭证无效')
     return self.reply(pet_chat_llm(b))
-   if path in ('/api/hub/ping','/api/hub/summary','/api/hub/users','/api/feedback','/api/feedback/read','/api/feedback/mine','/api/hub/daily','/api/hub/daily/plan','/api/hub/daily/rebind-poem','/api/hub/daily/weather','/api/hub/manager/shop','/api/hub/user-detail','/api/hub/profile'):
+   if path in ('/api/hub/ping','/api/hub/summary','/api/hub/users','/api/feedback','/api/feedback/read','/api/feedback/mine','/api/hub/daily','/api/hub/daily/plan','/api/hub/daily/rebind-poem','/api/hub/daily/weather','/api/hub/manager/shop','/api/hub/user-detail','/api/hub/profile','/api/hub/profile/prefs','/api/hub/shop/buy-equip','/api/hub/daily/poems','/api/hub/daily/poems/add','/api/hub/daily/checkin','/api/hub/daily/checkin-state','/api/hub/daily/dictation','/api/feedback/reply','/api/feedback/reply-read','/api/feedback/adopt-poem','/api/hub/visit/state'):
     import sys as _sys
     if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
     import feedback_hub

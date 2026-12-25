@@ -2072,5 +2072,125 @@
     "desc": "粉嫩兔耳配红草莓绿叶与蝴蝶结波点，草莓味的心动发射",
     "archived": false,
     "group": "cute"
+  },
+  {
+    "id": "aries",
+    "name": "白羊座 · 星焰草野",
+    "kind": "background",
+    "category": "背景",
+    "price": 60,
+    "level": 2,
+    "desc": "暮紫天际下的赤焰草野，绘有白羊座弯角星图连线。",
+    "zodiac": "白羊座"
+  },
+  {
+    "id": "taurus",
+    "name": "金牛座 · 星穗田园",
+    "kind": "background",
+    "category": "背景",
+    "price": 65,
+    "level": 2,
+    "desc": "玫瑰色暮色笼罩层叠田园，金牛座毕宿星群静悬夜空。",
+    "zodiac": "金牛座"
+  },
+  {
+    "id": "gemini",
+    "name": "双子座 · 双星幻湖",
+    "kind": "background",
+    "category": "背景",
+    "price": 70,
+    "level": 3,
+    "desc": "双子星辉倒映于静谧湖泊，双塔与星光在水面相依。",
+    "zodiac": "双子座"
+  },
+  {
+    "id": "cancer",
+    "name": "巨蟹座 · 月汐海岸",
+    "kind": "background",
+    "category": "背景",
+    "price": 75,
+    "level": 3,
+    "desc": "新月清辉洒满潮汐海岸，巨蟹座星图与礁石小蟹相伴。",
+    "zodiac": "巨蟹座"
+  },
+  {
+    "id": "leo",
+    "name": "狮子座 · 曜阳王庭",
+    "kind": "background",
+    "category": "背景",
+    "price": 80,
+    "level": 4,
+    "desc": "深邃王室蓝夜空下，狮子座镰刀星群辉映远方王庭尖塔。",
+    "zodiac": "狮子座"
+  },
+  {
+    "id": "virgo",
+    "name": "处女座 · 星芒麦浪",
+    "kind": "background",
+    "category": "背景",
+    "price": 85,
+    "level": 4,
+    "desc": "银蓝星芒洒落静谧麦田，风车轻转，处女座星图澄澈生辉。",
+    "zodiac": "处女座"
+  },
+  {
+    "id": "libra",
+    "name": "天秤座 · 衡星镜湖",
+    "kind": "background",
+    "category": "背景",
+    "price": 90,
+    "level": 5,
+    "desc": "暮色石桥横跨如镜湖面，天秤座衡器星图倒映水中。",
+    "zodiac": "天秤座"
+  },
+  {
+    "id": "scorpio",
+    "name": "天蝎座 · 冥夜晶谷",
+    "kind": "background",
+    "category": "背景",
+    "price": 95,
+    "level": 5,
+    "desc": "幽紫晶石在深谷中微光脉动，天蝎座长尾星图划破夜幕。",
+    "zodiac": "天蝎座"
+  },
+  {
+    "id": "sagittarius",
+    "name": "射手座 · 流星雪原",
+    "kind": "background",
+    "category": "背景",
+    "price": 100,
+    "level": 6,
+    "desc": "雪峰与松林覆满新雪，流星划过射手座弓矢星群。",
+    "zodiac": "射手座"
+  },
+  {
+    "id": "capricorn",
+    "name": "摩羯座 · 星巅冰峰",
+    "kind": "background",
+    "category": "背景",
+    "price": 105,
+    "level": 6,
+    "desc": "极光轻拂冰川雪峰，摩羯座鱼尾山羊星图悬于极夜。",
+    "zodiac": "摩羯座"
+  },
+  {
+    "id": "aquarius",
+    "name": "水瓶座 · 极光星瓶",
+    "kind": "background",
+    "category": "背景",
+    "price": 110,
+    "level": 7,
+    "desc": "青蓝极光如绸带流淌冰湖，水瓶座星浪星图倾泻清辉。",
+    "zodiac": "水瓶座"
+  },
+  {
+    "id": "pisces",
+    "name": "双鱼座 · 星海双游",
+    "kind": "background",
+    "category": "背景",
+    "price": 120,
+    "level": 7,
+    "desc": "星海波光与荧光潮汐之间，双鱼座双鱼星线相牵共游。",
+    "zodiac": "双鱼座"
   }
 ]

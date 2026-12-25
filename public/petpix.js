@@ -379,6 +379,18 @@ const SCENES={
  xmas:{sky:'#8ec7f2',ground:'#7aa888',kind:'xmas',name:"圣诞星夜"},
  celebrate:{sky:'#8ec7f2',ground:'#7aa888',kind:'celebrate',name:"跨年焰火"},
 /* DAILY_SCENES_META_END */
+ aries:{sky:'#33224f',ground:'#3d2a56',kind:'aries',name:'白羊座'}, // 星焰草野
+ taurus:{sky:'#2c254d',ground:'#355c78',kind:'taurus',name:'金牛座'}, // 星穗田园
+ gemini:{sky:'#252952',ground:'#254b69',kind:'gemini',name:'双子座'}, // 双星幻湖
+ cancer:{sky:'#0e2a44',ground:'#133c5c',kind:'cancer',name:'巨蟹座'}, // 月汐海岸
+ leo:{sky:'#1d2247',ground:'#4a3558',kind:'leo',name:'狮子座'}, // 曜阳王庭
+ virgo:{sky:'#172b4d',ground:'#2c5578',kind:'virgo',name:'处女座'}, // 星芒麦浪
+ libra:{sky:'#2c2754',ground:'#2f4f78',kind:'libra',name:'天秤座'}, // 衡星镜湖
+ scorpio:{sky:'#1f1535',ground:'#2f1f4f',kind:'scorpio',name:'天蝎座'}, // 冥夜晶谷
+ sagittarius:{sky:'#1f3a63',ground:'#dce9f7',kind:'sagittarius',name:'射手座'}, // 流星雪原
+ capricorn:{sky:'#15294a',ground:'#bfd8ef',kind:'capricorn',name:'摩羯座'}, // 星巅冰峰
+ aquarius:{sky:'#0c2b3d',ground:'#1d4f68',kind:'aquarius',name:'水瓶座'}, // 极光星瓶
+ pisces:{sky:'#182449',ground:'#163f5e',kind:'pisces',name:'双鱼座'}, // 星海双游
 };
 const BOOKS=['#d9534f','#4f8fd0','#e6b34c','#6fb36a','#b076c9','#f2f2f2'];
 const BAYER4=[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
@@ -601,9 +613,276 @@ function plumBranch(b,x0,y0,x1,y1,seed){
 }
 /* DAILY_HELPERS_END */
 
+
+// ---------- 十二星座专属像素星图背景 ----------
+const ZODIAC_STICKS={
+ aries:{pts:[[-1,.25],[-.5,-.3],[.3,-.42],[.88,0],[1,.6],[.55,.88]],edges:[[0,1],[1,2],[2,3],[3,4],[4,5]],line:'#c985d8',star:'#ffd6ec'},
+ taurus:{pts:[[-1,-.72],[-.45,-.1],[0,.32],[.5,-.2],[1,-.8],[-.22,.78]],edges:[[0,1],[1,2],[2,3],[3,4],[2,5]],line:'#7fb6e8',star:'#e8f4ff'},
+ gemini:{pts:[[-.72,-1],[-.66,0],[-.6,1],[-.24,-.55],[-.18,.52],[.32,-1],[.38,0],[.44,1],[.82,-.52],[.86,.58]],edges:[[0,1],[1,2],[1,3],[3,4],[5,6],[6,7],[6,8],[8,9]],line:'#9aa8ff',star:'#eef2ff'},
+ cancer:{pts:[[-.95,.3],[-.35,0],[.25,-.32],[.92,-.62],[-.22,.62],[.12,1],[.95,.25]],edges:[[0,1],[1,2],[2,3],[1,4],[4,5],[2,6]],line:'#6fd3dc',star:'#e6fdff'},
+ leo:{pts:[[-.95,.5],[-.22,.48],[.6,.4],[.92,-.08],[.62,-.6],[.08,-.76],[-.14,-.32],[-.52,.98]],edges:[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[0,7]],line:'#8fa4ff',star:'#fff1c9'},
+ virgo:{pts:[[-.92,-.52],[-.4,-.2],[.02,.12],[.52,.42],[.95,.82],[-.24,.64],[-.62,.32],[.34,-.42]],edges:[[0,1],[1,2],[2,3],[3,4],[2,5],[1,6],[3,7]],line:'#8ec9ff',star:'#eef8ff'},
+ libra:{pts:[[0,-1],[0,.18],[-.82,-.22],[.82,-.22],[-.95,.62],[-.52,.62],[.52,.62],[.95,.62]],edges:[[0,1],[2,3],[2,4],[3,7],[4,5],[6,7]],line:'#b39cf5',star:'#f4eeff'},
+ scorpio:{pts:[[-1,-.5],[-.62,-.22],[-.2,0],[.2,.08],[.56,.34],[.82,.7],[.6,.98],[.18,.92],[.02,.62],[-.95,-.85]],edges:[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,8],[0,9]],line:'#c58cff',star:'#f6e8ff'},
+ sagittarius:{pts:[[-.95,.32],[-.3,.1],[.35,-.12],[.95,-.36],[-.2,.68],[-.68,.82],[.18,-.62]],edges:[[0,1],[1,2],[2,3],[3,4],[4,5],[5,0],[1,6]],line:'#7cc8ff',star:'#ffffff'},
+ capricorn:{pts:[[-.95,-.22],[-.2,-.48],[.62,-.22],[.96,.36],[.5,.86],[-.3,.72]],edges:[[0,1],[1,2],[2,3],[3,4],[4,5],[5,0],[1,5]],line:'#7de2dc',star:'#effffd'},
+ aquarius:{pts:[[-.98,-.38],[-.56,-.68],[-.16,-.38],[.26,-.68],[.68,-.38],[.98,-.64],[-.82,.32],[-.4,.04],[.02,.32],[.44,.04],[.86,.32]],edges:[[0,1],[1,2],[2,3],[3,4],[4,5],[6,7],[7,8],[8,9],[9,10]],line:'#58d8d4',star:'#eafffb'},
+ pisces:{pts:[[-.96,-.34],[-.66,-.66],[-.36,-.38],[-.66,-.06],[-.22,.24],[.34,.56],[.86,.26],[.64,-.06],[.34,.24]],edges:[[0,1],[1,2],[2,3],[3,0],[0,4],[4,5],[5,6],[6,7],[7,8],[8,5]],line:'#6fc4f5',star:'#e8f7ff'},
+};
+function zHash(x,y){let h=(Math.imul(x|0,374761393)+Math.imul(y|0,668265263))|0;h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967296}
+function zLine(b,x0,y0,x1,y1,c){
+ x0=Math.round(x0);y0=Math.round(y0);x1=Math.round(x1);y1=Math.round(y1);
+ const dx=Math.abs(x1-x0),sx=x0<x1?1:-1,dy=-Math.abs(y1-y0),sy=y0<y1?1:-1;let err=dx+dy;
+ while(true){P(b,x0,y0,c);if(x0===x1&&y0===y1)break;const e2=2*err;if(e2>=dy){err+=dy;x0+=sx}if(e2<=dx){err+=dx;y0+=sy}}
+}
+function zStars(b,X0,X1,Y0,yMax,t,baseCol){
+ for(let gy=Y0;gy<yMax-1;gy+=3){
+  for(let gx=X0;gx<X1-1;gx+=3){
+   const h=zHash(gx,gy);if(h>.52)continue;
+   const sx=gx+Math.floor(zHash(gx+11,gy)*3),sy=gy+Math.floor(zHash(gx,gy+17)*3);
+   const tw=Math.sin(t*2.2+sx*.63+sy*1.17);if(tw<-.42)continue;
+   const c=col(tw>.5?'#ffffff':baseCol);P(b,sx,sy,c);
+   if(tw>.86&&sy>yMax-3){P(b,sx-1,sy,c);P(b,sx+1,sy,c);P(b,sx,sy-1,c);P(b,sx,sy+1,c)}
+  }
+ }
+}
+function zConstellation(b,k,cx,cy,S,t){
+ const z=ZODIAC_STICKS[k];if(!z)return;
+ const lc=col(z.line),hc=col('#476fa8');
+ for(const [i,j] of z.edges){
+  const ax=cx+z.pts[i][0]*S,ay=cy+z.pts[i][1]*S,bx=cx+z.pts[j][0]*S,by=cy+z.pts[j][1]*S;
+  zLine(b,ax,ay,bx,by,hc);zLine(b,ax,ay+0,bx,by,lc);
+ }
+ const cc=col(z.star),cw=col('#ffffff'),glow=col('#d8ecff');
+ z.pts.forEach((p,idx)=>{
+  const sx=Math.round(cx+p[0]*S),sy=Math.round(cy+p[1]*S);
+  P(b,sx-1,sy,col(z.line));P(b,sx+2,sy+1,col(z.line));P(b,sx,sy-1,col(z.line));P(b,sx+1,sy+2,col(z.line));
+  rect(b,sx,sy,2,2,cw);P(b,sx,sy,cw);
+  const tw=Math.sin(t*2.6+idx*1.9);if(tw>.55){P(b,sx-2,sy+0,glow);P(b,sx+3,sy+1,glow);P(b,sx,sy-2,glow);P(b,sx+1,sy+3,glow)}
+ });
+}
+function zRidge(b,X0,X1,yBase,amp,seed,c,capC,yEnd){
+ for(let x=X0;x<X1;x++){
+  const u=(x-X0)/Math.max(1,X1-X0-1);
+  const w=Math.sin(u*8.7+seed)*.45+Math.sin(u*19.3+seed*1.7)*.3+Math.sin(u*3.6+seed*.6)*.35;
+  const y=Math.round(yBase-amp*(.62+w*.42));
+  for(let yy=y;yy<=yEnd;yy++)P(b,x,yy,c);
+  if(capC){P(b,x,y,col(capC));if(y+1<=yEnd&&w>.35)P(b,x,y+1,col(capC))}
+ }
+}
+function zCrescent(b,x,y,r,skyMid){
+ ell(b,x,y,r,r,col('#f4f0ff'));ell(b,x+Math.round(r*.42),y-Math.round(r*.22),Math.max(1,r-1),Math.max(1,r-1),col(skyMid));
+}
+function zPine(b,x,baseY,h,cBody,cSnow){
+ for(let y=0;y<h;y++){
+  const half=Math.max(1,Math.round((1-y/h)*(h*.34)));
+  rect(b,x-half,baseY-h+1+y,half*2+1,1,col(cBody));
+  if(cSnow&&y%2===0)P(b,x-half+1,baseY-h+1+y,col(cSnow));
+ }
+ rect(b,x-1,baseY,3,2,col('#3c3350'));
+}
+function drawZodiacScene(b,k,t,X0,Y0,X1,Y1,SW,GH){
+ const meta=SCENES[k];if(!ZODIAC_STICKS[k]||!meta)return false;
+ const yEnd=Y1-1;
+ const skyStops={
+  aries:[[0,'#251c47'],[.45,'#5d3470'],[1,'#d8748e']],
+  taurus:[[0,'#1f1d42'],[.55,'#4d3566'],[1,'#c96f86']],
+  gemini:[[0,'#191d44'],[.6,'#353a78'],[1,'#6f6fb8']],
+  cancer:[[0,'#081d33'],[.55,'#13425f'],[1,'#2f7c94']],
+  leo:[[0,'#141938'],[.55,'#28356b'],[1,'#5a5494']],
+  virgo:[[0,'#101d3d'],[.55,'#234a7c'],[1,'#558bb8']],
+  libra:[[0,'#211c46'],[.55,'#4b3c82'],[1,'#8b6eb8']],
+  scorpio:[[0,'#140d26'],[.55,'#331c56'],[1,'#6b3480']],
+  sagittarius:[[0,'#13294d'],[.55,'#2d5a8c'],[1,'#7db4dc']],
+  capricorn:[[0,'#0c1933'],[.55,'#1d3c69'],[1,'#4a7ca8']],
+  aquarius:[[0,'#061c2b'],[.55,'#12445c'],[1,'#2e8399']],
+  pisces:[[0,'#111b40'],[.55,'#1f3e70'],[1,'#3c7ca8']],
+ }[k];
+ skyGrad(b,40,skyStops,.14,X0,X1,Y0);
+ zStars(b,X0,X1,Y0,36,t,'#e3f1fd');
+ const cx=Math.round(X0+SW*.5),cy=Math.max(Y0+10,18),S=Math.max(7,Math.min(13,Math.round(SW*.16)));
+
+ if(k==='aries'){
+  const ox=Math.round(X0+SW*.2),oy=20;
+  ell(b,ox,oy,8,8,col('#c95c86'));ell(b,ox,oy,6,6,col('#f48ea6'));ell(b,ox,oy,4,4,col('#ffd0dc'));
+  zRidge(b,X0,X1,38,7,2.4,'#4c2e63',null,yEnd);
+  zRidge(b,X0,X1,40,4,5.1,'#5f3b73',null,yEnd);
+  rect(b,X0,40,SW,Math.max(1,GH),col('#6b457c'));
+  for(let x=X0;x<X1;x+=2){
+   const hh=Math.floor(zHash(x,3)*Math.max(1,GH));P(b,x,40+hh,col('#875b96'));
+   if(zHash(x,9)>.8&&GH>2)P(b,x,40+Math.min(GH-1,2+Math.floor(zHash(x,4)*Math.max(1,GH-3))),col('#ff9fb8'));
+  }
+ }else if(k==='taurus'){
+  zCrescent(b,Math.round(X0+SW*.2),14,6,'#3b2b5c');
+  zRidge(b,X0,X1,37,5,3.3,'#332f5a',null,yEnd);
+  const bands=['#3c6b85','#4a8096','#5a93a6','#6aa4b4'];
+  for(let y=40;y<Y1;y++)rect(b,X0,y,SW,1,col(bands[Math.min(bands.length-1,Math.floor((y-40)/Math.max(1,GH)*bands.length))]));
+  for(let x=X0;x<X1;x++){
+   const yb=41+Math.floor(zHash(x,21)*Math.max(1,GH-1));P(b,x,yb,col('#9bc9d6'));
+  }
+  const bx=Math.round(X0+SW*.2);
+  rect(b,bx-5,35,11,6,col('#2a2547'));rect(b,bx-4,36,9,5,col('#3a335e'));
+  for(let i=0;i<7;i++)rect(b,bx-5-i,34-i<0?34:35-i>0?34:35,1,1,col('#2a2547'));
+  rect(b,bx-7,34,15,2,col('#26213f'));rect(b,bx-5,32,11,2,col('#26213f'));rect(b,bx-2,30,5,2,col('#26213f'));
+  rect(b,bx-1,37,3,4,col('#1b1830'));
+ }else if(k==='gemini'){
+  const mx1=Math.round(X0+SW*.16),mx2=Math.round(X1-SW*.16);
+  ell(b,mx1,14,4,4,col('#e8f4ff'));ell(b,mx2,14,4,4,col('#f5d6ef'));
+  zRidge(b,X0,X1,39,4,1.9,'#23264f',null,yEnd);
+  for(const tx of [mx1,mx2]){
+   rect(b,tx-3,28,7,12,col('#1b1d3d'));
+   rect(b,tx-5,30,11,2,col('#161830'));rect(b,tx-4,27,9,1,col('#161830'));
+   rect(b,tx-3,24,7,3,col('#1b1d3d'));rect(b,tx-4,23,9,1,col('#161830'));rect(b,tx,20,1,3,col('#e8d6ff'));
+   rect(b,tx-1,33,3,3,col('#8fa8ff'));
+  }
+  for(let y=40;y<Y1;y++){
+   rect(b,X0,y,SW,1,col(y%2?'#285675':'#234c6b'));
+   for(const [mx,mc] of [[mx1,'#9ecbf3'],[mx2,'#eab8dc']]){
+    const w=Math.max(2,Math.round(5-Math.abs(y-42)*.35));
+    const sh=Math.round(Math.sin(t*2+y*.8)*1.5);
+    rect(b,mx-w/2+sh,y,w,1,col(mc));
+   }
+  }
+ }else if(k==='cancer'){
+  const mx=Math.round(X0+SW*.22);
+  ell(b,mx,14,7,7,col('#dff7ff'));ell(b,mx+3,12,6,6,col('#12405d'));
+  for(let y=40;y<Y1;y++){
+   rect(b,X0,y,SW,1,col(y%3===0?'#18506e':'#133f5c'));
+   const w=Math.max(2,Math.round(9-(y-40)*.3));
+   for(let x=mx-Math.round(w/2);x<mx+Math.round(w/2);x++)if((x+y)%2===0)P(b,x,y,col('#8fd8e8'));
+  }
+  zRidge(b,X0,X0+Math.round(SW*.24),40,7,4.4,'#0d2942',null,yEnd);
+  zRidge(b,X1-Math.round(SW*.22),X1,40,6,7.7,'#0d2942',null,yEnd);
+  const cxr=X0+Math.round(SW*.1),cyr=Math.max(39,Math.min(Y1-2,39));
+  if(Y1-40>=3){
+   rect(b,cxr-2,cyr,5,2,col('#e88a7a'));rect(b,cxr-3,cyr-1,2,1,col('#f4a898'));rect(b,cxr+2,cyr-1,2,1,col('#f4a898'));
+   P(b,cxr-1,cyr-1,col('#ffffff'));P(b,cxr+1,cyr-1,col('#ffffff'));
+  }
+ }else if(k==='leo'){
+  const px=Math.round(X0+SW*.2);
+  ell(b,px,15,5,5,col('#ffd98a'));ell(b,px,15,3,3,col('#fff0c2'));
+  zRidge(b,X0,X1,38,4,2.2,'#222750',null,yEnd);
+  const cx0=Math.round(X0+SW*.2),by=38;
+  rect(b,cx0-7,by-7,15,9,col('#1a1e3f'));rect(b,cx0-2,by-12,5,12,col('#1a1e3f'));
+  rect(b,cx0-1,by-15,3,3,col('#ffd98a'));
+  rect(b,cx0-9,by-10,4,12,col('#1a1e3f'));rect(b,cx0+6,by-10,4,12,col('#1a1e3f'));
+  rect(b,cx0-9,by-12,4,2,col('#3f467e'));rect(b,cx0+6,by-12,4,2,col('#3f467e'));
+  rect(b,cx0-8,by-13,2,1,col('#ffd98a'));rect(b,cx0+7,by-13,2,1,col('#ffd98a'));
+  for(let y=40;y<Y1;y++)rect(b,X0,y,SW,1,col(y<44?'#3c3258':'#4b3c64'));
+  for(let x=X0;x<X1;x+=5){P(b,x,41+Math.floor(zHash(x,2)*Math.max(1,GH-1)),col('#8c6e8e'))}
+ }else if(k==='virgo'){
+  const mx=Math.round(X1-SW*.2);
+  zCrescent(b,mx,13,5,'#2c5584');
+  const wx=Math.round(X0+SW*.2);
+  zRidge(b,X0,X1,38,4,3.8,'#1b3459',null,yEnd);
+  rect(b,wx-3,31,7,9,col('#1b3459'));rect(b,wx-4,29,9,2,col('#132745'));
+  const rot=Math.round(t*2)%2;
+  if(rot){zLine(b,wx-6,22,wx+6,34,col('#d6ecff'));zLine(b,wx-6,34,wx+6,22,col('#d6ecff'))}
+  else{zLine(b,wx-7,28,wx+7,28,col('#d6ecff'));zLine(b,wx,21,wx,35,col('#d6ecff'))}
+  rect(b,wx-3,31,7,9,col('#1b3459'));rect(b,wx-1,33,3,3,col('#9fd8ff'));rect(b,wx-4,29,9,2,col('#132745'));
+  for(let y=40;y<Y1;y++)rect(b,X0,y,SW,1,col(y%2?'#2e6288':'#275678'));
+  for(let x=X0;x<X1;x++){
+   const yb=40+Math.floor(zHash(x,7)*Math.max(1,GH));P(b,x,yb,col('#8ec8e8'));
+  }
+  for(let i=0;i<8;i++){
+   const fx=Math.round(X0+((i*13+Math.round(Math.sin(t*.9+i)*3))%Math.max(1,SW)));
+   const fy=40+Math.floor(zHash(i,5)*Math.max(1,Math.max(2,GH-1)));
+   if(Math.sin(t*3+i*2)>.1)P(b,fx,fy,col('#d8f7ff'));
+  }
+ }else if(k==='libra'){
+  const mx=Math.round(X0+SW*.2);
+  ell(b,mx,14,4,4,col('#efe6ff'));
+  for(let y=40;y<Y1;y++)rect(b,X0,y,SW,1,col(y%2?'#334b78':'#2c426b'));
+  const by=38;
+  rect(b,X0,by,SW,2,col('#2b2752'));
+  for(let x=X0;x<X1;x+=8){
+   rect(b,x,by+2,3,2,col('#2b2752'));
+   rect(b,x,40+1,3,1,col('#1e2248'));
+  }
+  for(let x=X0;x<X1;x+=8){rect(b,x+1,41,1,Math.max(1,Math.min(4,GH-2)),col('#4b3c72'))}
+  for(let x=X0+4;x<X1;x+=16){
+   P(b,x,40,col('#ffd6e8'));P(b,x+1,40,col('#c9b8ff'));
+  }
+  zConstellation(b,k,cx,cy,S,t);
+  return true;
+ }else if(k==='scorpio'){
+  zRidge(b,X0,X1,37,8,4.6,'#22133c',null,yEnd);
+  for(let y=40;y<Y1;y++)rect(b,X0,y,SW,1,col('#2c1d4d'));
+  const spots=[.14,.26,.74,.86];
+  spots.forEach((f,idx)=>{
+   const x=Math.round(X0+SW*f),h=Math.max(3,Math.min(GH+2,5+(idx%2)*3)),glow=Math.sin(t*3+idx*1.6)>.2;
+   rect(b,x,40-h+2,3,h,col('#6c3fa6'));rect(b,x+1,40-h,1,h+2,col(glow?'#e0b0ff':'#b07ae0'));
+   P(b,x-1,40-h+3,col('#3fa8c9'));
+  });
+ }else if(k==='sagittarius'){
+  const mx=Math.round(X1-SW*.2);
+  ell(b,mx,13,4,4,col('#ffffff'));
+  zRidge(b,X0,X1,39,14,2.8,'#3d6596','#e8f4ff',yEnd);
+  zRidge(b,X0,X1,40,9,6.4,'#2b4e7c','#ffffff',yEnd);
+  for(let y=40;y<Y1;y++)rect(b,X0,y,SW,1,col(y%2?'#d6e8f8':'#e8f4ff'));
+  for(let x=X0+4;x<X1-4;x+=11){zPine(b,x,40+Math.min(GH,3),Math.max(4,Math.min(9,GH+3)),'#224464','#ffffff')}
+  const st=((t*26)%(SW+30))-15;
+  zLine(b,Math.round(X0+st),7,Math.round(X0+st)-6,10,col('#ffffff'));
+  zLine(b,Math.round(X0+st)-6,10,Math.round(X0+st)-9,11,col('#9fd4ff'));
+  for(let i=0;i<Math.min(40,SW);i+=2){
+   const sx=X0+((i*5+Math.floor(t*3+i))%Math.max(1,SW)),sy=(Y0+Math.floor(i*3+t*5))%39;
+   if(sy>Y0)P(b,sx,sy,col('#ffffff'));
+  }
+ }else if(k==='capricorn'){
+  for(let x=X0;x<X1;x++){
+   const ay=Y0+4+Math.round(Math.sin((x-X0)*.09+t*.8)*2);
+   rect(b,x,ay,1,3,mix(col('#2e9d9a'),col('#15294a'),.35));
+  }
+  zRidge(b,X0,X1,39,18,1.3,'#2a4f7d','#f2f9ff',yEnd);
+  zRidge(b,X0,X1,40,12,5.5,'#1e3f66','#ffffff',yEnd);
+  for(let y=40;y<Y1;y++)rect(b,X0,y,SW,1,col(y%3===0?'#b7d6ef':'#cde4f7'));
+  for(let x=X0;x<X1;x+=6){const yl=40+Math.floor(zHash(x,13)*Math.max(1,GH));zLine(b,x,yl,x+3,yl,col('#8fb8dc'))}
+ }else if(k==='aquarius'){
+  for(let x=X0;x<X1;x++){
+   const u=(x-X0)/Math.max(1,SW);
+   const y1=Y0+6+Math.round(Math.sin(u*10+t*.9)*3+Math.sin(u*23-t*.6)*1.5);
+   const y2=y1+4+Math.round(Math.cos(u*14+t*1.2)*2);
+   for(let y=y1;y<=y2&&y<34;y++){
+    const f=1-Math.abs(y-(y1+y2)/2)/Math.max(1,(y2-y1)/2+1);
+    P(b,x,y,mix(col('#5fe8dc'),col('#10445c'),1-f*.75));
+   }
+  }
+  for(let y=40;y<Y1;y++){
+   rect(b,X0,y,SW,1,col(y%2?'#164e68':'#123f59'));
+   for(let x=X0+Math.floor(zHash(y,1)*4);x<X1-4;x+=9){
+    if(zHash(x+y,y)>.55)rect(b,x,y,Math.max(2,Math.round(3*Math.sin((x-X0)*.1+t))),1,col('#4ab8bd'));
+   }
+  }
+  const ax=Math.round(X1-SW*.14);
+  rect(b,ax-2,35,5,6,col('#1d3d58'));rect(b,ax-3,34,7,2,col('#2a5578'));rect(b,ax-1,32,3,2,col('#1d3d58'));
+  rect(b,ax+2,33,2,4,col('#1d3d58'));
+  for(let y=36;y<Y1;y++)if(y%2===0)P(b,ax+5+Math.floor((y-36)*.5),y,col('#8ff5ec'));
+ }else if(k==='pisces'){
+  const mx=Math.round(X0+SW*.5);
+  for(let y=40;y<Y1;y++){
+   rect(b,X0,y,SW,1,col(y%3===0?'#1b4e74':'#153f60'));
+   const w=10-Math.floor((y-40)*.4);
+   if(w>1)rect(b,mx-Math.round(w/2)+(y%2),y,w,1,col('#4f95c4'));
+  }
+  zRidge(b,X0,X0+Math.round(SW*.18),40,5,2.2,'#15294d',null,yEnd);
+  zRidge(b,X1-Math.round(SW*.18),X1,40,5,4.8,'#15294d',null,yEnd);
+  const fy1=42+Math.min(Math.max(0,GH-3),Math.round(Math.sin(t*1.6)*1)),fx1=Math.round(X0+SW*.3);
+  const fx2=Math.round(X0+SW*.7),fy2=44+Math.min(Math.max(0,GH-3),Math.round(Math.cos(t*1.4)*1));
+  const fish=(x,y,dir,bodyC)=>{rect(b,x,y,5,2,col(bodyC));rect(b,x+(dir>0?1:2),y-1,3,4,col(bodyC));P(b,x+(dir>0?0:4),y,col('#ffffff'));P(b,x+(dir>0?-1:5),y-1,col(bodyC));P(b,x+(dir>0?-1:5),y+1,col(bodyC))};
+  if(GH>=5){fish(fx1,fy1,1,'#7fd8ff');fish(fx2,fy2,-1,'#b7a8ff')}
+  for(let i=0;i<6;i++){
+   const bx=i<3?fx1+2:fx2+2,by=(40+GH-1)-Math.floor((t*4+i*3)%Math.max(1,GH));
+   P(b,bx+(i%2),by,col('#b8f0ff'));
+  }
+ }
+ zConstellation(b,k,cx,cy,S,t);
+ return true;
+}
+
 function scene(b,theme,t,ext){
  const X0=ext?ext.x0:0,Y0=ext?ext.y0:0,X1=ext?ext.x1:W,Y1=ext?ext.y1:H,SW=X1-X0,GH=Y1-40;
  const s=SCENES[theme]||SCENES.default,k=s.kind;
+ if(drawZodiacScene(b,k,t,X0,Y0,X1,Y1,SW,GH))return;
  if(k==='studio'){rect(b,X0,Y0,SW,40-Y0,col(s.sky));rect(b,X0,40,SW,GH,col(s.ground));rect(b,X0,40,SW,1,mix(col(s.ground),[0,0,0],.08));return}
  if(k==='sky'){
   skyGrad(b,40,[[0,'#9ecbf3'],[.6,'#cbe4fa'],[1,'#eef6ff']],.14,X0,X1,Y0);
@@ -3369,6 +3648,28 @@ function sceneThumb(canvas,theme,t=4.2,live=false){
  canvas._scOff.getContext('2d').putImageData(new ImageData(b,LW,LH),0,0);
  const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;ctx.drawImage(canvas._scOff,0,0,LW,LH,0,0,LW*3,LH*3);
 }
+function pageBg(canvas,theme,t){
+ if(!canvas)return;
+ const vw=canvas.clientWidth||window.innerWidth||1280,vh=canvas.clientHeight||window.innerHeight||800;
+ const LH=60,LW=Math.max(96,Math.min(280,Math.round(LH*vw/Math.max(1,vh)))),x0=Math.round(24-LW/2),y0=0;
+ if(canvas.width!==LW||canvas.height!==LH)canvas.width=LW,canvas.height=LH;
+ if(!canvas._pbBuf||canvas._pbW!==LW){canvas._pbBuf=layer(LW,LH,x0,y0);canvas._pbW=LW}
+ const b=canvas._pbBuf;b._w=LW;b._h=LH;b._x0=x0;b._y0=y0;
+ scene(b,SCENES[theme]?theme:'default',t,{x0,y0,x1:x0+LW,y1:y0+LH});
+ const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
+ ctx.putImageData(new ImageData(new Uint8ClampedArray(b),LW,LH),0,0);
+}
+setInterval(()=>{
+ if(document.hidden)return;
+ const c=document.getElementById('dailyPageBgCanvas');
+ if(!c||!c.isConnected||!document.body.classList.contains('daily-page-bg-on'))return;
+ const theme=c.dataset.pageBg||'';
+ if(!theme||theme==='off')return;
+ const now=performance.now();
+ if(c._pbLast&&now-c._pbLast<135)return;
+ c._pbLast=now;
+ try{pageBg(c,theme,now/1000)}catch{}
+},120);
 const thumbCanvases=new Set();
 function scanThumbs(){document.querySelectorAll('canvas[data-scene-thumb]').forEach(c=>thumbCanvases.add(c))}
 setInterval(()=>{
@@ -3500,6 +3801,6 @@ function buddyFrames(opts={}){
  return {key:`${id}|${slot}|${head}`,petType:id,frames,urls};
 }
 window.__petdebug={scene,sceneThumb,sprite,productSprite,layer,POSE,FRAMES,OUTFITS,HATS,drawFrame,garment,hat,hoodBack,sticker,buddyFrames};
-window.FocusPet3D={play,scan,sticker,buddyFrames,dress(el,slot,head){const v=attach(el);el.dataset.outfit=v.slot=slot;el.dataset.head=v.head=head;v.last=0},freeze(el,on){const v=attach(el),now=performance.now();if(on&&!v.frozen){v.frozen=now;v.frozenT=(now-v.start)/1000}else if(!on&&v.frozen){v.start+=now-v.frozen;v.actionAt+=now-v.frozen;delete v.frozen}v.last=0},getView:el=>{const v=views.get(el);return v?{angle:v.angle,zoom:v.zoom,auto:v.auto}:null},restore:(el,p)=>{if(el&&p){const v=attach(el);Object.assign(v,p);v.el.querySelector('[data-3d="auto"]')?.setAttribute('aria-pressed',String(v.auto));v.last=0}},stats:()=>[...views.values()].map(v=>({id:v.id,ready:true,angle:v.angle,action:v.action,slot:v.slot,product:v.product})),portrait,icon,iconImg,sceneThumb,scenes:SCENES,version:'0.15'};
+window.FocusPet3D={play,scan,sticker,buddyFrames,dress(el,slot,head){const v=attach(el);el.dataset.outfit=v.slot=slot;el.dataset.head=v.head=head;v.last=0},freeze(el,on){const v=attach(el),now=performance.now();if(on&&!v.frozen){v.frozen=now;v.frozenT=(now-v.start)/1000}else if(!on&&v.frozen){v.start+=now-v.frozen;v.actionAt+=now-v.frozen;delete v.frozen}v.last=0},getView:el=>{const v=views.get(el);return v?{angle:v.angle,zoom:v.zoom,auto:v.auto}:null},restore:(el,p)=>{if(el&&p){const v=attach(el);Object.assign(v,p);v.el.querySelector('[data-3d="auto"]')?.setAttribute('aria-pressed',String(v.auto));v.last=0}},stats:()=>[...views.values()].map(v=>({id:v.id,ready:true,angle:v.angle,action:v.action,slot:v.slot,product:v.product})),portrait,icon,iconImg,sceneThumb,pageBg,scenes:SCENES,version:'0.15'};
 if(typeof shopItems==='undefined'){const w=setInterval(()=>{if(typeof shopItems!=='undefined'){clearInterval(w);cacheShop()}},30)}
 })();

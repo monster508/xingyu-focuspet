@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parent
 ADMIN_ACCOUNT_ID = '65e3a747ff26a96eca9b'
 ADMIN_EMAIL = 'bukao660bugaiming@qq.com'
 DEFAULT_HUB_PORT = 18765
-FB_KINDS = ('idea', 'model', 'ref')
-FB_KIND_LABELS = {'idea': '功能构想', 'model': '新伙伴建模', 'ref': '建模参考'}
+FB_KINDS = ('idea', 'model', 'ref', 'poem')
+FB_KIND_LABELS = {'idea': '功能构想', 'model': '新伙伴建模', 'ref': '建模参考', 'poem': '小诗投稿'}
 LOCAL_ORIGIN_RE = re.compile(r'^https?://(127\.0\.0\.1|localhost)(:\d{1,5})?$')
 
 _FB_LOCK = threading.RLock()
@@ -112,6 +112,34 @@ CREATE TABLE IF NOT EXISTS daily_plan(
  updated_by TEXT NOT NULL DEFAULT '',
  updated_at INTEGER NOT NULL DEFAULT 0
 );
+''')
+                fb_cols = {r[1] for r in c.execute('PRAGMA table_info(feedback)').fetchall()}
+                for col, ddl in (
+                    ('reply', "TEXT NOT NULL DEFAULT ''"),
+                    ('reply_at', 'INTEGER NOT NULL DEFAULT 0'),
+                    ('reply_read', 'INTEGER NOT NULL DEFAULT 0'),
+                    ('poem_author', "TEXT NOT NULL DEFAULT ''"),
+                    ('poem_kind', "TEXT NOT NULL DEFAULT 'modern'"),
+                    ('poem_status', "TEXT NOT NULL DEFAULT ''"),
+                    ('poem_id', "TEXT NOT NULL DEFAULT ''"),
+                ):
+                    if col not in fb_cols:
+                        c.execute(f'ALTER TABLE feedback ADD COLUMN {col} {ddl}')
+                c.executescript('''
+CREATE TABLE IF NOT EXISTS poem_library(
+ id TEXT PRIMARY KEY,
+ kind TEXT NOT NULL DEFAULT 'modern',
+ title TEXT NOT NULL,
+ author TEXT NOT NULL,
+ dynasty TEXT NOT NULL DEFAULT '',
+ lines_json TEXT NOT NULL,
+ norm_key TEXT NOT NULL,
+ ta_first_key TEXT NOT NULL DEFAULT '',
+ source TEXT NOT NULL DEFAULT 'manager',
+ contributor TEXT NOT NULL DEFAULT '',
+ created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_poem_library_norm ON poem_library(norm_key);
 ''')
                 c.commit()
                 _FB_READY.add(key)
@@ -276,6 +304,130 @@ def _poem_catalog():
     return _POEM_CACHE
 
 
+def _poem_norm(s):
+    return re.sub(r'[\s\W_]+', '', str(s or ''))
+
+
+def _poem_keys(title, author, lines):
+    norm_key = _poem_norm(''.join(lines))
+    ta_first = (
+        _poem_norm(title).lower() + '|' + _poem_norm(author).lower() + '|'
+        + _poem_norm(lines[0] if lines else '').lower()
+    )
+    return norm_key, ta_first
+
+
+def _custom_poems():
+    p = feedback_db_path()
+    if not p.exists():
+        return []
+    try:
+        with connect_fb() as c:
+            rows = c.execute('SELECT * FROM poem_library ORDER BY created ASC, id ASC').fetchall()
+    except Exception:
+        return []
+    out = []
+    for r in rows:
+        try:
+            lines = json.loads(r['lines_json'] or '[]')
+        except Exception:
+            lines = []
+        if not isinstance(lines, list):
+            lines = []
+        out.append({
+            'id': r['id'], 'kind': r['kind'] or 'modern', 'title': r['title'], 'author': r['author'],
+            'dynasty': r['dynasty'] or '', 'lines': [str(x) for x in lines],
+            'source': r['source'] or 'manager', 'contributor': r['contributor'] or '',
+        })
+    return out
+
+
+def _all_poems():
+    base, _ = _poem_catalog()
+    custom = _custom_poems()
+    items = list(base) + custom
+    return items, {p['id']: p for p in items}
+
+
+def poem_map_all():
+    return _all_poems()[1]
+
+
+def _validate_poem_fields(body, default_author=''):
+    if not isinstance(body, dict):
+        raise HubError(400, '请求格式有误')
+    title = _clean_text(body.get('title'))
+    if not title:
+        raise HubError(400, '请填写小诗的诗题')
+    if len(title) > 40:
+        raise HubError(400, '诗题请控制在 40 字以内')
+    author = _clean_text(body.get('author') or body.get('poemAuthor') or default_author or '佚名') or '佚名'
+    if len(author) > 30:
+        raise HubError(400, '作者或署名请控制在 30 字以内')
+    kind = str(body.get('kind') or body.get('poemKind') or 'modern').strip()
+    if kind not in ('classic', 'modern'):
+        raise HubError(400, '小诗体裁仅支持古典诗词或现代诗')
+    dynasty = _clean_text(body.get('dynasty'))
+    if dynasty and len(dynasty) > 10:
+        raise HubError(400, '朝代请控制在 10 字以内')
+    if kind == 'modern':
+        dynasty = ''
+    raw_lines = body.get('lines')
+    if isinstance(raw_lines, str):
+        raw_lines = raw_lines.replace('\r\n', '\n').split('\n')
+    if not isinstance(raw_lines, list):
+        raise HubError(400, '请逐行填写诗句正文')
+    lines = [x for x in (_clean_text(v) for v in raw_lines) if x]
+    if not (2 <= len(lines) <= 40):
+        raise HubError(400, '诗句正文请每行一句，共填写 2–40 句')
+    if any(len(x) > 80 for x in lines):
+        raise HubError(400, '单句诗句请控制在 80 字以内')
+    if len('\n'.join(lines)) > 2000:
+        raise HubError(400, '全诗篇幅请控制在 2000 字以内')
+    return {'title': title, 'author': author, 'kind': kind, 'dynasty': dynasty, 'lines': lines}
+
+
+def _find_duplicate_poem(items, title, author, lines):
+    norm_key, ta_first = _poem_keys(title, author, lines)
+    for p in items:
+        plines = [str(x) for x in (p.get('lines') or [])]
+        pnorm, pta = _poem_keys(p.get('title', ''), p.get('author', ''), plines)
+        if norm_key and pnorm == norm_key:
+            return p, 'body'
+        if ta_first and pta == ta_first:
+            return p, 'ta'
+    return None, ''
+
+
+def _insert_custom_poem(f, source, contributor):
+    items, _ = _all_poems()
+    dup, _why = _find_duplicate_poem(items, f['title'], f['author'], f['lines'])
+    if dup:
+        raise HubError(409, f'系统查重未通过：诗库已收录相同篇目《{dup["title"]}》（{dup["author"]}），请勿重复入库')
+    max_n = 0
+    for p in items:
+        m = re.fullmatch(r'u(\d{4,})', str(p.get('id') or ''))
+        if m:
+            max_n = max(max_n, int(m.group(1)))
+    pid = f'u{max_n + 1:04d}'
+    norm_key, ta_first = _poem_keys(f['title'], f['author'], f['lines'])
+    ts = now()
+    with connect_fb() as c:
+        while c.execute('SELECT 1 FROM poem_library WHERE id=?', (pid,)).fetchone():
+            max_n += 1
+            pid = f'u{max_n + 1:04d}'
+        c.execute(
+            'INSERT INTO poem_library(id, kind, title, author, dynasty, lines_json, norm_key, ta_first_key, source, contributor, created) '
+            'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+            (pid, f['kind'], f['title'], f['author'], f['dynasty'], json.dumps(f['lines'], ensure_ascii=False),
+             norm_key, ta_first, source, contributor, ts),
+        )
+    return {
+        'id': pid, 'kind': f['kind'], 'title': f['title'], 'author': f['author'], 'dynasty': f['dynasty'],
+        'lines': f['lines'], 'source': source, 'contributor': contributor,
+    }
+
+
 def planned_poem_id_for_date(ds):
     if not _valid_date_str(ds):
         return ''
@@ -423,9 +575,9 @@ def _auto_bg_only(ds):
 
 
 def pick_daily_poem_for(d, uid, day_s):
-    """与 server.py pick_daily_poem 完全一致的系统默认选诗规则。"""
+    """个人每日随机选诗：未指定小诗时按 uid|date 哈希并结合个人历史去重；管理者指定小诗时优先使用指定篇目。"""
     from datetime import date as _d, timedelta as _td
-    items, pmap = _poem_catalog()
+    items, pmap = _all_poems()
     yest = (_d.fromisoformat(day_s) - _td(days=1)).isoformat()
     ck = d.get('checkins') if isinstance(d.get('checkins'), dict) else {}
     y_pid = (ck.get(yest) or {}).get('poemId') if isinstance(ck.get(yest), dict) else None
@@ -454,7 +606,7 @@ def _daily_payload(u, query):
         rows = c.execute('SELECT date, bg_id, poem_id, updated_at FROM daily_plan WHERE date>=? ORDER BY date ASC LIMIT 150', (ds,)).fetchall()
     plan_map = {r['date']: {'bg_id': r['bg_id'], 'poem_id': r['poem_id'], 'updated_at': r['updated_at']} for r in rows}
     bg_map = _daily_bg_map()
-    pmap = _poem_catalog()[1]
+    pmap = _all_poems()[1]
     today_row = plan_map.get(ds)
     tmr_row = plan_map.get(tmr)
     tmr_bg = _resolve_bg_item(tmr, tmr_row)
@@ -528,7 +680,7 @@ def _save_daily_plan(u, body):
         raise HubError(400, '按规则须提前一天预定：仅可设置明日或更晚日期的安排，当日内容不作更改')
     if ds > max_d:
         raise HubError(400, f'预定日期最远支持未来 {DAILY_PLAN_MAX_DAYS} 天')
-    bg_map, pmap = _daily_bg_map(), _poem_catalog()[1]
+    bg_map, pmap = _daily_bg_map(), _all_poems()[1]
     old = _get_plan_row(ds) or {'bg_id': '', 'poem_id': ''}
     bg_id = old['bg_id'] if 'bgId' not in body else str(body.get('bgId') or '').strip()
     poem_id = old['poem_id'] if 'poemId' not in body else str(body.get('poemId') or '').strip()
@@ -571,7 +723,7 @@ def _rebind_today_poem(u):
     ds = today_str()
     row = _get_plan_row(ds)
     pid = (row or {}).get('poem_id') or ''
-    pmap = _poem_catalog()[1]
+    pmap = _all_poems()[1]
     if not pid or pid not in pmap:
         return {'ok': True, 'changed': False, 'reason': 'system', 'date': ds}
     c = sqlite3.connect(str(auth_db_path()), timeout=10, isolation_level=None)
@@ -595,7 +747,7 @@ def _rebind_today_poem(u):
             return {'ok': True, 'changed': False, 'reason': 'already', 'date': ds, 'poemId': pid}
         patch = json.dumps({'checkins': {ds: {'poemId': pid}}}, ensure_ascii=False)
         cur = c.execute(REBIND_POEM_SQL, (patch, pid, u['id']))
-        return {'ok': True, 'changed': bool(cur.rowcount), 'reason': 'rebound' if cur.rowcount else 'noop', 'date': ds, 'poemId': pid}
+        return {'ok': True, 'changed': bool(cur.rowcount), 'reason': 'rebound' if cur.rowcount else 'noop', 'date': ds, 'poemId': pid, 'serverNow': now()}
     finally:
         c.close()
 
@@ -664,6 +816,7 @@ def _daily_weather(u, query):
 
 
 def _fb_row_dict(r):
+    keys = set(r.keys())
     return {
         'id': r['id'],
         'uid': r['uid'],
@@ -676,6 +829,13 @@ def _fb_row_dict(r):
         'ref': r['ref'] or '',
         'created': r['created'],
         'read': bool(r['is_read']),
+        'reply': (r['reply'] or '') if 'reply' in keys else '',
+        'replyAt': (r['reply_at'] or 0) if 'reply_at' in keys else 0,
+        'replyRead': bool(r['reply_read']) if 'reply_read' in keys else False,
+        'poemAuthor': (r['poem_author'] or '') if 'poem_author' in keys else '',
+        'poemKind': (r['poem_kind'] or 'modern') if 'poem_kind' in keys else 'modern',
+        'poemStatus': (r['poem_status'] or '') if 'poem_status' in keys else '',
+        'poemId': (r['poem_id'] or '') if 'poem_id' in keys else '',
     }
 
 
@@ -683,6 +843,32 @@ def _validate_feedback(b):
     kind = str(b.get('kind') or '').strip()
     if kind not in FB_KINDS:
         raise HubError(400, '请选择建言的类别')
+    if kind == 'poem':
+        pf = _validate_poem_fields({
+            'title': b.get('title'),
+            'author': b.get('poemAuthor'),
+            'kind': b.get('poemKind') or 'modern',
+            'lines': str(b.get('content') or '').replace('\r\n', '\n'),
+        })
+        lines_txt = '\n'.join(pf['lines'])
+        items, _ = _all_poems()
+        dup, _why = _find_duplicate_poem(items, pf['title'], pf['author'], pf['lines'])
+        if dup:
+            raise HubError(409, f'诗库中已收录内容相同的小诗《{dup["title"]}》，无需重复投稿')
+        cand_norm, cand_ta = _poem_keys(pf['title'], pf['author'], pf['lines'])
+        with connect_fb() as c:
+            prev_rows = c.execute("SELECT title, content, poem_author, name FROM feedback WHERE kind='poem' ORDER BY created DESC LIMIT 500").fetchall()
+        for pr in prev_rows:
+            pls = [ln.strip() for ln in str(pr['content'] or '').split('\n') if ln.strip()]
+            pn, pta = _poem_keys(pr['title'], pr['poem_author'] or pr['name'], pls)
+            if (cand_norm and pn == cand_norm) or (cand_ta and pta == cand_ta):
+                raise HubError(409, f'已有相同内容的小诗投稿记录《{pr["title"]}》，无需重复呈递')
+        return kind, pf['title'], lines_txt, '', {
+            'poem_author': pf['author'] if b.get('poemAuthor') else '',
+            'poem_kind': pf['kind'],
+            'poem_status': 'pending',
+            'poem_lines': pf['lines'],
+        }
     title = str(b.get('title') or '').strip()
     if not title:
         raise HubError(400, '请填写建言标题')
@@ -697,7 +883,30 @@ def _validate_feedback(b):
     if ref:
         if len(ref) > 300 or re.search(r'\s', ref) or not (ref.startswith('https://') or ref.startswith('http://')):
             raise HubError(400, '参考链接需以 https:// 或 http:// 开头，且不超过 300 字符')
-    return kind, title, content, ref
+    return kind, title, content, ref, {
+        'poem_author': '', 'poem_kind': 'modern', 'poem_status': '', 'poem_lines': [],
+    }
+
+
+def _feedback_stats(c):
+    row = c.execute(
+        "SELECT COUNT(*), "
+        "COALESCE(SUM(CASE WHEN is_read=0 THEN 1 ELSE 0 END),0), "
+        "COALESCE(SUM(CASE WHEN COALESCE(reply,'')='' THEN 1 ELSE 0 END),0), "
+        "COALESCE(SUM(CASE WHEN COALESCE(reply,'')<>'' THEN 1 ELSE 0 END),0), "
+        "COALESCE(SUM(CASE WHEN kind='poem' AND (COALESCE(poem_status,'')='' OR poem_status='pending') THEN 1 ELSE 0 END),0) "
+        "FROM feedback"
+    ).fetchone()
+    return {
+        'total': row[0] or 0, 'unread': row[1] or 0, 'unreplied': row[2] or 0,
+        'replied': row[3] or 0, 'poemPending': row[4] or 0,
+    }
+
+
+def _fb_unread_for(c, uid):
+    return c.execute(
+        "SELECT COUNT(*) FROM feedback WHERE uid=? AND COALESCE(reply,'')<>'' AND reply_read=0", (uid,)
+    ).fetchone()[0] or 0
 
 
 def _list_users_payload():
@@ -720,12 +929,476 @@ def _list_users_payload():
 def _list_feedback_payload():
     with connect_fb() as c:
         rows = c.execute('SELECT * FROM feedback ORDER BY created DESC LIMIT 500').fetchall()
-        tot, unr = c.execute('SELECT COUNT(*), COALESCE(SUM(CASE WHEN is_read=0 THEN 1 ELSE 0 END),0) FROM feedback').fetchone()
-    return {'ok': True, 'items': [_fb_row_dict(r) for r in rows], 'total': tot or 0, 'unread': unr or 0, 'email': ADMIN_EMAIL}
+        st = _feedback_stats(c)
+    return {
+        'ok': True, 'items': [_fb_row_dict(r) for r in rows], 'total': st['total'], 'unread': st['unread'],
+        'stats': st, 'email': ADMIN_EMAIL,
+    }
+
+
+# ---------- 每日签到默写、共享诗库、用户偏好与商店边车 ----------
+CHECKIN_COINS_LIB = 20
+POEM_DICT_COINS_LIB = 30
+
+
+def _checkin_streak_lib(ck, ds):
+    from datetime import date as _d, timedelta as _td
+    cur = _d.fromisoformat(ds)
+    if cur.isoformat() not in ck:
+        cur -= _td(days=1)
+    s = 0
+    while cur.isoformat() in ck:
+        s += 1
+        cur -= _td(days=1)
+    return s
+
+
+def _checkin_state_lib(d, ds, pmap=None):
+    if pmap is None:
+        pmap = _all_poems()[1]
+    ck = d.get('checkins') if isinstance(d.get('checkins'), dict) else {}
+    pd = d.get('poemDict') if isinstance(d.get('poemDict'), dict) else {}
+    history = [
+        dict(date=k, poem=pmap.get(ck[k].get('poemId')))
+        for k in sorted(ck.keys(), reverse=True)
+        if isinstance(ck[k], dict) and k <= ds and ck[k].get('poemId') in pmap
+    ]
+    dt = pd.get(ds) if isinstance(pd.get(ds), dict) else None
+    row = _get_plan_row(ds)
+    plan_pid = (row or {}).get('poem_id') or ''
+    return dict(
+        date=ds, rewardCoins=CHECKIN_COINS_LIB, checked=ds in ck,
+        todayPoem=(pmap.get(ck[ds].get('poemId')) if ds in ck and isinstance(ck[ds], dict) else None),
+        streak=_checkin_streak_lib(ck, ds), total=len(ck), history=history[:365],
+        dictToday=dt, dictCount=len(pd),
+        dictCoins=sum(int(x.get('coins', 0)) for x in pd.values() if isinstance(x, dict)),
+        poemManaged=bool(plan_pid and plan_pid in pmap), plannedPoemId=plan_pid if plan_pid in pmap else '',
+    )
+
+
+def _checkin_state_payload(u):
+    require_login(u)
+    ds = today_str()
+    d = {}
+    try:
+        with contextlib.closing(connect_auth_ro()) as c:
+            raw = c.execute('SELECT data FROM users WHERE id=?', (u['id'],)).fetchone()
+        d = json.loads(raw[0] or '{}') if raw else {}
+        if not isinstance(d, dict):
+            d = {}
+    except HubError:
+        raise
+    except Exception:
+        d = {}
+    st = _checkin_state_lib(d, ds)
+    st.update(ok=True, serverNow=now())
+    return st
+
+
+def _daily_checkin(u):
+    require_login(u)
+    ds = today_str()
+    _items, pmap = _all_poems()
+    row = _get_plan_row(ds)
+    plan_pid = (row or {}).get('poem_id') or ''
+    if plan_pid not in pmap:
+        plan_pid = ''
+    c = _open_auth_rw()
+    try:
+        d = _read_user_data_row(c, u['id'])
+        ck = d.get('checkins') if isinstance(d.get('checkins'), dict) else {}
+        pd = d.get('poemDict') if isinstance(d.get('poemDict'), dict) else {}
+        d['checkins'] = ck
+        d['poemDict'] = pd
+        d['coins'] = int(d.get('coins') or 0)
+        changed = False
+        already = ds in ck and isinstance(ck.get(ds), dict)
+        if already:
+            gained = 0
+            rec = ck[ds]
+            cur_pid = rec.get('poemId')
+            if plan_pid and not pd.get(ds) and cur_pid != plan_pid:
+                rec['poemId'] = plan_pid
+                cur_pid = plan_pid
+                hist = list(d.get('poemHistory') or []) if isinstance(d.get('poemHistory'), list) else []
+                if plan_pid not in hist:
+                    hist.append(plan_pid)
+                d['poemHistory'] = hist[-500:]
+                changed = True
+            if cur_pid not in pmap:
+                poem = pmap.get(plan_pid) or pick_daily_poem_for(d, u['id'], ds)
+                rec['poemId'] = poem['id']
+                changed = True
+            poem = pmap[rec['poemId']]
+            msg = '今日已完成签到，今日小诗请查收'
+        else:
+            poem = (pmap.get(plan_pid) if plan_pid else None) or pick_daily_poem_for(d, u['id'], ds)
+            gained = CHECKIN_COINS_LIB
+            d['coins'] += gained
+            ck[ds] = dict(poemId=poem['id'], coins=gained, time=now())
+            hist = list(d.get('poemHistory') or []) if isinstance(d.get('poemHistory'), list) else []
+            d['poemHistory'] = (hist + [poem['id']])[-500:]
+            changed = True
+            msg = f'签到成功！金币 +{gained}，今日小诗《{poem["title"]}》已送达'
+        if changed:
+            c.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(d, ensure_ascii=False), u['id']))
+    finally:
+        c.close()
+    st = _checkin_state_lib(d, ds, pmap)
+    ck_res = dict(date=ds, already=already, rewardCoins=CHECKIN_COINS_LIB, coinsAdded=gained, poem=poem, streak=st['streak'], total=st['total'])
+    return {'ok': True, 'data': d, 'message': msg, 'serverNow': now(), 'checkin': ck_res, 'state': dict(st, ok=True)}
+
+
+def _daily_dictation(u, body):
+    require_login(u)
+    if not isinstance(body, dict):
+        raise HubError(400, '请求格式有误')
+    ds = today_str()
+    _items, pmap = _all_poems()
+    c = _open_auth_rw()
+    try:
+        d = _read_user_data_row(c, u['id'])
+        ck = d.get('checkins') if isinstance(d.get('checkins'), dict) else {}
+        if ds not in ck or not isinstance(ck[ds], dict) or ck[ds].get('poemId') not in pmap:
+            raise HubError(400, '请先完成今日签到领取小诗')
+        poem = pmap[ck[ds]['poemId']]
+        pd = d.get('poemDict') if isinstance(d.get('poemDict'), dict) else {}
+        d['poemDict'] = pd
+        rec = pd.get(ds)
+        if isinstance(rec, dict) and rec.get('poemId') == poem['id']:
+            msg = f'今日默写已通过，{rec.get("coins", POEM_DICT_COINS_LIB)} 金币奖励已入账'
+            gained = 0
+        else:
+            norm = lambda x: re.sub(r'[\s\W_]+', '', str(x or ''))
+            lines_in = body.get('lines')
+            if not isinstance(lines_in, list) or not (1 <= len(lines_in) <= 60):
+                raise HubError(400, '请完成整首小诗默写后再提交')
+            exp = [norm(x) for x in poem['lines']]
+            got = [norm(x) for x in lines_in]
+            wrong = [i + 1 for i in range(min(len(got), len(exp))) if got[i] != exp[i]]
+            err_msg = '还有未默写完整的诗句，请补全整首后再提交' if not wrong else f'第 {wrong[0]} 句还没默对，请再检查'
+            if len(got) != len(exp) or wrong:
+                raise HubError(400, err_msg)
+            pd[ds] = dict(poemId=poem['id'], coins=POEM_DICT_COINS_LIB, lines=len(exp), doneAt=now())
+            d['coins'] = int(d.get('coins') or 0) + POEM_DICT_COINS_LIB
+            gained = POEM_DICT_COINS_LIB
+            msg = f'默写全对！金币 +{POEM_DICT_COINS_LIB}'
+        c.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(d, ensure_ascii=False), u['id']))
+    finally:
+        c.close()
+    return {
+        'ok': True, 'data': d, 'message': msg, 'serverNow': now(), 'coinsAdded': gained,
+        'state': dict(_checkin_state_lib(d, ds, pmap), ok=True),
+    }
+
+
+def _add_manager_poem(u, body):
+    require_admin(u)
+    f = _validate_poem_fields(body)
+    p = _insert_custom_poem(f, 'manager', '')
+    return {
+        'ok': True, 'poem': p, 'customCount': len(_custom_poems()),
+        'message': f'新小诗《{p["title"]}》已通过查重并收入诗库',
+    }
+
+
+def _all_poems_payload(u):
+    require_login(u)
+    items, _ = _all_poems()
+    base_n = len(_poem_catalog()[0])
+    return {'ok': True, 'poems': items, 'customCount': max(0, len(items) - base_n), 'total': len(items), 'serverNow': now()}
+
+
+PREFS_MSGS = {
+    'bubbleDensity': {
+        'off': '已关闭悬浮气泡生成', 'low': '飘屏密度已切换为稀疏', 'medium': '飘屏密度已切换为适中', 'high': '飘屏密度已切换为密集',
+    },
+}
+
+
+def _save_user_prefs(u, body):
+    require_login(u)
+    if not isinstance(body, dict):
+        raise HubError(400, '请求格式有误')
+    updates = {}
+    if 'dailyPageBg' in body:
+        if not isinstance(body['dailyPageBg'], bool):
+            raise HubError(400, '每日限定背景开关取值无效')
+        updates['dailyPageBg'] = body['dailyPageBg']
+    if 'farmMbti' in body:
+        m = str(body['farmMbti'] or '').strip().upper()
+        if m and m not in MBTI_CODES:
+            raise HubError(400, 'MBTI 类型无效')
+        updates['farmMbti'] = m
+    if 'bubbleDensity' in body:
+        bd = str(body['bubbleDensity'] or '').strip()
+        if bd not in ('off', 'low', 'medium', 'high'):
+            raise HubError(400, '飘屏气泡密度无效')
+        updates['bubbleDensity'] = bd
+    if 'bubbleOff' in body:
+        bo = body['bubbleOff']
+        if not isinstance(bo, bool):
+            raise HubError(400, '悬浮气泡开关取值无效')
+        updates['bubbleOff'] = bo
+        if bo:
+            updates['bubbleDensity'] = 'off'
+    if 'bubbleRange' in body:
+        br = str(body['bubbleRange'] or '').strip()
+        if br not in ('full', 'top'):
+            raise HubError(400, '飘屏扩散范围无效')
+        updates['bubbleRange'] = br
+    if 'bubbleMix' in body:
+        if not isinstance(body['bubbleMix'], bool):
+            raise HubError(400, '气泡混搭取值无效')
+        updates['bubbleMix'] = body['bubbleMix']
+    if not updates:
+        raise HubError(400, '没有需要保存的偏好设置')
+    c = _open_auth_rw()
+    try:
+        d = _read_user_data_row(c, u['id'])
+        prev_bd = str(d.get('bubbleDensity') or 'medium')
+        if updates.get('bubbleOff') is False and 'bubbleDensity' not in body:
+            cur_bd = str(d.get('bubbleDensity') or 'off')
+            last_bd = str(d.get('bubbleLastDensity') or '')
+            updates['bubbleDensity'] = cur_bd if cur_bd in ('low', 'medium', 'high') else (
+                last_bd if last_bd in ('low', 'medium', 'high') else 'medium'
+            )
+        if 'bubbleDensity' in updates:
+            updates['bubbleOff'] = updates['bubbleDensity'] == 'off'
+            if updates['bubbleDensity'] == 'off':
+                old_noff = str(d.get('bubbleLastDensity') or '')
+                if prev_bd in ('low', 'medium', 'high'):
+                    d['bubbleLastDensity'] = prev_bd
+            else:
+                d.pop('bubbleLastDensity', None)
+        for k, v in updates.items():
+            if k == 'farmMbti' and v == '':
+                d.pop('farmMbti', None)
+            else:
+                d[k] = v
+        c.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(d, ensure_ascii=False), u['id']))
+    finally:
+        c.close()
+    msg = '偏好设置已保存'
+    if 'bubbleDensity' in updates:
+        msg = PREFS_MSGS['bubbleDensity'][updates['bubbleDensity']]
+    elif 'dailyPageBg' in updates:
+        msg = '已启用今日限定页面背景，图鉴与排行榜同步生效' if updates['dailyPageBg'] else '已恢复经典页面背景'
+    return {'ok': True, 'prefs': updates, 'data': d, 'message': msg}
+
+
+def _level_of_pet(p):
+    try:
+        xp = max(0, int(p.get('xp') or 0))
+    except Exception:
+        xp = 0
+    return 1 + int((xp / 60) ** 0.5)
+
+
+def _shop_buy_equip(u, body):
+    require_login(u)
+    if not isinstance(body, dict):
+        raise HubError(400, '请求格式有误')
+    a = str(body.get('action') or body.get('op') or '').strip()
+    if a not in ('buy', 'equip'):
+        raise HubError(400, '不支持的操作类型')
+    item = body.get('item', '')
+    if not isinstance(item, str):
+        raise HubError(400, '商品参数有误')
+    kind_arg = str(body.get('kind') or '').strip()
+    shop = _shop_map()
+    z = shop.get(item) if item else None
+    if (z and z.get('kind') in ('bubble', 'seed')) or kind_arg in ('bubble', 'seed'):
+        raise HubError(400, '请通过原生商店通道兑换该商品')
+    is_mgr = is_admin_user(u)
+    v = body.get('value')
+    c = _open_auth_rw()
+    try:
+        d = _read_user_data_row(c, u['id'])
+        pets = d.get('pets') if isinstance(d.get('pets'), list) else []
+        d['pets'] = pets
+        inv = d.get('inventory') if isinstance(d.get('inventory'), list) else []
+        d['inventory'] = inv
+        d['coins'] = int(d.get('coins') or 0)
+        q = next((p for p in pets if isinstance(p, dict) and p.get('id') == v), None)
+        if not q and not v:
+            q = next((p for p in pets if isinstance(p, dict) and not p.get('archived')), None)
+        if not q:
+            raise HubError(400, '请先领养宠物')
+        if a == 'equip' and item == '':
+            kind = kind_arg
+            if kind not in ('outfit', 'background', 'head', 'accessory'):
+                raise HubError(400, '装扮部位有误')
+            q[kind] = ''
+            msg = '已恢复原装'
+        else:
+            if not z or z.get('kind') not in ('outfit', 'background', 'head', 'accessory'):
+                raise HubError(400, '商品不存在')
+            if z.get('archived'):
+                raise HubError(400, '旧版贴图商品已暂停使用')
+            if z.get('petType', q.get('type')) != q.get('type'):
+                raise HubError(400, '此单品为专属款式，不适用于该宠物')
+            if not is_mgr and _level_of_pet(q) < int(z.get('level') or 1):
+                raise HubError(400, '宠物等级不足')
+            if a == 'buy':
+                if is_mgr:
+                    if item not in inv:
+                        inv.append(item)
+                    msg = '兑换成功并已装备（管理者免费兑换）'
+                else:
+                    if item in inv:
+                        raise HubError(400, '已经拥有')
+                    price = int(z.get('price') or 0)
+                    if d['coins'] < price:
+                        raise HubError(400, '金币不足')
+                    d['coins'] -= price
+                    inv.append(item)
+                    msg = '兑换成功并已装备'
+            else:
+                if not is_mgr and item not in inv:
+                    raise HubError(400, '尚未拥有')
+                if item not in inv:
+                    inv.append(item)
+                msg = '已装备'
+            q[z['kind']] = item
+        c.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(d, ensure_ascii=False), u['id']))
+    finally:
+        c.close()
+    return {'ok': True, 'data': d, 'message': msg, 'serverNow': now()}
+
+
+# ---------- 意见反馈回复与小诗采用 ----------
+
+def _clean_reply_text(v):
+    s = v if isinstance(v, str) else str(v or '')
+    s = s.replace('\r\n', '\n').replace('\r', '\n')
+    s = ''.join(ch for ch in s if ch == '\n' or (ord(ch) >= 32 and ord(ch) != 127)).strip()
+    if len(s) > 1000:
+        raise HubError(400, '回复内容请控制在 1000 字以内')
+    return s
+
+
+def _get_fb_row(c, fid):
+    return c.execute('SELECT * FROM feedback WHERE id=?', (fid,)).fetchone()
+
+
+def _feedback_reply(u, body):
+    require_admin(u)
+    if not isinstance(body, dict):
+        raise HubError(400, '请求格式有误')
+    fid = str(body.get('id') or '').strip()
+    if not fid:
+        raise HubError(400, '未指定建言条目')
+    txt = _clean_reply_text(body.get('reply'))
+    with connect_fb() as c:
+        r = _get_fb_row(c, fid)
+        if not r:
+            raise HubError(404, '未找到该条建言')
+        ts = now()
+        if txt:
+            c.execute('UPDATE feedback SET reply=?, reply_at=?, reply_read=0, is_read=1 WHERE id=?', (txt, ts, fid))
+            msg = '回复已保存并送达用户' if not r['reply'] else '回复已更新并同步给用户'
+        else:
+            c.execute("UPDATE feedback SET reply='', reply_at=0, reply_read=0 WHERE id=?", (fid,))
+            msg = '已清除该条回复'
+        row = _get_fb_row(c, fid)
+        st = _feedback_stats(c)
+        item = _fb_row_dict(row)
+    return {'ok': True, 'item': item, 'unread': st['unread'], 'stats': st, 'message': msg}
+
+
+def _feedback_reply_read(u, body):
+    require_login(u)
+    body = body if isinstance(body, dict) else {}
+    with connect_fb() as c:
+        if body.get('all') is True:
+            c.execute("UPDATE feedback SET reply_read=1 WHERE uid=? AND COALESCE(reply,'')<>'' AND reply_read=0", (u['id'],))
+        else:
+            fid = str(body.get('id') or '').strip()
+            if not fid:
+                raise HubError(400, '未指定条目')
+            c.execute('UPDATE feedback SET reply_read=1 WHERE id=? AND uid=?', (fid, u['id']))
+        rem = _fb_unread_for(c, u['id'])
+    return {'ok': True, 'replyUnread': rem, 'serverNow': now()}
+
+
+def _feedback_adopt_poem(u, body):
+    require_admin(u)
+    if not isinstance(body, dict):
+        raise HubError(400, '请求格式有误')
+    fid = str(body.get('id') or '').strip()
+    if not fid:
+        raise HubError(400, '未指定投稿条目')
+    adopt = body.get('adopt') is not False
+    with connect_fb() as c:
+        r = _get_fb_row(c, fid)
+        if not r:
+            raise HubError(404, '未找到该条投稿')
+        if r['kind'] != 'poem':
+            raise HubError(400, '该条目不是小诗投稿')
+        st_now = r['poem_status'] or 'pending'
+        if not adopt:
+            c.execute("UPDATE feedback SET poem_status='rejected', is_read=1 WHERE id=?", (fid,))
+            row = _get_fb_row(c, fid)
+            st = _feedback_stats(c)
+            return {
+                'ok': True, 'item': _fb_row_dict(row), 'unread': st['unread'], 'stats': st,
+                'message': '已标记为暂不采用',
+            }
+
+    # Adopt: deduplicate by poem body (link existing poem if identical text already exists)
+    lines = [ln.strip() for ln in str(r['content'] or '').replace('\r\n', '\n').split('\n') if ln.strip()]
+    f = _validate_poem_fields({
+        'title': r['title'], 'author': r['poem_author'] or r['name'], 'kind': r['poem_kind'] or 'modern', 'lines': lines,
+    }, default_author=r['name'])
+    norm_key, _ta = _poem_keys(f['title'], f['author'], f['lines'])
+    items, pmap = _all_poems()
+    linked = None
+    for p in items:
+        pn, _ = _poem_keys(p['title'], p['author'], p.get('lines') or [])
+        if pn and pn == norm_key:
+            linked = p
+            break
+    reused = linked is not None
+    if linked is None:
+        poem = _insert_custom_poem(f, 'adopted', f['author'])
+    else:
+        poem = dict(linked)
+        if 'source' not in poem:
+            poem['source'] = 'builtin'
+        poem.setdefault('contributor', '')
+
+    auto_reply = f'您的投稿小诗《{f["title"]}》已被采用并收入全站共享诗库，感谢赐稿！'
+    if reused and str(poem.get('source')) != 'adopted':
+        auto_reply = f'您的投稿小诗《{f["title"]}》已审核采用；经系统查重，诗库中已有相同篇目《{poem["title"]}》，已为您关联该篇目并供全站共读，感谢赐稿！'
+    with connect_fb() as c:
+        r2 = _get_fb_row(c, fid)
+        already_adopted = (r2['poem_status'] == 'adopted' and r2['poem_id'] == poem['id'])
+        if already_adopted:
+            row = r2
+            msg = '该投稿此前已采用并收入诗库，未重复入库'
+        else:
+            cur_reply = r2['reply'] or ''
+            if cur_reply:
+                c.execute(
+                    "UPDATE feedback SET poem_status='adopted', poem_id=?, is_read=1 WHERE id=?",
+                    (poem['id'], fid),
+                )
+            else:
+                c.execute(
+                    "UPDATE feedback SET poem_status='adopted', poem_id=?, is_read=1, reply=?, reply_at=?, reply_read=0 WHERE id=?",
+                    (poem['id'], auto_reply, now(), fid),
+                )
+            row = _get_fb_row(c, fid)
+            msg = f'已采用小诗《{f["title"]}》并收入全站共享诗库' if not reused else f'已通过查重关联诗库篇目《{poem["title"]}》并标记采用'
+        st = _feedback_stats(c)
+        item = _fb_row_dict(row)
+    return {'ok': True, 'item': item, 'poem': poem, 'unread': st['unread'], 'stats': st, 'message': msg}
 
 
 # ---------- 管理者自由衣橱、账号详情查阅与公开资料标签 ----------
 _SHOP_MAP_CACHE = None
+_SHOP_MAP_MTIME = None
 _SPECIES_NAMES_CACHE = None
 
 PROFILE_GENDERS = ('保密', '男', '女')
@@ -739,11 +1412,17 @@ _ZODIAC_BOUNDARIES = (
 
 
 def _shop_map():
-    global _SHOP_MAP_CACHE
-    if _SHOP_MAP_CACHE is None:
+    global _SHOP_MAP_CACHE, _SHOP_MAP_MTIME
+    mt = None
+    try:
+        mt = (ROOT / 'public' / 'shop.json').stat().st_mtime_ns
+    except Exception:
+        mt = None
+    if _SHOP_MAP_CACHE is None or mt != _SHOP_MAP_MTIME:
         try:
             arr = json.loads((ROOT / 'public' / 'shop.json').read_text(encoding='utf-8'))
             _SHOP_MAP_CACHE = {str(x['id']): x for x in arr if isinstance(x, dict) and x.get('id')}
+            _SHOP_MAP_MTIME = mt
         except Exception:
             _SHOP_MAP_CACHE = {}
     return _SHOP_MAP_CACHE
@@ -890,6 +1569,21 @@ def _save_profile_info(u, body):
     finally:
         c.close()
     return {'ok': True, 'profileInfo': clean, 'bio': bio_val, 'message': '个人资料与标签已保存'}
+
+
+def _visit_state(u, query):
+    require_login(u)
+    target = _query_val(query, 'id', '').strip()
+    if not target or len(target) > 64:
+        raise HubError(400, '好友账号编号有误')
+    ds = time.strftime('%Y-%m-%d', time.gmtime())
+    kinds = []
+    try:
+        with contextlib.closing(connect_auth_ro()) as c:
+            kinds = [r[0] for r in c.execute('SELECT kind FROM gifts WHERE a=? AND b=? AND day=?', (u['id'], target, ds)).fetchall()]
+    except Exception:
+        kinds = []
+    return {'ok': True, 'date': ds, 'kinds': kinds, 'serverNow': now()}
 
 
 def _get_profile_info(u, query):
@@ -1146,8 +1840,13 @@ def handle_api(method, path, query, body, cookie_header, native=True):
     is_hub = (
         path in ('/api/hub/ping', '/api/hub/summary', '/api/hub/users', '/api/hub/daily')
         or path in ('/api/hub/daily/plan', '/api/hub/daily/rebind-poem', '/api/hub/daily/weather')
-        or path in ('/api/feedback', '/api/feedback/read', '/api/feedback/mine')
-        or path in ('/api/hub/manager/shop', '/api/hub/user-detail', '/api/hub/profile')
+        or path in ('/api/hub/daily/poems', '/api/hub/daily/poems/add', '/api/hub/daily/checkin',
+                    '/api/hub/daily/checkin-state', '/api/hub/daily/dictation')
+        or path in ('/api/feedback', '/api/feedback/read', '/api/feedback/mine',
+                    '/api/feedback/reply', '/api/feedback/reply-read', '/api/feedback/adopt-poem')
+        or path in ('/api/hub/manager/shop', '/api/hub/user-detail', '/api/hub/profile', '/api/hub/profile/prefs')
+        or path in ('/api/hub/shop/buy-equip',)
+        or path in ('/api/hub/visit/state',)
     )
     if not is_hub:
         return None, None
@@ -1161,10 +1860,14 @@ def handle_api(method, path, query, body, cookie_header, native=True):
             require_login(u)
             adm = is_admin_user(u)
             unr = 0
-            if adm:
-                with connect_fb() as c:
+            with connect_fb() as c:
+                if adm:
                     unr = c.execute('SELECT COUNT(*) FROM feedback WHERE is_read=0').fetchone()[0] or 0
-            return 200, {'ok': True, 'isAdmin': adm, 'email': ADMIN_EMAIL, 'unread': unr if adm else 0, 'serverNow': now()}
+                reply_unr = _fb_unread_for(c, u['id'])
+            return 200, {
+                'ok': True, 'isAdmin': adm, 'email': ADMIN_EMAIL,
+                'unread': unr if adm else 0, 'replyUnread': reply_unr, 'serverNow': now(),
+            }
 
         if path == '/api/hub/users' and method == 'GET':
             require_admin(u)
@@ -1179,8 +1882,32 @@ def handle_api(method, path, query, body, cookie_header, native=True):
         if path == '/api/hub/profile' and method == 'GET':
             return 200, _get_profile_info(u, query)
 
+        if path == '/api/hub/visit/state' and method == 'GET':
+            return 200, _visit_state(u, query)
+
         if path == '/api/hub/profile' and method == 'POST':
             return 200, _save_profile_info(u, body)
+
+        if path == '/api/hub/profile/prefs' and method == 'POST':
+            return 200, _save_user_prefs(u, body)
+
+        if path == '/api/hub/shop/buy-equip' and method == 'POST':
+            return 200, _shop_buy_equip(u, body)
+
+        if path == '/api/hub/daily/poems' and method == 'GET':
+            return 200, _all_poems_payload(u)
+
+        if path == '/api/hub/daily/poems/add' and method == 'POST':
+            return 200, _add_manager_poem(u, body)
+
+        if path == '/api/hub/daily/checkin-state' and method == 'GET':
+            return 200, _checkin_state_payload(u)
+
+        if path == '/api/hub/daily/checkin' and method == 'POST':
+            return 200, _daily_checkin(u)
+
+        if path == '/api/hub/daily/dictation' and method == 'POST':
+            return 200, _daily_dictation(u, body)
 
         if path == '/api/hub/daily' and method == 'GET':
             require_login(u)
@@ -1209,17 +1936,30 @@ def handle_api(method, path, query, body, cookie_header, native=True):
             require_login(u)
             if not isinstance(body, dict):
                 raise HubError(400, '请求格式有误')
-            kind, title, content, ref = _validate_feedback(body)
+            kind, title, content, ref, extra = _validate_feedback(body)
+            poem_author = extra['poem_author'] or str(u['name'])[:24] if kind == 'poem' else ''
             with connect_fb() as c:
                 recent = c.execute('SELECT COUNT(*) FROM feedback WHERE uid=? AND created>?', (u['id'], now() - 60000)).fetchone()[0]
                 if recent >= 6:
                     raise HubError(429, '呈递较为频繁，请稍候片刻再提交')
                 fid = secrets.token_hex(10)
                 c.execute(
-                    'INSERT INTO feedback(id, uid, name, fpid, kind, title, content, ref, created, is_read) VALUES(?,?,?,?,?,?,?,?,?,0)',
-                    (fid, u['id'], str(u['name'])[:24], str(u['fpid'] or ''), kind, title, content, ref, now()),
+                    'INSERT INTO feedback(id, uid, name, fpid, kind, title, content, ref, created, is_read, reply, reply_at, reply_read, poem_author, poem_kind, poem_status, poem_id) '
+                    'VALUES(?,?,?,?,?,?,?,?,?,0,?,0,0,?,?,?,?)',
+                    (fid, u['id'], str(u['name'])[:24], str(u['fpid'] or ''), kind, title, content, ref, now(), '',
+                     poem_author if kind == 'poem' else '', extra['poem_kind'], extra['poem_status'], ''),
                 )
-            return 200, {'ok': True, 'id': fid, 'message': '建议已呈递管理者，感谢您的宝贵意见。'}
+            msg = '小诗已呈递管理者，审核采用后将收入全站共享诗库' if kind == 'poem' else '建议已呈递管理者，感谢您的宝贵意见。'
+            return 200, {'ok': True, 'id': fid, 'message': msg}
+
+        if path == '/api/feedback/reply' and method == 'POST':
+            return 200, _feedback_reply(u, body)
+
+        if path == '/api/feedback/reply-read' and method == 'POST':
+            return 200, _feedback_reply_read(u, body)
+
+        if path == '/api/feedback/adopt-poem' and method == 'POST':
+            return 200, _feedback_adopt_poem(u, body)
 
         if path == '/api/feedback/read' and method == 'POST':
             require_admin(u)
@@ -1373,6 +2113,11 @@ def check_native_active(port):
 
 def run_sidecar(port=DEFAULT_HUB_PORT, retire_port=8765, retire_seconds=45):
     srv = make_server(port)
+    try:
+        with connect_fb():
+            pass
+    except Exception as e:
+        print('Sidecar feedback DB warm-up warning:', e, flush=True)
     stop_ev = threading.Event()
 
     def on_term(signum, frame):
