@@ -9,6 +9,7 @@ import ssl
 import secrets
 import signal
 import socket
+import sys
 import sqlite3
 import threading
 import time
@@ -20,6 +21,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+import user_store
 ADMIN_ACCOUNT_ID = '65e3a747ff26a96eca9b'
 ADMIN_EMAIL = 'bukao660bugaiming@qq.com'
 DEFAULT_HUB_PORT = 18765
@@ -63,7 +67,7 @@ def now():
 
 
 def auth_db_path():
-    return Path(os.environ.get('FOCUSPET_DB') or str(ROOT / 'data' / 'focuspet.sqlite3'))
+    return user_store.auth_db_path()
 
 
 def feedback_db_path():
@@ -71,10 +75,7 @@ def feedback_db_path():
 
 
 def connect_auth_ro():
-    uri = 'file:' + urllib.parse.quote(str(auth_db_path())) + '?mode=ro'
-    c = sqlite3.connect(uri, uri=True, timeout=10)
-    c.row_factory = sqlite3.Row
-    return c
+    return user_store.connect_ro()
 
 
 @contextlib.contextmanager
@@ -160,26 +161,11 @@ class HubError(Exception):
 
 
 def cookie_token(cookie_header, name='fp_session'):
-    try:
-        co = SimpleCookie(cookie_header or '')
-        return co[name].value if name in co else ''
-    except CookieError:
-        return ''
+    return user_store.cookie_token(cookie_header, name)
 
 
 def session_user(cookie_header):
-    tok = cookie_token(cookie_header, 'fp_session')
-    if not tok or len(tok) > 256:
-        return None
-    th = hashlib.sha256(tok.encode()).hexdigest()
-    with contextlib.closing(connect_auth_ro()) as c:
-        row = c.execute(
-            'SELECT u.id, u.name, u.login, u.role, u.fpid, u.created, u.disabled, u.last_seen, u.wx_openid, u.data '
-            'FROM users u JOIN sessions s ON u.id=s.uid '
-            'WHERE s.token=? AND s.expires>? AND u.disabled=0 LIMIT 1',
-            (th, now()),
-        ).fetchone()
-    return dict(row) if row else None
+    return user_store.session_user_by_cookie(cookie_header)
 
 
 def is_admin_user(u):
@@ -447,15 +433,7 @@ def planned_poem_id_for_date(ds):
 
 
 def today_str():
-    tf = os.environ.get('FOCUSPET_TEST_DATE_FILE')
-    if tf:
-        try:
-            v = Path(tf).read_text(encoding='utf-8').strip()
-            if re.match(r'^\d{4}-\d{2}-\d{2}$', v) and __import__('datetime').date.fromisoformat(v).isoformat() == v:
-                return v
-        except Exception:
-            pass
-    return time.strftime('%Y-%m-%d', time.localtime())
+    return user_store.today_str()
 
 
 def shift_day(ds, n):
@@ -707,15 +685,6 @@ def _save_daily_plan(u, body):
     return out
 
 
-REBIND_POEM_SQL = (
-    "UPDATE users SET data = json_set("
-    "json_patch(data, ?1), "
-    "'$.poemHistory', "
-    "CASE WHEN EXISTS (SELECT 1 FROM json_each(COALESCE(json_extract(data,'$.poemHistory'),'[]')) WHERE value=?2) "
-    "THEN COALESCE(json_extract(data,'$.poemHistory'),'[]') "
-    "ELSE json_insert(COALESCE(json_extract(data,'$.poemHistory'),'[]'),'$[#]',?2) END"
-    ") WHERE id=?3"
-)
 
 
 def _rebind_today_poem(u):
@@ -726,30 +695,37 @@ def _rebind_today_poem(u):
     pmap = _all_poems()[1]
     if not pid or pid not in pmap:
         return {'ok': True, 'changed': False, 'reason': 'system', 'date': ds}
-    c = sqlite3.connect(str(auth_db_path()), timeout=10, isolation_level=None)
-    try:
-        c.execute('PRAGMA busy_timeout=8000')
-        raw = c.execute('SELECT data FROM users WHERE id=?', (u['id'],)).fetchone()
-        if not raw:
-            return {'ok': True, 'changed': False, 'reason': 'no_user', 'date': ds}
-        try:
-            d = json.loads(raw[0] or '{}')
-        except Exception:
-            d = {}
+    info = {}
+
+    def _mut(d):
         ck = d.get('checkins') if isinstance(d.get('checkins'), dict) else {}
         rec = ck.get(ds)
         pd = d.get('poemDict') if isinstance(d.get('poemDict'), dict) else {}
         if not isinstance(rec, dict):
-            return {'ok': True, 'changed': False, 'reason': 'not_checked_in', 'date': ds}
+            info.update(changed=False, reason='not_checked_in')
+            return user_store.NO_CHANGE
         if pd.get(ds):
-            return {'ok': True, 'changed': False, 'reason': 'dict_done', 'date': ds, 'poemId': rec.get('poemId')}
+            info.update(changed=False, reason='dict_done', poemId=rec.get('poemId'))
+            return user_store.NO_CHANGE
         if rec.get('poemId') == pid:
-            return {'ok': True, 'changed': False, 'reason': 'already', 'date': ds, 'poemId': pid}
-        patch = json.dumps({'checkins': {ds: {'poemId': pid}}}, ensure_ascii=False)
-        cur = c.execute(REBIND_POEM_SQL, (patch, pid, u['id']))
-        return {'ok': True, 'changed': bool(cur.rowcount), 'reason': 'rebound' if cur.rowcount else 'noop', 'date': ds, 'poemId': pid, 'serverNow': now()}
-    finally:
-        c.close()
+            info.update(changed=False, reason='already', poemId=pid)
+            return user_store.NO_CHANGE
+        d['checkins'] = ck
+        rec['poemId'] = pid
+        hist = list(d.get('poemHistory') or []) if isinstance(d.get('poemHistory'), list) else []
+        if pid not in hist:
+            hist.append(pid)
+        d['poemHistory'] = hist[-500:]
+        info.update(changed=True, reason='rebound', poemId=pid)
+        return True
+
+    d, _ = user_store.update_user_data(u['id'], _mut)
+    if not info.get('changed'):
+        out = {'ok': True, 'changed': False, 'reason': info['reason'], 'date': ds}
+        if 'poemId' in info:
+            out['poemId'] = info['poemId']
+        return out
+    return {'ok': True, 'changed': True, 'reason': 'rebound', 'date': ds, 'poemId': pid, 'serverNow': now()}
 
 
 def _weather_bg_for_code(code):
@@ -1003,9 +979,9 @@ def _daily_checkin(u):
     plan_pid = (row or {}).get('poem_id') or ''
     if plan_pid not in pmap:
         plan_pid = ''
-    c = _open_auth_rw()
-    try:
-        d = _read_user_data_row(c, u['id'])
+    info = {}
+
+    def _mut(d):
         ck = d.get('checkins') if isinstance(d.get('checkins'), dict) else {}
         pd = d.get('poemDict') if isinstance(d.get('poemDict'), dict) else {}
         d['checkins'] = ck
@@ -1040,10 +1016,11 @@ def _daily_checkin(u):
             d['poemHistory'] = (hist + [poem['id']])[-500:]
             changed = True
             msg = f'签到成功！金币 +{gained}，今日小诗《{poem["title"]}》已送达'
-        if changed:
-            c.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(d, ensure_ascii=False), u['id']))
-    finally:
-        c.close()
+        info.update(already=already, gained=gained, poem=poem, msg=msg)
+        return True if changed else user_store.NO_CHANGE
+
+    d, _ = user_store.update_user_data(u['id'], _mut)
+    already, gained, poem, msg = info['already'], info['gained'], info['poem'], info['msg']
     st = _checkin_state_lib(d, ds, pmap)
     ck_res = dict(date=ds, already=already, rewardCoins=CHECKIN_COINS_LIB, coinsAdded=gained, poem=poem, streak=st['streak'], total=st['total'])
     return {'ok': True, 'data': d, 'message': msg, 'serverNow': now(), 'checkin': ck_res, 'state': dict(st, ok=True)}
@@ -1055,9 +1032,9 @@ def _daily_dictation(u, body):
         raise HubError(400, '请求格式有误')
     ds = today_str()
     _items, pmap = _all_poems()
-    c = _open_auth_rw()
-    try:
-        d = _read_user_data_row(c, u['id'])
+    info = {}
+
+    def _mut(d):
         ck = d.get('checkins') if isinstance(d.get('checkins'), dict) else {}
         if ds not in ck or not isinstance(ck[ds], dict) or ck[ds].get('poemId') not in pmap:
             raise HubError(400, '请先完成今日签到领取小诗')
@@ -1083,11 +1060,12 @@ def _daily_dictation(u, body):
             d['coins'] = int(d.get('coins') or 0) + POEM_DICT_COINS_LIB
             gained = POEM_DICT_COINS_LIB
             msg = f'默写全对！金币 +{POEM_DICT_COINS_LIB}'
-        c.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(d, ensure_ascii=False), u['id']))
-    finally:
-        c.close()
+        info.update(msg=msg, gained=gained)
+        return True
+
+    d, _ = user_store.update_user_data(u['id'], _mut)
     return {
-        'ok': True, 'data': d, 'message': msg, 'serverNow': now(), 'coinsAdded': gained,
+        'ok': True, 'data': d, 'message': info['msg'], 'serverNow': now(), 'coinsAdded': info['gained'],
         'state': dict(_checkin_state_lib(d, ds, pmap), ok=True),
     }
 
@@ -1153,9 +1131,8 @@ def _save_user_prefs(u, body):
         updates['bubbleMix'] = body['bubbleMix']
     if not updates:
         raise HubError(400, '没有需要保存的偏好设置')
-    c = _open_auth_rw()
-    try:
-        d = _read_user_data_row(c, u['id'])
+
+    def _mut(d):
         prev_bd = str(d.get('bubbleDensity') or 'medium')
         if updates.get('bubbleOff') is False and 'bubbleDensity' not in body:
             cur_bd = str(d.get('bubbleDensity') or 'off')
@@ -1166,7 +1143,6 @@ def _save_user_prefs(u, body):
         if 'bubbleDensity' in updates:
             updates['bubbleOff'] = updates['bubbleDensity'] == 'off'
             if updates['bubbleDensity'] == 'off':
-                old_noff = str(d.get('bubbleLastDensity') or '')
                 if prev_bd in ('low', 'medium', 'high'):
                     d['bubbleLastDensity'] = prev_bd
             else:
@@ -1176,9 +1152,9 @@ def _save_user_prefs(u, body):
                 d.pop('farmMbti', None)
             else:
                 d[k] = v
-        c.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(d, ensure_ascii=False), u['id']))
-    finally:
-        c.close()
+        return True
+
+    d, _ = user_store.update_user_data(u['id'], _mut)
     msg = '偏好设置已保存'
     if 'bubbleDensity' in updates:
         msg = PREFS_MSGS['bubbleDensity'][updates['bubbleDensity']]
@@ -1212,9 +1188,8 @@ def _shop_buy_equip(u, body):
         raise HubError(400, '请通过原生商店通道兑换该商品')
     is_mgr = is_admin_user(u)
     v = body.get('value')
-    c = _open_auth_rw()
-    try:
-        d = _read_user_data_row(c, u['id'])
+
+    def _mut(d):
         pets = d.get('pets') if isinstance(d.get('pets'), list) else []
         d['pets'] = pets
         inv = d.get('inventory') if isinstance(d.get('inventory'), list) else []
@@ -1261,9 +1236,9 @@ def _shop_buy_equip(u, body):
                     inv.append(item)
                 msg = '已装备'
             q[z['kind']] = item
-        c.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(d, ensure_ascii=False), u['id']))
-    finally:
-        c.close()
+        return msg
+
+    d, msg = user_store.update_user_data(u['id'], _mut)
     return {'ok': True, 'data': d, 'message': msg, 'serverNow': now()}
 
 
@@ -1510,9 +1485,7 @@ def sanitize_profile_info(raw, strict=False):
 
 
 def _open_auth_rw():
-    c = sqlite3.connect(str(auth_db_path()), timeout=10, isolation_level=None)
-    c.execute('PRAGMA busy_timeout=8000')
-    return c
+    return user_store.connect_rw(timeout=10.0)
 
 
 def _sync_desktop_bubble_only(d, uid):
@@ -1556,18 +1529,16 @@ def _save_profile_info(u, body):
     bio_val = _clean_text(body.get('bio'))
     if bio_given and len(bio_val) > 60:
         raise HubError(400, '个性签名请控制在 60 字以内')
-    c = _open_auth_rw()
-    try:
-        d = _read_user_data_row(c, u['id'])
+
+    def _mut(d):
+        nonlocal bio_val
         if not bio_given:
             bio_val = _clean_text(d.get('bio'))[:60]
         d['profileInfo'] = clean
         d['bio'] = bio_val
-        cur = c.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(d, ensure_ascii=False), u['id']))
-        if not cur.rowcount:
-            raise HubError(404, '未找到当前登录账号')
-    finally:
-        c.close()
+        return True
+
+    user_store.update_user_data(u['id'], _mut)
     return {'ok': True, 'profileInfo': clean, 'bio': bio_val, 'message': '个人资料与标签已保存'}
 
 
@@ -1576,7 +1547,20 @@ def _visit_state(u, query):
     target = _query_val(query, 'id', '').strip()
     if not target or len(target) > 64:
         raise HubError(400, '好友账号编号有误')
-    ds = time.strftime('%Y-%m-%d', time.gmtime())
+    ds = today_str()
+    with contextlib.closing(connect_auth_ro()) as c:
+        trow = c.execute("SELECT data FROM users WHERE id=? AND disabled=0 AND role='user'", (target,)).fetchone()
+        if not trow:
+            raise HubError(404, '未找到该好友账号')
+        try:
+            td = json.loads(trow['data'] or '{}')
+        except Exception:
+            td = {}
+        if not isinstance(td, dict):
+            td = {}
+        allowed = target == str(u['id']) or user_store.is_friend(c, u['id'], target)
+        if not allowed or not td.get('public', True):
+            raise HubError(403, '仅可查看已互相确认且开放家园的好友互动状态')
     kinds = []
     try:
         with contextlib.closing(connect_auth_ro()) as c:
@@ -1593,21 +1577,33 @@ def _get_profile_info(u, query):
         raise HubError(400, '账号编号有误')
     with contextlib.closing(connect_auth_ro()) as c:
         row = c.execute('SELECT id, data FROM users WHERE id=? AND disabled=0', (uid,)).fetchone()
-    if not row:
-        raise HubError(404, '未找到该用户的公开资料')
+        if not row:
+            raise HubError(404, '未找到该用户的公开资料')
+        out_uid = row['id']
+        raw_data = row['data']
+        friend_or_self = out_uid == str(u['id']) or user_store.is_friend(c, u['id'], out_uid)
     try:
-        d = json.loads(row['data'] or '{}')
+        d = json.loads(raw_data or '{}')
     except Exception:
         d = {}
     if not isinstance(d, dict):
         d = {}
+    bio = _clean_text(d.get('bio'))[:60]
+    if not friend_or_self and not d.get('public', True):
+        return {
+            'ok': True,
+            'uid': out_uid,
+            'limited': True,
+            'profileInfo': {'gender': '', 'zodiac': '', 'mbti': '', 'region': '', 'tags': []},
+            'bio': bio,
+        }
     pi = sanitize_profile_info(d.get('profileInfo'))
     pub_pi = {k: pi[k] for k in ('gender', 'zodiac', 'mbti', 'region', 'tags')}
     return {
         'ok': True,
-        'uid': row['id'],
+        'uid': out_uid,
         'profileInfo': pub_pi,
-        'bio': _clean_text(d.get('bio'))[:60],
+        'bio': bio,
     }
 
 
@@ -1623,9 +1619,8 @@ def _manager_shop(u, body):
     shop = _shop_map()
     z = shop.get(item_id) if item_id else None
     is_bubble = kind_arg == 'bubble' or (z and z.get('kind') == 'bubble')
-    c = _open_auth_rw()
-    try:
-        d = _read_user_data_row(c, u['id'])
+
+    def _mut(d):
         old_bubble = str(d.get('bubbleStyle') or '')
         inv = []
         for x in (d.get('inventory') if isinstance(d.get('inventory'), list) else []):
@@ -1712,16 +1707,16 @@ def _manager_shop(u, body):
                     inv.append(item_id)
                 q[zkind] = item_id
                 msg = f"已为伙伴装备「{z.get('name') or item_id}」，未消耗金币"
-        c.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(d, ensure_ascii=False), u['id']))
-        if is_bubble and str(d.get('bubbleStyle') or '') != old_bubble:
-            _sync_desktop_bubble_only(d, u['id'])
-        return {
-            'ok': True, 'op': op, 'item': item_id, 'petId': pet_id_out,
-            'coins': _safe_int(d.get('coins'), 0), 'inventory': inv,
-            'bubbleStyle': str(d.get('bubbleStyle') or ''), 'message': msg,
-        }
-    finally:
-        c.close()
+        return {'old_bubble': old_bubble, 'pet_id_out': pet_id_out, 'msg': msg}
+
+    d, info = user_store.update_user_data(u['id'], _mut)
+    if is_bubble and str(d.get('bubbleStyle') or '') != info['old_bubble']:
+        _sync_desktop_bubble_only(d, u['id'])
+    return {
+        'ok': True, 'op': op, 'item': item_id, 'petId': info['pet_id_out'],
+        'coins': _safe_int(d.get('coins'), 0), 'inventory': d.get('inventory', []),
+        'bubbleStyle': str(d.get('bubbleStyle') or ''), 'message': info['msg'],
+    }
 
 
 def _user_detail(u, query):
@@ -1979,6 +1974,8 @@ def handle_api(method, path, query, body, cookie_header, native=True):
 
         return 405, {'error': '不支持的请求方式'}
     except HubError as e:
+        return e.status, {'error': e.message}
+    except user_store.UserStoreError as e:
         return e.status, {'error': e.message}
     except Exception as e:
         print('Hub API error:', path, type(e).__name__, str(e)[:200], flush=True)

@@ -5,18 +5,30 @@ const LINES=['喵呜~ 好舒服呀','贴贴 ♥ 继续加油','今天也超棒�
 const TIPS=['记得喝口水喵~','眼睛休息一下~','今天也很棒哦','我在旁边陪你呢'];
 const COUNTS={idle:3,walk:4,sleep:2,dance:4,touch:4},FPS={idle:2,walk:6,sleep:1.6,dance:6,touch:6};
 const $b=id=>document.getElementById(id);
-let catIdx=+(localStorage.getItem('fpWebCat')||0);if(catIdx<0||catIdx>=CATS.length)catIdx=0;
-let hidden=localStorage.getItem('fpWebBuddyHidden')==='1';
+let catIdx=0;
+let hidden=false;
 let pose='idle',poseUntil=0,frame=0,lastT=performance.now(),startT=lastT,elapsed=0;
 let bubbleUntil=0,dragging=false,moved=false,downX=0,downY=0,origX=0,origY=0,pos=null;
 try{pos=JSON.parse(localStorage.getItem('fpWebBuddyPos')||'null')}catch{}
-let overrideId=localStorage.getItem('fpBuddyPetId')||'';
+let overrideId='';
 let buddyOpt='switch',dressBusy=false;
 const LOOK_REV='082';
 const lookKeyFor=pet=>{const s=pet.outfit||'',h=pet.head||'';return (Number(pet.type)===0?'e2|':'')+pet.type+'|'+s+'|'+h+((s||h)?'|r'+LOOK_REV:'');};
 const frameCache=new Map();
 let hint={pose:'',until:0},lastSig='',lastFramesKey='',lastPush=0,pushing=false,lastSyncOk=false;
 let walkLeft=false;
+let buddyUid='';
+const curUid=()=>{try{return typeof user==='string'&&user?user:''}catch{return ''}};
+const bkey=base=>base+'_'+(buddyUid||'guest');
+function loadBuddyScope(){
+ buddyUid=curUid();
+ catIdx=+(localStorage.getItem(bkey('fpWebCat'))||0);if(!Number.isInteger(catIdx)||catIdx<0||catIdx>=CATS.length)catIdx=0;
+ hidden=localStorage.getItem(bkey('fpWebBuddyHidden'))==='1';
+ overrideId=localStorage.getItem(bkey('fpBuddyPetId'))||'';
+ lastSig='';lastFramesKey='';
+}
+loadBuddyScope();
+setInterval(()=>{if(curUid()!==buddyUid)loadBuddyScope()},600);
 
 const root=document.createElement('div');
 root.id='webBuddy';root.hidden=true;
@@ -40,7 +52,7 @@ function currentBuddyPet(){
 }
 function persistBuddyPet(id,breedType){
  overrideId=id||'';
- if(overrideId)localStorage.setItem('fpBuddyPetId',overrideId);else localStorage.removeItem('fpBuddyPetId');
+ if(buddyUid){if(overrideId)localStorage.setItem(bkey('fpBuddyPetId'),overrideId);else localStorage.removeItem(bkey('fpBuddyPetId'));}
  if(typeof d!=='undefined'&&d)d.buddyPetId=overrideId;
  if(typeof api==='function'&&typeof user!=='undefined'&&user&&user.role!=='admin'){
   return api('action',{action:'buddyPet',value:overrideId,breedType:breedType===undefined?undefined:breedType}).then(x=>{if(x&&x.data&&typeof d!=='undefined'&&d)d.buddyPetId=x.data.buddyPetId||overrideId;return true}).catch(e=>{if(typeof toast==='function')toast(e.message||'切换伙伴失败，请稍后再试');return false});
@@ -110,7 +122,7 @@ async function pushSync(forceFrames=false){
   lastPush=Date.now();
   lastSyncOk=true;
   if(x.petId&&x.petId!==pet.id){
-   overrideId=x.petId;localStorage.setItem('fpBuddyPetId',overrideId);
+   overrideId=x.petId;if(buddyUid)localStorage.setItem(bkey('fpBuddyPetId'),overrideId);
    if(typeof d!=='undefined'&&d)d.buddyPetId=x.petId;
    lastSig='';lastFramesKey='';
    setTimeout(()=>pushSync(true),80);
@@ -302,7 +314,7 @@ document.addEventListener('click',e=>{
   (async()=>{
    const ok=await persistBuddyPet(pid);if(!ok)return;
    const np=currentBuddyPet();if(np)catIdx=Math.max(0,CATS.findIndex(c=>c.id===np.type));
-   localStorage.setItem('fpWebCat',catIdx);
+   if(buddyUid)localStorage.setItem(bkey('fpWebCat'),catIdx);
    setPose('touch',2.2);say('我是'+effectivePet().name+'喵~',3);
    hint={pose:'touch',until:Date.now()+2200};lastSig='';lastFramesKey='';
    await pushSync(true);renderBuddyPanel();
@@ -310,7 +322,7 @@ document.addEventListener('click',e=>{
  }
  else if(a==='pickBreed'){
   (async()=>{
-   catIdx=Math.max(0,CATS.findIndex(c=>c.id===Number(b.dataset.value)));await persistBuddyPet('',catIdx>=0?CATS[catIdx].id:0);localStorage.setItem('fpWebCat',catIdx);
+   catIdx=Math.max(0,CATS.findIndex(c=>c.id===Number(b.dataset.value)));await persistBuddyPet('',catIdx>=0?CATS[catIdx].id:0);if(buddyUid)localStorage.setItem(bkey('fpWebCat'),catIdx);
    setPose('touch',2.2);say('我是'+effectivePet().name+'喵~',3);
    hint={pose:'touch',until:Date.now()+2200};lastSig='';lastFramesKey='';
    await pushSync(true);renderBuddyPanel();
@@ -332,7 +344,7 @@ document.addEventListener('click',e=>{
   (async()=>{
    if(pets.length){const np=pets[(i+1)%pets.length];catIdx=Math.max(0,CATS.findIndex(c=>c.id===np.type));await persistBuddyPet(np.id)}
    else{catIdx=(catIdx+1)%CATS.length;await persistBuddyPet('',CATS[catIdx].id)}
-   localStorage.setItem('fpWebCat',catIdx);
+   if(buddyUid)localStorage.setItem(bkey('fpWebCat'),catIdx);
    setPose('touch',2.2);say('我是'+effectivePet().name+'喵~',3);
    hint={pose:'touch',until:Date.now()+2200};lastSig='';lastFramesKey='';await pushSync(true);
    if($('modal')?.open)renderBuddyPanel();
@@ -340,8 +352,8 @@ document.addEventListener('click',e=>{
  }
  else if(a==='dance'){setPose('dance',3.5);say('喵呜~ 跳舞啦！',3);hint={pose:'dance',until:Date.now()+3500};pushSync(true)}
  else if(a==='sleep'){setPose('sleep',9);say('晚安… Zzz',2.8);hint={pose:'sleep',until:Date.now()+9000};pushSync(true)}
- else if(a==='hide'){hidden=true;localStorage.setItem('fpWebBuddyHidden','1')}
- else if(a==='toggleHide'){hidden=!hidden;localStorage.setItem('fpWebBuddyHidden',hidden?'1':'0');if($('modal')?.open)renderBuddyPanel()}
+ else if(a==='hide'){hidden=true;if(buddyUid)localStorage.setItem(bkey('fpWebBuddyHidden'),'1')}
+ else if(a==='toggleHide'){hidden=!hidden;if(buddyUid)localStorage.setItem(bkey('fpWebBuddyHidden'),hidden?'1':'0');if($('modal')?.open)renderBuddyPanel()}
  else if(a==='syncNow'){
   b.disabled=true;pushSync(true).then(ok=>{if(typeof toast==='function')toast(ok?'已把当前伙伴形象与状态同步给桌面小猫':'同步未成功，请确认已登录后重试')}).finally(()=>{b.disabled=false});
  }

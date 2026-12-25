@@ -168,8 +168,11 @@ let mgFbStats=null,mgReplyDrafts={},mgReplyBusy={};
 async function savePrefs(patch){
  if(!user||!d)throw Error('请先登录后再修改设置');
  const r=await hubApi('hub/profile/prefs',patch);
- if(r&&r.data)d=r.data;
- else if(r&&r.prefs)d=Object.assign({},d,r.prefs);
+ const next=Object.assign({},d);
+ if(r&&r.data){
+  ['dailyPageBg','farmMbti','bubbleDensity','bubbleOff','bubbleLastDensity','bubbleRange','bubbleMix'].forEach(k=>{if(Object.prototype.hasOwnProperty.call(r.data,k))next[k]=r.data[k];else delete next[k];});
+ }else if(r&&r.prefs)Object.assign(next,r.prefs);
+ d=next;
  applyDailyPageBg();applyBubbleDensity();
  if(typeof applyBubbleRange==='function')applyBubbleRange();
  applyBubbleSkin();
@@ -213,16 +216,16 @@ function hubSidecarBase(){
 }
 async function hubApi(path,body){
  const method=body===undefined?'GET':'POST',payload=body===undefined?undefined:JSON.stringify(body);
- const parseRes=async r=>{let x=null;try{x=await r.json()}catch{}if(!r.ok)throw Error(x&&x.error||'请求未能完成，请稍后再试');return x};
- if(window.FOCUSPET_FORCE_SIDECAR!==true){
-  let r=null;
-  try{r=await fetch('/api/'+path,{method,headers:body===undefined?{}:{'Content-Type':'application/json'},body:payload,cache:'no-store',credentials:'same-origin'})}catch{}
-  if(r&&r.status!==404)return await parseRes(r);
+ const headers=body===undefined?{}:{'Content-Type':'application/json'};
+ const parseRes=async r=>{let x=null;try{x=await r.json()}catch{}if(!r.ok){const err=Error(x&&x.error||'请求未能完成，请稍后再试');err.status=r.status;throw err}return x};
+ if(window.FOCUSPET_FORCE_SAMEORIGIN!==true){
+  let sr=null,netFail=false;
+  try{sr=await fetch(hubSidecarBase()+'/api/'+path,{method,headers,body:payload,cache:'no-store',credentials:'include'})}catch{netFail=true}
+  if(sr)return await parseRes(sr);
+  if(!netFail||window.FOCUSPET_FORCE_SIDECAR===true)throw Error('建议服务暂未连接，请稍后再试，或通过管理者邮箱投递');
  }
- let sr=null;
- try{sr=await fetch(hubSidecarBase()+'/api/'+path,{method,headers:body===undefined?{}:{'Content-Type':'application/json'},body:payload,cache:'no-store',credentials:'include'})}catch{}
- if(!sr)throw Error('建议服务暂未连接，请稍后再试，或通过管理者邮箱投递');
- return parseRes(sr);
+ const r=await fetch('/api/'+path,{method,headers,body:payload,cache:'no-store',credentials:'same-origin'});
+ return await parseRes(r);
 }
 async function copyPlainText(t,msg){
  t=String(t||'');
@@ -250,7 +253,7 @@ function mgFmtFocus(sec){
 }
 function mgResetState(){
  managerUnread=0;mgUserCache=null;mgUserStats=null;mgUserErr='';mgUserSeq++;mgFbCache=null;mgFbErr='';mgFbSeq++;
- mgTrial={outfit:'',head:'',background:'',bubble:''};mgTrialInited=false;mgCropOpen='';mgTrialNote='';mgEquipPetId='';mgShopBusy=false;fbDraft={title:'',content:'',ref:''};
+ mgTrial={outfit:'',head:'',background:'',bubble:''};mgTrialInited=false;mgCropOpen='';mgTrialNote='';mgEquipPetId='';mgShopBusy=false;fbDraft={title:'',content:'',ref:'',poemAuthor:'',poemKind:'modern'};
  mgDailyReset();
  syncManagerUi();
 }
@@ -997,17 +1000,34 @@ document.addEventListener('submit',e=>{
  if(e.target.id==='fbForm'){e.preventDefault();submitFeedbackForm()}
 });
 
+let dWriteSeq=0,dAppliedSeq=0,accountEpoch=0;
+function resetAccountScope(){
+ accountEpoch++;dWriteSeq++;dAppliedSeq=dWriteSeq;journalReqSeq++;profileReqSeq++;visitLoadSeq++;
+ mgResetState();
+ journalDraft='';journalDirty=false;journalHydrated=false;journalTags=[];journalMood='充实';journalEditDay='';journalTodayDone=false;journalMeta=null;journalPosts=[];journalOffset=0;journalFilter='all';journalTag='';journalDayFilter='';
+ profileUid='';profileData=null;profileBack='journal';
+ visitId=null;lastVisitGarden=[];visitProfileCache={};visitKindsCache={};
+ Object.keys(profileInfoCache).forEach(k=>{delete profileInfoCache[k]});
+ fbKind='idea';fbDraft={title:'',content:'',ref:'',poemAuthor:'',poemKind:'modern'};fbSubmitting=false;fbMineCache=null;fbMineLoading=false;fbReplyUnread=0;clearTimeout(fbReplyReadTimer);fbReplyReadTimer=null;
+ ciCache=null;ciPromise=null;ciFetchedAt=0;ciMonth='';ciPreviewDate='';ciLibQ='';ciLibFilter='all';
+ planTplPreview='';popCache.rows=null;popCache.at=0;popCache.lastTry=0;popCache.loading=false;popDlgState={view:'rank',type:0};
+ mgReplyDrafts={};mgReplyBusy={};mgFbStats=null;mgAddPoemDraft={title:'',author:'',kind:'modern',dynasty:'',lines:''};mgAddPoemMsg=null;mgAddPoemBusy=false;
+ dailyHub=null;dailyHubFetchedAt=0;dailyHubPromise=null;rebindTried=new Set();rebindInflight=null;wxQuery='';peTags=[];peBusy=false;
+ if(typeof syncFbReplyDot==='function')syncFbReplyDot();
+ document.querySelectorAll('dialog[open]').forEach(el=>{try{el.close()}catch{}});
+}
 async function act(action,value,extra={}){
+ const seq=++dWriteSeq;
  if(isAdmin()&&(action==='buy'||action==='equip'))return managerActBuyEquip(action,value,extra);
  const it=extra&&extra.item?shopItems.find(t=>t.id===extra.item):null;
  if((action==='buy'||action==='equip')&&it&&it.kind!=='bubble'&&it.kind!=='seed'){
   const r=await hubApi('hub/shop/buy-equip',{action,item:it.id,kind:it.kind,value:value||''});
-  if(r&&r.data){d=r.data;if(r.serverNow)serverOffset=r.serverNow-Date.now();applyBubbleSkin();header();toast(r.message||'操作成功');return r}
+  if(r&&r.data){if(seq>=dAppliedSeq){d=r.data;dAppliedSeq=seq;}if(r.serverNow)serverOffset=r.serverNow-Date.now();applyBubbleSkin();header();toast(r.message||'操作成功');return r}
  }
- const x=await api('action',{action,value,...extra});d=x.data;serverOffset=x.serverNow-Date.now();applyBubbleSkin();toast(x.message);return x
+ const x=await api('action',{action,value,...extra});if(seq>=dAppliedSeq){d=x.data;dAppliedSeq=seq;}if(x.serverNow)serverOffset=x.serverNow-Date.now();applyBubbleSkin();toast(x.message);return x
 }
 async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){toast(e.message)}finally{busy=false}}
-async function loadMe(){const x=await api('me');if(x.role==='admin'){await api('logout',{});$('app').hidden=true;$('auth').hidden=false;$('authError').textContent='管理端与用户端已分开，请在这里登录普通用户账号。';return}setRegister(false);user=x.id;userFpid=x.fpid||'';userWx=!!x.wx;userName=x.name;shopPreview='';shopOwned=false;trial={};shopPet='';shopCategory='服装';mgResetState();d=x.data;serverOffset=x.serverNow-Date.now();hydrateDailyHub();applyDailyPageBg();
+async function loadMe(){const x=await api('me');if(x.role==='admin'){await api('logout',{});$('app').hidden=true;$('auth').hidden=false;$('authError').textContent='管理端与用户端已分开，请在这里登录普通用户账号。';return}if(user!==x.id)resetAccountScope();setRegister(false);user=x.id;userFpid=x.fpid||'';userWx=!!x.wx;userName=x.name;shopPreview='';shopOwned=false;trial={};shopPet='';shopCategory='服装';mgResetState();d=x.data;serverOffset=x.serverNow-Date.now();hydrateDailyHub();applyDailyPageBg();
  refreshManagerSummary();rebindTried=new Set();$('auth').hidden=true;$('app').hidden=false;$('greeting').textContent=`你好，${x.name}！`;$('avatar').textContent=x.name[0];$('dateLabel').textContent=new Date().toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'});{const sp=new URLSearchParams(location.search),qp=sp.get('page');if(qp==='profile'&&sp.get('uid')){profileUid=sp.get('uid');page='profile'}else page=['tasks','journal'].includes(qp)?qp:'focus'}choice=d.active?.choice||d.pets[0]?.id||'new:0';refreshManagerSummary();render();loadDailyHub();tick();scheduleIntroAutoShow()}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9), dateKey=(t=Date.now())=>{const a=new Date(t);return `${a.getFullYear()}-${a.getMonth()+1}-${a.getDate()}`}, duration=s=>`${Math.floor(s/60)} 分 ${Math.floor(s%60)} 秒`, total=()=>d.records.reduce((a,r)=>a+r.seconds,0), today=()=>d.records.filter(r=>dateKey(r.end)===dateKey()).reduce((a,r)=>a+r.seconds,0), unlocked=i=>!species[i].legacy&&total()>=species[i].min*60&&d.records.length>=species[i].n;
 const stage=s=>thresholds.reduce((a,v,i)=>s>=v?i:a,0),  clock=s=>{s=Math.max(0,Math.floor(s));return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(x=>String(x).padStart(2,'0')).slice(s>=3600?0:1).join(':')};
@@ -1032,7 +1052,7 @@ let wxOfficial=false;
 $('wechat').onclick=async()=>{try{const c=await api('config');if(c.wechat){location.href='/api/wechat/start';return}}catch{}openWxSetupModal()};
 function updateWxLoginHint(){const el=$('wxLoginHint');if(!el)return;el.textContent=wxOfficial?'已接入微信开放平台官方扫码':''}
 api('config').then(c=>{wxOfficial=!!c.wechat;updateWxLoginHint()}).catch(()=>{updateWxLoginHint()});
-$('logout').onclick=()=>run(async()=>{await api('logout',{});setRegister(false);user=null;d=null;dailyHub=null;fbReplyUnread=0;applyDailyPageBg();applyBubbleDensity();if(typeof syncFbReplyDot==='function')syncFbReplyDot();$('app').hidden=true;$('auth').hidden=false;$('password').value='';$('confirmPass').value=''});
+$('logout').onclick=()=>run(async()=>{try{await api('logout',{})}catch{}resetAccountScope();setRegister(false);user=null;d=null;dailyHub=null;fbReplyUnread=0;applyDailyPageBg();applyBubbleDensity();if(typeof syncFbReplyDot==='function')syncFbReplyDot();$('app').hidden=true;$('auth').hidden=false;$('password').value='';$('confirmPass').value=''});
 function elapsed(a=d.active){return a?Math.max(0,Math.floor(a.elapsed+(a.started?(Date.now()+serverOffset-a.started)/1000:0))):0}
 function selected(){const c=d.active?.choice||choice;const pet=d.pets.find(p=>p.id===c);return pet||{type:Number(c.split(':')[1])||0,seconds:0,name:species[Number(c.split(':')[1])||0].name}}
 function header(){ document.body.dataset.page=page;$('coins').textContent=d.coins;$('energy').textContent=d.energy;$('food').textContent=d.food;$('petCount').textContent=d.pets.length;document.querySelectorAll('#nav [data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));const avEl=$('avatar'),avKey=(d.avatar||'')+'|'+(userName||'');if(avEl&&avEl.dataset.avKey!==avKey){avEl.dataset.avKey=avKey;const hasImg=isCustomAv(d.avatar),isPet=typeof d.avatar==='string'&&d.avatar.startsWith('pet:');avEl.classList.toggle('has-img',hasImg||isPet);avEl.innerHTML=(hasImg||isPet)?`<img class="${hasImg?'custom':''}" src="${hasImg?esc(d.avatar):avatarImgSrc(d.avatar)}" alt="">`:esc((userName||'萌')[0])}avEl&&(avEl.title='查看资料 · 更换头像 / 进入我的主页');const tw=$('topWardrobeAva');if(tw){const mc=myFarmMbti(),lk='mbti:'+mc;if(tw.dataset.lk!==lk){tw.dataset.lk=lk;tw.innerHTML=mbtiFarmerSvgHtml(mc,26,37)}}applyBubbleSkin();applyDailyPageBg();if(typeof syncFbReplyDot==='function')syncFbReplyDot();syncManagerUi()}
@@ -2287,12 +2307,12 @@ async function renderVisitHome(el,x){
  ${visitLogPanelHtml(x.visits,true)}`;
  mountFarmScene();
  refreshFarmLiveDom();
- const seq=++visitLoadSeq,vid=visitId;
+ const seq=++visitLoadSeq,vid=visitId,ep=accountEpoch;
  Promise.all([
   hubApi('hub/profile?uid='+encodeURIComponent(vid)).catch(()=>null),
   hubApi('hub/visit/state?id='+encodeURIComponent(vid)).catch(()=>null)
  ]).then(([pr,sr])=>{
-  if(seq!==visitLoadSeq||page!=='visit'||visitId!==vid||!el.isConnected)return;
+  if(ep!==accountEpoch||seq!==visitLoadSeq||page!=='visit'||visitId!==vid||!el.isConnected)return;
   if(pr&&pr.profileInfo){
    visitProfileCache[vid]={profileInfo:pr.profileInfo,bio:pr.bio||''};
    try{profileInfoCache[vid]={profileInfo:sanitizeProfileInfoClient(pr.profileInfo),ts:Date.now()}}catch{}
@@ -3212,7 +3232,7 @@ async function social(){const p=page,el=$('socialBody');if(!el)return;try{
   const relTxt=r=>r.relation==='friend'?'已是好友':r.relation==='received'?'收到好友申请':r.relation==='sent'?'等待对方确认':'可申请添加';
   el.innerHTML=(x.rows.length?`<div class="fr-list-meta"><span>显示 <b>${x.rows.length}</b> 位伙伴</span></div><div class="fr-friend-grid">`+x.rows.map(r=>`<div class="fr-friend-card rel-${esc(r.relation)}"><div class="fr-card-main"><div class="fr-ava-wrap">${socialAvatarHtml(r)}</div><div class="fr-info"><b class="fr-name">${esc(r.name)}${adminBadgeHtml(r.id)}</b><div class="fr-id-row"><span class="id-chip">ID ${esc(r.fpid||'')}</span></div></div></div><div class="fr-friend-rel"><span class="fr-rel-badge ${esc(r.relation)}">${relTxt(r)}</span><small>累计专注 ${Math.floor((r.seconds||0)/60)} 分钟 · ${r.pets||0} 只萌宠</small></div>${wxActionHtml(r)}</div>`).join('')+`</div>`:`<div class="fr-empty"><img src="${FocusPet3D.portrait(1)}" alt=""><b>${friendQuery?'没有找到这位昵称的伙伴':'好友列表还是空的'}</b><p>${friendQuery?'换个昵称关键词试试，也可以在上方微信圈按专属 ID 查找。':'在搜索框输入对方昵称发送好友申请，通过后就能互相拜访家园。'}</p></div>`);
  }else if(p==='visit'){
-  let x=await api('home?id='+encodeURIComponent(visitId));if(page!==p||!el.isConnected)return;await renderVisitHome(el,x)}
+  const vid=visitId,ep=accountEpoch;let x=await api('home?id='+encodeURIComponent(vid));if(ep!==accountEpoch||page!==p||visitId!==vid||!el.isConnected)return;await renderVisitHome(el,x)}
  }catch(e){if(el.isConnected)el.textContent=e.message}}
 const J_MOODS=['充实','平静','开心','加油','疲惫','治愈'],J_TOPICS=['期末复习','考研打卡','英语单词','编程学习','阅读时光','早起学习','自律日常','治愈瞬间'],J_PROMPTS=['今天最有成就感的一件事是……','今天终于学明白了一个之前卡住的知识点：','虽然有点累，但让我感到开心的是……','今天专注下来，我发现自己的节奏是……','明天打算优先完成……'];
 function fmtJTime(ts){const diff=Date.now()+serverOffset-ts;if(diff<60000)return'刚刚';if(diff<3600000)return Math.max(1,Math.floor(diff/60000))+' 分钟前';const dt=new Date(ts),dkey=isoDayKey(dt),hm=String(dt.getHours()).padStart(2,'0')+':'+String(dt.getMinutes()).padStart(2,'0');return (dkey===isoDayKey()?'今天':dkey===isoDayKey(Date.now()-86400000)?'昨天':`${dt.getMonth()+1}月${dt.getDate()}日`)+' '+hm}
@@ -4666,6 +4686,7 @@ function ensureProfileInfoLoaded(m,reqSeq){
  const cached=profileInfoCache[uid];
  if(cached&&Date.now()-cached.ts<60000){syncDom(cached.profileInfo);return}
  const task=hubApi('hub/profile?uid='+encodeURIComponent(uid)).then(r=>{
+  if(reqSeq!==profileReqSeq)return;
   const pi=sanitizeProfileInfoClient(r&&r.profileInfo);
   profileInfoCache[uid]={profileInfo:pi,ts:Date.now()};
   syncDom(pi);

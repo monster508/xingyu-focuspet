@@ -5,6 +5,9 @@ from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 ROOT=Path(__file__).resolve().parent; PUB=ROOT/'public'
+import sys as _sys
+if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
+import user_store
 mimetypes.add_type('model/gltf-binary','.glb')
 SHOP={x["id"]:x for x in json.loads((PUB/"shop.json").read_text(encoding="utf-8"))}
 SPEC=json.loads((PUB/'species.json').read_text(encoding='utf-8'))
@@ -22,8 +25,8 @@ SECURE=os.environ.get('FOCUSPET_SECURE_COOKIE','0')=='1' or WXOK
 
 def now(): return int(time.time()*1000)
 def ident(): return secrets.token_hex(10)
-def day(): return time.strftime('%Y-%m-%d',time.gmtime())
-def local_day(): return time.strftime('%Y-%m-%d',time.localtime())
+def day(): return user_store.today_str()
+def local_day(): return user_store.today_str()
 
 def checkin_streak(checkins):
  from datetime import date as _d, timedelta as _td
@@ -125,7 +128,7 @@ def farm_plot_cost(n): return 50+max(0,n-3)*25
 def fresh(): return dict(pets=[],records=[],tasks=[],plans=[],activePlan='',planChecks={},planRewards={},coins=0,energy=0,food=0,seeds=0,seedBag={},inventory=[],bubbleStyle='',rewardCarry=0,rewardMinutes=0,goal=60,active=None,garden=[None,None,None],barn={},public=True,visits=[],farmer=default_farmer())
 def hashpw(p,s): return hashlib.pbkdf2_hmac('sha256',p.encode(),bytes.fromhex(s),240000).hex()
 def connect():
- c=sqlite3.connect(DB,timeout=10); c.row_factory=sqlite3.Row; return c
+ c=sqlite3.connect(DB,timeout=20); c.row_factory=sqlite3.Row; c.execute('PRAGMA busy_timeout=15000'); return c
 
 def init(admin_password=None):
  with connect() as c:
@@ -783,7 +786,7 @@ def profile_page_data(c,viewer_id,x):
  if cur.isoformat() not in dset: cur-=_td(days=1)
  while cur.isoformat() in dset: streak+=1; cur-=_td(days=1)
  sec=sum(int(r.get('seconds',0)) for r in d['records'])
- pets=[dict(id=p['id'],type=p['type'],name=p['name'],seconds=p.get('seconds',0),mood=p.get('mood',60),outfit=p.get('outfit',''),head=p.get('head',''),background=p.get('background',''),xp=p.get('xp',0)) for p in d['pets'] if not p.get('archived') and p.get('type') in AVATAR_PET_TYPES]
+ pets=[dict(id=p['id'],type=p['type'],name=(p['name'] if is_me else species_names().get(p['type'],'伙伴')),seconds=p.get('seconds',0),mood=p.get('mood',60),outfit=p.get('outfit',''),head=p.get('head',''),background=p.get('background',''),xp=p.get('xp',0)) for p in d['pets'] if not p.get('archived') and p.get('type') in AVATAR_PET_TYPES]
  return dict(ok=True,isMe=is_me,
   profile=dict(id=uid,name=x['name'],fpid=x['fpid'] or '',bio=str(d.get('bio') or '')[:60],avatar=avatar_value(d),petType=default_pet_type(d),joined=x['created'],public=bool(d.get('public',True)),friendRel='self' if is_me else relation(c,viewer_id,uid),online=(now()-(x['last_seen'] or 0))<120000),
   stats=dict(seconds=sec if can_detail else None,count=len(d['records']) if can_detail else None,publicStudy=can_detail,postCount=len(all_posts),likeTotal=like_total,commentTotal=comment_total,streak=streak,totalDays=len(dset)),
@@ -1048,8 +1051,9 @@ class Handler(BaseHTTPRequestHandler):
     st,obj=feedback_hub.handle_api(method,path,q,b if method=='POST' else {},self.headers.get('Cookie',''),native=True)
     if obj is not None:return self.reply(obj,st)
    with LOCK,connect() as c:
+    if method=='POST' and path!='/api/desktop-pet':user_store.begin_immediate(c)
     u=self.user(c,admin)
-    if u and now()-(u['last_seen'] or 0)>15000:c.execute('UPDATE users SET last_seen=? WHERE id=?',(now(),u['id']));c.commit()
+    if u and now()-(u['last_seen'] or 0)>15000:c.execute('UPDATE users SET last_seen=? WHERE id=?',(now(),u['id']))
     if path=='/api/config' and method=='GET':return self.reply(dict(wechat=WXOK,wechatLocal=not WXOK))
     if path=='/api/wechat/start' and method=='GET':
      require(WXOK,'微信登录尚未配置');state=secrets.token_urlsafe(24);c.execute('INSERT INTO oauth VALUES(?,?)',(state,now()+600000));c.commit();return self.redirect('https://open.weixin.qq.com/connect/qrconnect?'+urllib.parse.urlencode(dict(appid=WX['appid'],redirect_uri=WX['redirect_uri'],response_type='code',scope='snsapi_login',state=state))+'#wechat_redirect','fp_wx_state='+state+'; Path=/api/wechat/callback; Max-Age=600; HttpOnly; SameSite=Lax; Secure')
@@ -1110,6 +1114,7 @@ class Handler(BaseHTTPRequestHandler):
      cookie=self.session(c,i,bool(b.get('remember',False)),admin);c.commit();return self.reply(dict(ok=True),cookie=cookie)
     if path=='/api/desktop-pet' and method=='POST' and str(b.get('action') or '')=='switchBuddy':
      with LOCK:
+      user_store.begin_immediate(c)
       pet_id=str(b.get('petId') or '')[:40]
       if not pet_id and b.get('breedType') is not None:
        try:bt=int(b.get('breedType'))
@@ -1353,7 +1358,7 @@ class Handler(BaseHTTPRequestHandler):
      target=q.get('id',[''])[0] if method=='GET' else b.get('id');x=getuser(c,target);require(x and not x['disabled'] and relation(c,u['id'],target)=='friend','仅可拜访已互相确认的好友');d=data(x);require(d['public'],'好友暂未开放家园')
      if path=='/api/home' and method=='GET':return self.reply(dict(user=public(x),pets=[dict(p,name=species_names().get(p.get('type'),'伙伴')) for p in d['pets']],garden=garden_public(d),visits=d['visits'][-10:]))
      if path=='/api/visit' and method=='POST':
-      kind=b.get('kind');require(kind in ('gift','water','steal'),'未知互动');require(not c.execute('SELECT 1 FROM gifts WHERE a=? AND b=? AND day=? AND kind=?',(u['id'],target,day(),kind)).fetchone(),'今天已经互动过了（UTC日界）')
+      kind=b.get('kind');require(kind in ('gift','water','steal'),'未知互动');require(not c.execute('SELECT 1 FROM gifts WHERE a=? AND b=? AND day=? AND kind=?',(u['id'],target,day(),kind)).fetchone(),'今天已经互动过了')
       msg='已送出祝福';cropName=''
       if kind=='gift':
        p=next((p for p in d['pets'] if p['id']==b.get('pet')),None);require(p,'好友还没有此宠物');p['mood']=min(100,p['mood']+5)

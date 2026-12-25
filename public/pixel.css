@@ -7,11 +7,11 @@
  --gold:#f6c84b;--gold-d:#c98a2a;
  --pink:#f4a6bd;--mint:#9fd9c6;--red:#e24b6b;
  --text:#2a2d4a;--muted:#6b6f8f;
- --font:"Zpix","Fusion Pixel 12px Proportional SC","Ark Pixel 12px","PingFang SC","Hiragino Sans GB","Microsoft YaHei",monospace;
+ --font:"FocusPetClear","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;
 }
 *{box-sizing:border-box}
 html{font-size:15px;-webkit-text-size-adjust:100%}
-body{margin:0;font-family:var(--font);color:var(--text);background:var(--sky);line-height:1.5;image-rendering:pixelated;-webkit-font-smoothing:none}
+body{margin:0;font-family:var(--font);color:var(--text);background:var(--sky);line-height:1.5;image-rendering:auto;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;font-synthesis:none}
 body::before,body::after{content:"";position:fixed;left:0;right:0;pointer-events:none;z-index:0}
 body::before{top:0;bottom:0;background:
  linear-gradient(var(--cloud),var(--cloud)) 4% 10%/132px 18px no-repeat,
@@ -6830,3 +6830,13 @@ body[data-page="farm"] .farm-weather{background:#eef6ff!important;border:2px sol
 body[data-page="farm"] .farm-weather b{color:#1f4f9e!important;font-weight:600!important;-webkit-font-smoothing:antialiased!important;text-shadow:none!important}
 body[data-page="farm"] .farm-weather small{color:#4a5878!important;font-weight:400!important;-webkit-font-smoothing:antialiased!important;text-shadow:none!important}
 body[data-page="shop"] .shop-sample,body[data-page="shop"] button.shop-sample{background-image:none!important;background-color:#eef6ff!important}
+
+/* Task 36: unified high-definition PingFang rendering (real local weights, antialiasing, zero synthetic smear or ghost shadows) */
+@font-face{font-family:"FocusPetClear";src:local("PingFangSC-Regular"),local("PingFang SC Regular");font-weight:100 499;font-style:normal}
+@font-face{font-family:"FocusPetClear";src:local("PingFangSC-Medium"),local("PingFang SC Medium");font-weight:500 599;font-style:normal}
+@font-face{font-family:"FocusPetClear";src:local("PingFangSC-Semibold"),local("PingFang SC Semibold");font-weight:600 900;font-style:normal}
+@font-face{font-family:"FocusPetClear";src:local("PingFangSC-Regular"),local("PingFang SC Regular");font-weight:100 900;font-style:italic}
+html,body{-webkit-font-smoothing:antialiased!important;-moz-osx-font-smoothing:grayscale!important;text-rendering:optimizeLegibility!important;font-synthesis:none!important;font-family:var(--font)!important}
+body *,body ::before,body ::after,button,input,select,textarea,optgroup,option,dialog{font-family:var(--font)!important;-webkit-font-smoothing:antialiased!important;-moz-osx-font-smoothing:grayscale!important;font-synthesis:none!important;text-shadow:none!important}
+.plot-info{background:rgba(45,32,22,.84);color:#ffffff!important;border-radius:5px;padding:2px 5px;margin-top:1px}
+.farm-expand-soil b{background:rgba(45,32,22,.8);color:#ffffff;border-radius:5px;padding:1px 7px}
