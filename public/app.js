@@ -453,10 +453,242 @@ function dexHeroBgSvg(){
  <g fill="#ffd86b" opacity=".9"><path d="M300 22h6v6h-6zM303 19h0zM294 24h4v4h-4zM306 24h4v4h-4zM300 14h6v6h-6z"/><rect x="244" y="190" width="8" height="8"/><rect x="522" y="34" width="8" height="8"/><rect x="1146" y="176" width="8" height="8"/></g>
  <g fill="#ff9bb3" opacity=".85"><rect x="206" y="52" width="8" height="8"/><rect x="454" y="214" width="8" height="8"/><rect x="1094" y="66" width="8" height="8"/></g></svg>`;
 }
+const POP_THEMES={
+ 0:{name:'晴雪松林 · 云朵雪原',tag:'SNOWY PINE VALLEY',pc:'#ffffff',story:'雪球最喜欢松针上厚厚的初雪。安静的白雪能隔绝所有嘈杂，它会把爪子收在软软的雪堆里，陪你把最难的一页书慢慢啃完。'},
+ 1:{name:'柑橘果园 · 午后小院',tag:'CITRUS ORCHARD',pc:'#f59b5b',story:'大橘的傲娇只留给别人，果园里的每一颗甜橘子都想分你一半。树荫下微风刚好，它趴在木箱边打盹，提醒你劳逸结合效率更高。'},
+ 2:{name:'海风栈道 · 竹林渡口',tag:'SEASIDE BAMBOO PIER',pc:'#7cc0f2',story:'浪人小猫走过很多地方，最喜欢这片有竹影的海边木栈道。潮起潮落像专注的节奏，戴上斗笠坐下，心就能跟着海浪静下来。'},
+ 3:{name:'星夜魔法森林 · 秘法祭坛',tag:'ARCANE STARLIGHT GROVE',pc:'#8ee6ff',story:'当夜幕亮起蓝色的星芒，魔法小猫就会站在秘法祭坛中央。每一道微光都是专注凝聚的魔力，它相信再厚的魔法书也能一页页读懂。'},
+ 4:{name:'云端天台 · 晚风街区',tag:'SKYLINE ROOFTOP',pc:'#b8e3ff',story:'灰猫波波喜欢穿着舒服的卫衣待在天台，看远处城市亮起淡蓝色的窗灯。晚风很温柔，在这里定一个小目标，踏踏实实完成它。'},
+ 5:{name:'热血操场 · 冲刺跑道',tag:'VITALITY RUNNING TRACK',pc:'#f28b82',story:'不服输的小团子把操场当成第二个书房！红色跑道代表冲劲，跑完一圈再背十个知识点，坚持就是它会送给你的超能力。'},
+ 6:{name:'樱花溪谷 · 微风花园',tag:'SAKURA STREAM GARDEN',pc:'#f7a8c4',story:'粉猫嘟嘟把家安在樱花溪谷旁，溪水叮咚、花瓣轻落。每当学习有点疲惫，就来花园里坐一会儿，让好心情重新满格。'},
+ 12:{name:'微风牧场 · 云朵农庄',tag:'MEADOW CLOUD FARM',pc:'#ffffff',story:'小猫麦麦在宽阔的牧场里长大，最喜欢看白云慢慢飘过红色谷仓。一分耕耘一分收获，就像牧场里的青草，每天都在悄悄生长。'}
+};
+function pxCloudsSvg(list,fill='#ffffff',shade='#dceefb'){
+ return list.map(([x,y,s])=>`<g transform="translate(${x} ${y}) scale(${s})" fill="${fill}" shape-rendering="crispEdges"><rect x="16" y="0" width="32" height="8"/><rect x="8" y="8" width="48" height="8"/><rect x="0" y="16" width="64" height="12"/><rect x="0" y="28" width="64" height="4" fill="${shade}"/></g>`).join('');
+}
+function pxPineSvg(x,y,s,leaf='#3d7a8a',snow=false){
+ let g=`<g transform="translate(${x} ${y}) scale(${s})" shape-rendering="crispEdges"><rect x="20" y="64" width="12" height="14" fill="#7c5c48"/><rect x="8" y="44" width="36" height="22" fill="${leaf}"/><rect x="12" y="26" width="28" height="20" fill="${leaf}"/><rect x="16" y="10" width="20" height="18" fill="${leaf}"/><rect x="22" y="0" width="8" height="12" fill="${leaf}"/>`;
+ if(snow)g+=`<rect x="16" y="10" width="20" height="5" fill="#ffffff"/><rect x="12" y="26" width="28" height="5" fill="#ffffff"/><rect x="8" y="44" width="36" height="6" fill="#ffffff"/><rect x="20" y="0" width="12" height="5" fill="#ffffff"/>`;
+ return g+'</g>';
+}
+function pxRoundTreeSvg(x,y,s,leaf='#58ad82',shade='#3f8c68',fruit='#f59b5b'){
+ let g=`<g transform="translate(${x} ${y}) scale(${s})" shape-rendering="crispEdges"><rect x="24" y="52" width="14" height="28" fill="#8a644e"/><rect x="8" y="16" width="48" height="40" fill="${leaf}"/><rect x="16" y="4" width="32" height="14" fill="${leaf}"/><rect x="4" y="26" width="8" height="22" fill="${shade}"/><rect x="14" y="40" width="40" height="16" fill="${shade}"/><rect x="14" y="14" width="32" height="24" fill="${leaf}"/>`;
+ if(fruit)g+=`<rect x="16" y="24" width="6" height="6" fill="${fruit}"/><rect x="36" y="20" width="6" height="6" fill="${fruit}"/><rect x="28" y="38" width="6" height="6" fill="${fruit}"/><rect x="44" y="32" width="6" height="6" fill="${fruit}"/>`;
+ return g+'</g>';
+}
+function petSceneBgSvg(type){
+ let inner='';
+ const shadow=(cy=335)=>`<ellipse cx="400" cy="${cy}" rx="78" ry="10" fill="rgba(35,40,72,.11)"/>`;
+ if(type===0){
+  inner=`<defs><linearGradient id="ppSky0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bfe3ff"/><stop offset="1" stop-color="#f0f9ff"/></linearGradient></defs><rect width="800" height="420" fill="url(#ppSky0)"/>`
+   +pxCloudsSvg([[50,32,1.5],[250,58,1.1],[560,28,1.7],[692,86,1.1]])
+   +`<polygon points="0,256 120,132 240,248 360,112 520,256 660,142 800,256" fill="#a9d3f2"/><polygon points="90,157 120,132 152,159 136,154 122,162" fill="#ffffff"/><polygon points="325,144 360,112 398,148 375,140 358,152" fill="#ffffff"/><polygon points="632,167 660,142 692,170 670,162" fill="#ffffff"/>`
+   +`<rect x="0" y="256" width="800" height="72" fill="#dff1fd"/><rect x="0" y="328" width="800" height="92" fill="#ffffff"/><rect x="0" y="328" width="800" height="6" fill="#e2f2fd"/>`+shadow(334)
+   +pxPineSvg(26,214,1.55,'#3d7a8a',true)+pxPineSvg(138,244,1.2,'#4c92a2',true)+pxPineSvg(616,228,1.4,'#3d7a8a',true)+pxPineSvg(712,204,1.7,'#357180',true)
+   +`<rect x="84" y="342" width="34" height="32" fill="#ffffff" stroke="#cde6fa" stroke-width="3"/><rect x="90" y="314" width="22" height="28" fill="#ffffff" stroke="#cde6fa" stroke-width="3"/><rect x="95" y="324" width="4" height="4" fill="#232848"/><rect x="103" y="324" width="4" height="4" fill="#232848"/><rect x="99" y="331" width="6" height="3" fill="#f59b5b"/><rect x="86" y="340" width="30" height="7" fill="#3f7fd9"/><rect x="634" y="348" width="70" height="16" fill="#e2f2fd"/><rect x="644" y="342" width="50" height="8" fill="#eef8ff"/><rect x="180" y="366" width="14" height="6" fill="#f2809b"/><rect x="560" y="374" width="12" height="6" fill="#f2809b"/>`;
+ }else if(type===1){
+  inner=`<defs><linearGradient id="ppSky1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cdeaff"/><stop offset="1" stop-color="#f4fbff"/></linearGradient></defs><rect width="800" height="420" fill="url(#ppSky1)"/>`
+   +pxCloudsSvg([[90,32,1.4],[480,48,1.5]])
+   +`<path d="M0 262 Q180 186 380 250 T800 242 V328 H0Z" fill="#9ad9b6"/><path d="M0 292 Q260 238 540 284 T800 278 V328 H0Z" fill="#82c99f"/>`
+   +pxRoundTreeSvg(20,182,1.72,'#58ad82','#418f69','#f59b5b')+pxRoundTreeSvg(654,178,1.78,'#5eb88a','#418f69','#f59b5b')+pxRoundTreeSvg(152,222,1.15,'#64bd8f','#4a9e74','#f59b5b')
+   +`<rect x="0" y="328" width="800" height="92" fill="#8fd0a7"/><rect x="216" y="340" width="368" height="80" fill="#a4dbb5"/>`+shadow(335)
+   +Array.from({length:11},(_,i)=>`<rect x="${i*78}" y="308" width="10" height="26" fill="#ffffff" stroke="#c9dbea" stroke-width="2"/>`).join('')
+   +`<rect x="0" y="314" width="800" height="6" fill="#ffffff" stroke="#c9dbea" stroke-width="1.5"/><rect x="0" y="326" width="800" height="5" fill="#ffffff"/>`
+   +`<rect x="104" y="336" width="54" height="32" fill="#c48f66" stroke="#8a644e" stroke-width="3"/><rect x="112" y="324" width="12" height="12" fill="#f59b5b"/><rect x="128" y="322" width="12" height="12" fill="#f59b5b"/><rect x="142" y="326" width="10" height="10" fill="#f59b5b"/>`
+   +`<rect x="616" y="340" width="42" height="28" fill="#d98b6f"/><rect x="620" y="326" width="34" height="16" fill="#58ad82"/><rect x="246" y="374" width="10" height="8" fill="#ffffff"/><rect x="534" y="384" width="10" height="8" fill="#f4a6bd"/><rect x="482" y="366" width="8" height="8" fill="#ffffff"/>`;
+ }else if(type===2){
+  let waves='';for(let i=0;i<22;i++)waves+=`<rect x="${(i*37)%790}" y="${194+(i%5)*24}" width="${18+(i%3)*8}" height="4" fill="${i%2?'#dff3ff':'#ffffff'}" opacity=".85"/>`;
+  inner=`<defs><linearGradient id="ppSky2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a8dcfb"/><stop offset="1" stop-color="#e9f7ff"/></linearGradient></defs><rect width="800" height="420" fill="url(#ppSky2)"/>`
+   +pxCloudsSvg([[70,34,1.5],[320,58,1.2],[620,28,1.7]])
+   +`<path d="M110 188 Q180 126 250 188Z" fill="#8cc4b0"/><rect x="588" y="118" width="6" height="62" fill="#5b4a3d"/><polygon points="596,124 632,174 596,174" fill="#ffffff"/><polygon points="586,136 562,176 586,176" fill="#e3f1fd"/><rect x="552" y="178" width="86" height="10" fill="#8a644e"/>`
+   +`<rect x="0" y="186" width="800" height="140" fill="#6db7ee"/><rect x="0" y="222" width="800" height="106" fill="#58a7e8"/><rect x="0" y="272" width="800" height="56" fill="#4897da"/>`+waves
+   +`<rect x="0" y="328" width="800" height="92" fill="#b48a66"/><rect x="0" y="328" width="800" height="7" fill="#8d664a"/>`+shadow(335)
+   +Array.from({length:17},(_,i)=>`<rect x="${i*48}" y="335" width="3" height="85" fill="#8d664a"/>`).join('')
+   +`<rect x="0" y="372" width="800" height="4" fill="#8d664a"/><rect x="0" y="400" width="800" height="4" fill="#8d664a"/>`
+   +`<g fill="#58ad82" shape-rendering="crispEdges"><rect x="36" y="36" width="12" height="292"/><rect x="64" y="74" width="10" height="254"/><rect x="730" y="46" width="12" height="282"/><rect x="758" y="86" width="10" height="242"/></g>`
+   +`<g fill="#78c69c" shape-rendering="crispEdges"><rect x="20" y="80" width="24" height="10"/><rect x="52" y="124" width="28" height="10"/><rect x="712" y="94" width="26" height="10"/><rect x="744" y="140" width="28" height="10"/><rect x="10" y="54" width="26" height="10"/></g>`
+   +`<rect x="116" y="272" width="8" height="56" fill="#5b4a3d"/><rect x="102" y="252" width="36" height="26" fill="#3f7fd9" stroke="#232848" stroke-width="3"/><rect x="110" y="258" width="20" height="14" fill="#9fd3f2"/>`;
+ }else if(type===3){
+  let stars='';for(let i=0;i<46;i++){const x=(i*173+41)%790,y=(i*97+23)%206,s=i%5===0?6:3;stars+=`<rect x="${x}" y="${y}" width="${s}" height="${s}" fill="${i%4===0?'#8ee6ff':'#ffffff'}" opacity="${i%3===0?'.6':'1'}"/>`}
+  inner=`<defs><linearGradient id="ppSky3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e2b59"/><stop offset=".65" stop-color="#354f8f"/><stop offset="1" stop-color="#5674b5"/></linearGradient></defs><rect width="800" height="420" fill="url(#ppSky3)"/>`+stars
+   +`<rect x="634" y="34" width="44" height="48" fill="#e8f4ff"/><rect x="652" y="26" width="34" height="48" fill="#223163"/><rect x="628" y="50" width="12" height="20" fill="#e8f4ff"/>`
+   +`<polygon points="0,300 90,200 170,286 260,180 360,290 480,196 600,292 710,186 800,280 800,420 0,420" fill="#263d6b"/>`
+   +pxPineSvg(12,214,1.55,'#2d4f7c')+pxPineSvg(108,244,1.2,'#355c8c')+pxPineSvg(644,226,1.45,'#2d4f7c')+pxPineSvg(730,206,1.65,'#284773')
+   +`<rect x="0" y="328" width="800" height="92" fill="#2c4672"/><ellipse cx="400" cy="350" rx="210" ry="38" fill="#385c8f" stroke="#7cc0f2" stroke-width="4"/><ellipse cx="400" cy="350" rx="152" ry="26" fill="none" stroke="#8ee6ff" stroke-width="3" stroke-dasharray="14 10"/>`+shadow(336)
+   +`<g fill="#7cc0f2" shape-rendering="crispEdges"><polygon points="90,336 108,286 126,336"/><polygon points="114,340 132,302 148,340" fill="#b8e3ff"/><polygon points="668,338 688,280 708,338"/><polygon points="646,342 664,304 680,342" fill="#b8e3ff"/></g>`;
+ }else if(type===4){
+  let bld='';const bs=[[0,144,70],[64,100,56],[114,174,64],[568,124,66],[628,86,58],[680,154,68],[740,112,60]];
+  for(const [x,y,w] of bs){bld+=`<rect x="${x}" y="${y}" width="${w}" height="190" fill="#8fb3e2"/><rect x="${x}" y="${y}" width="${w}" height="10" fill="#7b9fd2"/>`;for(let wy=y+20;wy<286;wy+=24)for(let wx=x+10;wx<x+w-12;wx+=20)bld+=`<rect x="${wx}" y="${wy}" width="9" height="11" fill="#e8f4ff" opacity=".85"/>`}
+  inner=`<defs><linearGradient id="ppSky4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9cff6"/><stop offset="1" stop-color="#edf5ff"/></linearGradient></defs><rect width="800" height="420" fill="url(#ppSky4)"/>`
+   +pxCloudsSvg([[140,30,1.3],[430,46,1.6]])+bld
+   +`<rect x="0" y="296" width="800" height="32" fill="#9fb4d4"/><rect x="0" y="296" width="800" height="8" fill="#f5f9ff"/>`
+   +`<rect x="0" y="328" width="800" height="92" fill="#dce7f6"/><rect x="0" y="328" width="800" height="8" fill="#c9d8ec"/>`+shadow(335)
+   +Array.from({length:9},(_,i)=>`<rect x="${i*96}" y="336" width="2" height="84" fill="#c9d8ec"/>`).join('')+`<rect x="0" y="378" width="800" height="3" fill="#c9d8ec"/>`
+   +`<path d="M20 112 Q200 172 400 120 T780 120" fill="none" stroke="#4b5b7c" stroke-width="3"/>`
+   +Array.from({length:13},(_,i)=>{const x=36+i*58,y=Math.round(118+Math.sin(i/12*Math.PI*2)*16);return `<rect x="${x}" y="${y}" width="10" height="12" fill="${i%2?'#7cc0f2':'#f4a6bd'}" stroke="#232848" stroke-width="2"/>`}).join('')
+   +`<rect x="64" y="274" width="38" height="24" fill="#d98b6f"/><rect x="70" y="248" width="26" height="26" fill="#58ad82"/><rect x="690" y="270" width="40" height="26" fill="#3f7fd9"/><rect x="696" y="246" width="28" height="24" fill="#6fbf95"/>`;
+ }else if(type===5){
+  inner=`<defs><linearGradient id="ppSky5" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b8e3ff"/><stop offset="1" stop-color="#f1fbff"/></linearGradient></defs><rect width="800" height="420" fill="url(#ppSky5)"/>`
+   +pxCloudsSvg([[60,36,1.4],[360,26,1.2],[640,50,1.5]])
+   +`<rect x="0" y="204" width="800" height="120" fill="#7cc99b"/><rect x="0" y="224" width="800" height="12" fill="#8fd6aa"/><rect x="0" y="262" width="800" height="12" fill="#8fd6aa"/>`
+   +`<rect x="540" y="150" width="96" height="62" fill="none" stroke="#ffffff" stroke-width="6"/><rect x="552" y="160" width="72" height="52" fill="none" stroke="#dceef9" stroke-width="3"/>`
+   +`<rect x="0" y="324" width="800" height="96" fill="#f08a80"/>`+shadow(334)
+   +`<rect x="0" y="324" width="800" height="8" fill="#ffffff"/><rect x="0" y="356" width="800" height="5" fill="#ffffff"/><rect x="0" y="388" width="800" height="5" fill="#ffffff"/><rect x="0" y="414" width="800" height="5" fill="#ffffff"/>`
+   +`<rect x="110" y="332" width="6" height="88" fill="#ffffff" opacity=".55"/><rect x="680" y="332" width="6" height="88" fill="#ffffff" opacity=".55"/>`
+   +Array.from({length:16},(_,i)=>`<rect x="${24+i*50}" y="214" width="14" height="10" fill="${['#3f7fd9','#f4a6bd','#ffffff'][i%3]}"/>`).join('')
+   +`<rect x="0" y="210" width="800" height="3" fill="#5b6f8f"/>`;
+ }else if(type===6){
+  inner=`<defs><linearGradient id="ppSky6" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe0ec"/><stop offset="1" stop-color="#fff6fa"/></linearGradient></defs><rect width="800" height="420" fill="url(#ppSky6)"/>`
+   +pxCloudsSvg([[90,34,1.3],[540,28,1.5]],'#ffffff','#ffeaf2')
+   +`<path d="M0 252 Q200 198 420 248 T800 240 V328 H0Z" fill="#a8dfc0"/>`
+   +pxRoundTreeSvg(16,166,1.88,'#f6b8cd','#e798b5','#f29bb7')+pxRoundTreeSvg(658,162,1.94,'#f6b8cd','#e798b5','#f29bb7')+pxRoundTreeSvg(150,222,1.1,'#fac8d9','#eaa2ba','#f29bb7')
+   +`<rect x="0" y="328" width="800" height="92" fill="#94d6ae"/>`+shadow(335)
+   +`<path d="M0 366 Q180 344 360 376 T800 370 V420 H0Z" fill="#8fd0f7"/><path d="M0 384 Q200 366 380 394 T800 388 V420 H0Z" fill="#7ec3f0"/>`
+   +`<rect x="120" y="368" width="34" height="12" fill="#ffffff"/><rect x="180" y="376" width="30" height="12" fill="#ffffff"/><rect x="570" y="372" width="34" height="12" fill="#ffffff"/>`
+   +`<g fill="#ffffff" stroke="#d4e3f0" stroke-width="2"><rect x="40" y="338" width="10" height="10"/><rect x="220" y="342" width="10" height="10"/><rect x="590" y="338" width="10" height="10"/><rect x="730" y="336" width="10" height="10"/></g>`;
+ }else{
+  inner=`<defs><linearGradient id="ppSky12" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#aee0ff"/><stop offset="1" stop-color="#eefaff"/></linearGradient></defs><rect width="800" height="420" fill="url(#ppSky12)"/>`
+   +pxCloudsSvg([[50,32,1.4],[290,62,1.1],[580,28,1.6]])
+   +`<path d="M0 256 Q190 184 400 246 T800 234 V328 H0Z" fill="#a2dcb4"/><path d="M0 292 Q260 248 560 286 T800 280 V328 H0Z" fill="#8acfa0"/>`
+   +`<rect x="112" y="178" width="86" height="74" fill="#e57373" stroke="#9e4444" stroke-width="3"/><polygon points="100,180 155,134 210,180" fill="#b84a4a" stroke="#9e4444" stroke-width="3"/><rect x="138" y="208" width="34" height="44" fill="#ffffff"/><rect x="146" y="216" width="18" height="36" fill="#c85252"/><rect x="146" y="150" width="18" height="18" fill="#ffffff"/>`
+   +pxRoundTreeSvg(22,194,1.32,'#6fbf95','#52a179',null)+pxRoundTreeSvg(684,190,1.36,'#6fbf95','#52a179',null)
+   +`<rect x="0" y="328" width="800" height="92" fill="#82c996"/>`+shadow(335)
+   +Array.from({length:10},(_,i)=>`<rect x="${i*84}" y="304" width="8" height="26" fill="#ffffff" stroke="#c9dbea" stroke-width="1.5"/>`).join('')
+   +`<rect x="0" y="310" width="800" height="6" fill="#ffffff" stroke="#c9dbea" stroke-width="1.5"/><rect x="0" y="324" width="800" height="5" fill="#ffffff"/>`
+   +`<rect x="630" y="332" width="22" height="32" fill="#b8d5f2" stroke="#5b7fa8" stroke-width="3"/><rect x="634" y="324" width="14" height="8" fill="#b8d5f2" stroke="#5b7fa8" stroke-width="2"/>`
+   +`<rect x="250" y="362" width="10" height="10" fill="#58b583"/><rect x="510" y="374" width="10" height="10" fill="#58b583"/><rect x="310" y="352" width="8" height="8" fill="#f4a6bd"/>`;
+ }
+ return `<svg class="pps-bg" viewBox="0 0 800 420" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" aria-hidden="true">${inner}</svg>`;
+}
+function petGroupStageSvg(){
+ let stars='';for(let i=0;i<26;i++)stars+=`<rect x="${(i*97+33)%880}" y="${(i*53+48)%150}" width="${i%4===0?6:3}" height="${i%4===0?6:3}" fill="#ffffff" opacity="${i%3===0?'.55':'1'}"/>`;
+ let bunt=`<polyline points="0,18 225,48 450,20 675,48 900,18" fill="none" stroke="#5b7fa8" stroke-width="3" shape-rendering="crispEdges"/>`;
+ const cols=['#3f7fd9','#f4a6bd','#83ccb0','#7cc0f2','#6c9df0'];
+ for(let i=0;i<28;i++){const t=(i+.5)/28,x=Math.round(t*884)+4;let y=t<.25?18+t/.25*30:t<.5?48-(t-.25)/.25*28:t<.75?20+(t-.5)/.25*28:48-(t-.75)/.25*30;bunt+=`<rect x="${x}" y="${Math.round(y)}" width="15" height="10" fill="${cols[i%5]}"/><rect x="${x+3}" y="${Math.round(y)+10}" width="9" height="5" fill="${cols[i%5]}"/>`}
+ return `<svg class="pp-stage-bg" viewBox="0 0 900 336" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" aria-hidden="true"><defs><linearGradient id="ppStageSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ecbf7"/><stop offset=".7" stop-color="#d6eeff"/><stop offset="1" stop-color="#f2faff"/></linearGradient></defs><rect width="900" height="336" fill="url(#ppStageSky)"/>${stars}`
+  +pxCloudsSvg([[26,62,1.3],[210,96,1.0],[650,90,1.1],[782,58,1.4]])
+  +`<polygon points="0,268 110,186 220,262 340,176 470,264 610,190 740,264 850,198 900,244 900,336 0,336" fill="#b3dcf8" opacity=".85"/>`
+  +`<rect x="0" y="264" width="900" height="72" fill="#eaf5ff"/><rect x="0" y="264" width="900" height="6" fill="#ffffff"/>`
+  +Array.from({length:15},(_,i)=>`<rect x="${i*64}" y="270" width="2" height="66" fill="#cde4f8"/>`).join('')
+  +`<rect x="0" y="294" width="900" height="2" fill="#cde4f8"/><rect x="0" y="318" width="900" height="2" fill="#cde4f8"/>`
+  +`<g fill="#3f7fd9" stroke="#232848" stroke-width="2"><polygon points="52,268 64,230 76,268"/><polygon points="824,268 836,230 848,268"/></g>`
+  +bunt+`</svg>`;
+}
+function popDurText(sec){const m=Math.floor(Math.max(0,sec)/60);if(m>=60)return Math.floor(m/60)+'小时'+(m%60?m%60+'分':'');return m+'分钟'}
+function ownSpeciesSeconds(t){
+ if(!d)return 0;let s=0;for(const r of (d.records||[]))if(recPetType(r)===t)s+=(r.seconds||0);
+ if(d.active&&selected().type===t)s+=elapsed(d.active);
+ return s;
+}
+function petPopularityList(){
+ const map={};for(const t of approved)map[t]={type:t,mains:0,otherSec:0,ownSec:0,score:0,min:0};
+ const rows=popCache.rows||[],seenMe=rows.some(r=>String(r.id)===String(user));
+ for(const r of rows){const t=Number(r.petType);if(!map[t])continue;map[t].mains++;if(String(r.id)!==String(user))map[t].otherSec+=(Number(r.seconds)||0)}
+ if(!seenMe&&d){const ownT=d.pets.find(p=>!p.archived)?.type??0;if(map[ownT])map[ownT].mains++}
+ for(const t of approved){const m=map[t];m.ownSec=ownSpeciesSeconds(t);m.min=Math.round((m.otherSec+m.ownSec)/60);m.score=m.mains*120+m.min}
+ const out=approved.map(t=>map[t]);
+ out.sort((a,b)=>b.score-a.score||b.mains-a.mains||b.ownSec-a.ownSec||a.type-b.type);
+ out.forEach((r,i)=>{r.rank=i+1});
+ return out;
+}
+function dexShowcaseInnerHtml(){
+ const top4=petPopularityList().slice(0,4);
+ return `<div class="dhx-show-head"><span class="dhx-sh-title">人气伙伴展示</span><span class="dhx-live-pill"><i></i>实时 TOP 4</span></div><div class="dhx-pet-grid">${top4.map((r,k)=>`<div class="dhx-pet${k===0?' top1':''}"><div class="dhx-ava"><em class="dhx-rk">${k+1}</em><img src="${FocusPet3D.sticker(r.type)}" alt="${esc(species[r.type].name)}"></div><span>${esc(species[r.type].name)}</span></div>`).join('')}</div><div class="dhx-show-foot"><span>明星舞台 · 专属场景</span><b>查看排行 →</b></div>`;
+}
+function petModelArt(type,pet){return art(type,7200,false,pet||null).replace('data-pet3d=','data-nobg="1" data-pet3d=')}
+function popStagePedsHtml(){
+ const top=petPopularityList().slice(0,3);
+ if(!top.length)return '';
+ const order=[{r:top[1],cls:'ped-second'},{r:top[0],cls:'ped-first'},{r:top[2],cls:'ped-third'}];
+ return order.map(({r,cls})=>{const own=d.pets.find(x=>x.type===r.type&&!x.archived);return `<div class="pp-ped ${cls}"><span class="pp-crown">${cls==='ped-first'?'人气冠军 · TOP 1':'TOP '+r.rank}</span><div class="pp-ped-model">${petModelArt(r.type,own)}</div><button type="button" class="pp-podium-btn" data-pop-pet="${r.type}" title="进入${esc(species[r.type].name)}的专属主题场景"><b>${r.rank}</b><span>${esc(species[r.type].name)}</span><small>进入专属场景 ›</small></button></div>`}).join('');
+}
+function popRankListHtml(){
+ const list=petPopularityList(),maxS=Math.max(1,list[0]?.score||1);
+ return list.map(r=>`<button type="button" class="pp-rank-row${r.rank<=3?' rk-'+r.rank:''}" data-ptype="${r.type}" data-pop-pet="${r.type}" title="查看${esc(species[r.type].name)}的专属场景"><span class="pp-rk ${r.rank<=3?'r'+r.rank:''}">${r.rank}</span><span class="pp-rava"><img src="${FocusPet3D.sticker(r.type)}" alt=""></span><span class="pp-rmain"><b>${esc(species[r.type].name)}<em>${esc(species[r.type].rarity)}</em></b><span class="pp-rbar"><i style="width:${Math.max(3,Math.round(r.score/maxS*100))}%"></i></span></span><span class="pp-rstats"><b data-pp-score="${r.type}">${r.score.toLocaleString()}</b><small>人气值</small></span><span class="pp-rmeta"><b data-pp-mains="${r.type}">主推 ${r.mains} 人</b><small data-pp-own="${r.type}">我的陪伴 ${popDurText(r.ownSec)}</small></span><span class="pp-rgo">›</span></button>`).join('');
+}
+function popRankViewHtml(){
+ return `<div class="pp-dialog-in"><div class="pp-head"><div><div class="eyebrow">REAL-TIME POPULARITY / 实时人气排行</div><h2>人气伙伴殿堂</h2><p class="pp-sub">全服人气前三正在星光舞台亮相 · 点击任意伙伴进入它的专属主题场景</p></div><button type="button" class="pp-btn pp-btn-close" data-pop-close>关闭</button></div><div class="pp-rank-scroll"><div class="pp-live-bar"><span class="pp-live-dot"></span><span>实时同步全服榜单 · 每 15 秒自动刷新</span><span class="pp-live-time" data-pop-live-time>${popCache.at?'更新于 '+new Date(popCache.at).toLocaleTimeString('zh-CN',{hour12:false}):'正在同步全服数据…'}</span><button type="button" class="pp-mini-btn" data-pop-refresh>立即刷新</button></div><div class="pp-stage">${petGroupStageSvg()}<div class="pp-stage-badge">CLOUD STAGE · 明星伙伴群像舞台</div><div class="pp-pedestals">${popStagePedsHtml()}</div></div><div class="pp-sec-head"><h3>人气排行榜 TOP ${approved.length}</h3><span>前几名实时揭晓 · 点击行查看专属场景</span></div><div class="pp-list">${popRankListHtml()}</div><p class="pp-note">排名按全服公开用户「主推伙伴人数 × 120 + 关联学习分钟数」综合计算，并叠加你与该物种伙伴的实时学习时长（含正在进行的专注）。你的参与和全服数据每 15 秒自动刷新一次。</p></div></div>`;
+}
+function popSceneViewHtml(type){
+ if(!approved.includes(type))type=0;
+ const p=species[type],t=POP_THEMES[type]||POP_THEMES[0],list=petPopularityList(),r=list.find(x=>x.type===type)||{rank:1,score:0,mains:0,ownSec:0};
+ const un=unlocked(type),ownPet=d.pets.find(x=>x.type===type&&!x.archived),maxS=Math.max(1,list[0]?.score||1);
+ const idx=approved.indexOf(type),prevT=approved[(idx+approved.length-1)%approved.length],nextT=approved[(idx+1)%approved.length];
+ const pct=type===0?100:Math.min(100,Math.floor(Math.min(total()/60/p.min,d.records.length/Math.max(1,p.n))*100));
+ const unHtml=un?`<div class="pps-unlock">✓ 已解锁图鉴伙伴 · 可随时带它开启专注${ownPet?`（已拥有 ${d.pets.filter(x=>x.type===type&&!x.archived).length} 只）`:''}</div>`:`<div class="pps-unlock">解锁条件：累计专注 ${p.min} 分钟 + 完成 ${p.n} 次学习<div class="pp-pbar"><i style="width:${pct}%"></i></div><div style="margin-top:5px;text-align:right">当前进度 ${pct}%</div></div>`;
+ return `<div class="pp-dialog-in"><div class="pp-head"><div><div class="eyebrow">SPECIES SANCTUARY / 专属主题场景</div><h2>${esc(p.name)} · ${esc(t.name)}</h2><p class="pp-sub">人气 NO.${r.rank} · 为它定制的像素栖息地</p></div><div class="pp-head-btns"><button type="button" class="pp-btn pp-btn-ghost" data-pop-back>← 返回人气榜</button><button type="button" class="pp-btn pp-btn-close" data-pop-close>关闭</button></div></div><div class="pp-scene-scroll"><div class="pp-scene-layout"><div class="pps-stage-wrap"><div class="pps-scene">${petSceneBgSvg(type)}<div class="pps-particles p-${type}" aria-hidden="true">${'<i></i>'.repeat(14)}</div><div class="pps-badge">${esc(t.tag)} · 专属栖息地</div><div class="pps-model">${petModelArt(type,ownPet)}</div><div class="pps-hint">拖动旋转 · 轻点互动 · Ctrl+滚轮缩放</div></div><div class="pps-pager"><button type="button" class="pp-btn pp-btn-ghost" data-pop-pet="${prevT}">‹ ${esc(species[prevT].name)}</button><span>切换伙伴栖息地</span><button type="button" class="pp-btn pp-btn-ghost" data-pop-pet="${nextT}">${esc(species[nextT].name)} ›</button></div></div><aside class="pps-info"><div class="pps-info-top"><span class="dex-rar rb-${esc(p.rarity)}">${esc(p.rarity)}</span><span class="pps-title">${esc(p.title)}</span></div><h3>${esc(p.name)}</h3><p class="pps-story">${esc(t.story)}</p><div class="pps-stats"><div class="pps-stat"><small>全服人气排名</small><b>NO.${r.rank}</b></div><div class="pps-stat"><small>当前人气值</small><b data-pop-scene-score>${r.score.toLocaleString()}</b></div><div class="pps-stat"><small>全服主推人数</small><b>${r.mains} 人</b></div><div class="pps-stat"><small>我的陪伴时长</small><b data-pop-scene-own>${popDurText(r.ownSec)}</b></div></div><div class="pp-rbar" style="max-width:none;height:8px;background:#e6f0fb;border-radius:99px;overflow:hidden"><i style="display:block;height:100%;background:#3f7fd9;width:${Math.max(4,Math.round(r.score/maxS*100))}%"></i></div>${unHtml}<div class="pps-actions">${un?`<button type="button" class="pp-btn pp-btn-blue" data-pop-study="${type}" ${d.active?'disabled':''}>${d.active?'正在专注中（结束后再带 TA 学习）':ownPet?'带 TA 去学习 →':'领养 TA 并去学习 →'}</button>`:`<div style="font-size:11px;color:#7b8aa8;text-align:center;font-weight:700">解锁后即可一键领养学习 · 也可先全屏欣赏 TA</div>`}<div class="pps-act-row"><button type="button" class="pp-btn pp-btn-ghost" data-pop-zoom="${type}">全屏模型观览</button><button type="button" class="pp-btn" data-pop-back>回到排行榜</button></div></div></aside></div></div></div>`;
+}
+let popCache={rows:null,at:0,loading:false,lastTry:0,lastUi:0},popDlgState={view:'rank',type:0};
+async function refreshPetPopularity(force=false){
+ const now=Date.now();if(popCache.loading||!d)return;
+ if(!force&&now-popCache.lastTry<15000)return;
+ popCache.loading=true;popCache.lastTry=now;
+ try{const r=await api('rank?period=all');popCache.rows=r.rows||[];popCache.at=Date.now();const sc=$('dhxShowcase');if(sc)sc.innerHTML=dexShowcaseInnerHtml();const dlg=$('petPopDialog');if(dlg&&dlg.open&&popDlgState.view==='rank')refreshPopRankDomInPlace()}catch(e){}
+ finally{popCache.loading=false}
+}
+function refreshPopRankDomInPlace(){
+ const dlg=$('petPopDialog');if(!dlg||!dlg.open||popDlgState.view!=='rank')return;
+ const curOrder=[...dlg.querySelectorAll('.pp-rank-row')].map(el=>el.dataset.ptype).join(',');
+ const wantOrder=petPopularityList().map(r=>r.type).join(',');
+ if(curOrder!==wantOrder){const listEl=dlg.querySelector('.pp-list'),sc=dlg.querySelector('.pp-rank-scroll'),st=sc?sc.scrollTop:0;if(listEl)listEl.innerHTML=popRankListHtml();if(sc)sc.scrollTop=st;const pe=dlg.querySelector('.pp-pedestals');if(pe&&pe.dataset.sig!==petPopularityList().slice(0,3).map(r=>r.type).join(',')){pe.innerHTML=popStagePedsHtml()}}
+}
+function updatePopLiveNumbers(){
+ const dlg=$('petPopDialog');if(!dlg||!dlg.open)return;
+ const tEl=dlg.querySelector('[data-pop-live-time]');if(tEl)tEl.textContent=popCache.at?('更新于 '+new Date(popCache.at).toLocaleTimeString('zh-CN',{hour12:false})):'本地实时计算中';
+ const list=petPopularityList(),maxScore=Math.max(1,list[0]?.score||1);
+ if(popDlgState.view==='rank'){
+  const listEl=dlg.querySelector('.pp-list');if(!listEl)return;
+  const curOrder=[...listEl.children].map(el=>el.dataset.ptype).join(','),wantOrder=list.map(r=>r.type).join(',');
+  if(curOrder!==wantOrder){for(const r of list){const row=listEl.querySelector(`[data-ptype="${r.type}"]`);if(row)listEl.appendChild(row)}const pe=dlg.querySelector('.pp-pedestals');if(pe)pe.innerHTML=popStagePedsHtml()}
+  list.forEach(r=>{
+   const row=listEl.querySelector(`[data-ptype="${r.type}"]`);if(!row)return;
+   row.className='pp-rank-row'+(r.rank<=3?' rk-'+r.rank:'');
+   const rk=row.querySelector('.pp-rk');if(rk){rk.textContent=r.rank;rk.className='pp-rk'+(r.rank<=3?' r'+r.rank:'')}
+   const sc=row.querySelector('[data-pp-score]');if(sc)sc.textContent=r.score.toLocaleString();
+   const mn=row.querySelector('[data-pp-mains]');if(mn)mn.textContent='主推 '+r.mains+' 人';
+   const ow=row.querySelector('[data-pp-own]');if(ow)ow.textContent='我的陪伴 '+popDurText(r.ownSec);
+   const bar=row.querySelector('.pp-rbar i');if(bar)bar.style.width=Math.max(3,Math.round(r.score/maxScore*100))+'%';
+  });
+ }else{
+  const t=popDlgState.type,r=list.find(x=>x.type===t);if(!r)return;
+  const sc=dlg.querySelector('[data-pop-scene-score]');if(sc)sc.textContent=r.score.toLocaleString();
+  const ow=dlg.querySelector('[data-pop-scene-own]');if(ow)ow.textContent=popDurText(r.ownSec);
+ }
+}
+function ensurePetPopDialog(){
+ let dlg=$('petPopDialog');if(dlg)return dlg;
+ dlg=document.createElement('dialog');dlg.id='petPopDialog';dlg.className='pet-pop-dialog';
+ dlg.innerHTML='<div id="petPopDialogBody"></div>';document.body.append(dlg);
+ dlg.addEventListener('click',e=>{
+  if(e.target===dlg){const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom){dlg.close();return}}
+  const q=s=>e.target.closest(s);
+  if(q('[data-pop-close]')){dlg.close();return}
+  if(q('[data-pop-back]')){popDlgState.view='rank';dlg.innerHTML=popRankViewHtml();return}
+  if(q('[data-pop-refresh]')){popCache.lastTry=0;refreshPetPopularity(true);return}
+  const st=q('[data-pop-study]');
+  if(st){if(st.disabled)return;const t=+st.dataset.popStudy;dlg.close();const bg=document.querySelector(`#dexCards [data-action="new"][data-value="${t}"]`);if(bg)bg.click();else if(!d.active){choice='new:'+t;page='focus';render()}return}
+  const zm=q('[data-pop-zoom]');
+  if(zm){const t=+zm.dataset.popZoom;dlg.close();document.querySelector(`#dexCards [data-preview="${t}"]`)?.click();return}
+  const pb=q('[data-pop-pet]');
+  if(pb){popDlgState={view:'scene',type:+pb.dataset.popPet};dlg.innerHTML=popSceneViewHtml(popDlgState.type);return}
+ });
+ return dlg;
+}
+function openPetPopularityDialog(){
+ if(d?.active)return;
+ const dlg=ensurePetPopDialog();
+ popDlgState={view:'rank',type:0};
+ dlg.innerHTML=popRankViewHtml();
+ if(!dlg.open)dlg.showModal();
+ popCache.lastTry=0;refreshPetPopularity(true);
+}
+document.addEventListener('click',e=>{const sc=e.target.closest('#dhxShowcase');if(!sc)return;e.preventDefault();openPetPopularityDialog()});
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target&&e.target.id==='dhxShowcase'){e.preventDefault();openPetPopularityDialog()}});
+setInterval(()=>{if(!user||!d)return;const dlg=$('petPopDialog'),open=!!(dlg&&dlg.open);if(page==='dex'||open){refreshPetPopularity(false);if(open)updatePopLiveNumbers();else if(Date.now()-popCache.lastUi>12000){popCache.lastUi=Date.now();const sc=$('dhxShowcase');if(sc)sc.innerHTML=dexShowcaseInnerHtml()}}},1000);
 function dex(){
  const list=approved,unCnt=list.filter(i=>unlocked(i)).length,unPct=Math.round(unCnt/Math.max(1,list.length)*100),ownedCnt=d.pets.filter(x=>!x.archived).length,totMin=Math.floor(total()/60);
- const showIds=[0,1,2,3];
- const hero=`<div class="panel dex-hero dex-hero-v2">${dexHeroBgSvg()}<div class="dhx-left"><div class="dhx-badge">${FocusPet3D.iconImg('paw')}PET CLUB · 像素伙伴图鉴</div><h2>萌宠图鉴</h2><p class="dhx-desc">八位伙伴均为手绘像素造型，带呼吸、眨眼与耳朵抖动的小动作。轻点即可互动，拖动可以转动视角；专注时长与学习次数同时达标，即可解锁新伙伴。</p><div class="dhx-chips"><span><i style="background:#7dd598"></i>呼吸眨眼小动作</span><span><i style="background:#7db8ff"></i>360° 拖动旋转</span><span><i style="background:#ffd86b"></i>轻点互动回应</span></div><div class="dhx-stats"><div class="dhx-stat"><b>${unCnt}<em> / ${list.length}</em></b><small>已解锁图鉴</small><div class="dhx-pbar"><i style="width:${unPct}%"></i></div></div><div class="dhx-stat"><b>${ownedCnt}<em> 只</em></b><small>我的萌宠伙伴</small></div><div class="dhx-stat"><b>${Math.floor(totMin/60)}<em> 小时</em>${totMin%60?`<em> ${totMin%60}分</em>`:''}</b><small>累计学习时长</small></div></div></div><div class="dhx-showcase"><div class="dhx-show-head">人气伙伴展示<span>PIXEL TEAM</span></div><div class="dhx-pet-grid">${showIds.map(i=>`<div class="dhx-pet"><div class="dhx-ava"><img src="${FocusPet3D.portrait(i)}" alt="${esc(species[i].name)}"></div><span>${esc(species[i].name)}</span></div>`).join('')}</div><div class="dhx-stage-grass"></div></div></div>`;
+ refreshPetPopularity(false);
+ const hero=`<div class="panel dex-hero dex-hero-v2">${dexHeroBgSvg()}<div class="dhx-left"><div class="dhx-badge">${FocusPet3D.iconImg('paw')}PET CLUB · 像素伙伴图鉴</div><h2>萌宠图鉴</h2><p class="dhx-desc">八位伙伴均为手绘像素造型，带呼吸、眨眼与耳朵抖动的小动作。轻点即可互动，拖动可以转动视角；专注时长与学习次数同时达标，即可解锁新伙伴。</p><div class="dhx-chips"><span><i style="background:#7dd598"></i>呼吸眨眼小动作</span><span><i style="background:#7db8ff"></i>360° 拖动旋转</span><span><i style="background:#f4a6bd"></i>轻点互动回应</span></div><div class="dhx-stats"><div class="dhx-stat"><b>${unCnt}<em> / ${list.length}</em></b><small>已解锁图鉴</small><div class="dhx-pbar"><i style="width:${unPct}%"></i></div></div><div class="dhx-stat"><b>${ownedCnt}<em> 只</em></b><small>我的萌宠伙伴</small></div><div class="dhx-stat"><b>${Math.floor(totMin/60)}<em> 小时</em>${totMin%60?`<em> ${totMin%60}分</em>`:''}</b><small>累计学习时长</small></div></div></div><div class="dhx-showcase" id="dhxShowcase" role="button" tabindex="0" title="点击查看实时人气榜与明星舞台">${dexShowcaseInnerHtml()}</div></div>`;
  const tools=`<div class="dex-tools dex-tools-v2"><div class="dex-search-box">${FR_SEARCH_SVG}<input id="dexSearch" placeholder="搜索萌宠名称或称号" aria-label="搜索萌宠"></div><div class="dex-select-wrap"><label for="dexRarity">稀有度</label><select id="dexRarity" aria-label="萌宠稀有度"><option value="">全部稀有度</option>${[...new Set(species.filter(p=>!p.legacy).map(p=>p.rarity))].map(r=>`<option>${r}</option>`).join('')}</select></div><span class="dex-count-pill">已收集 ${unCnt} / ${list.length} 位伙伴</span></div>`;
  const cards=species.map((p,i)=>{
   if(p.legacy)return '';

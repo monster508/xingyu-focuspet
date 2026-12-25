@@ -2503,7 +2503,7 @@ function render(v,now){
  if(canvas.width!==cw||canvas.height!==ch){canvas.width=cw;canvas.height=ch}
  const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;ctx.clearRect(0,0,cw,ch);
  const isBgProd=!!(v.product&&SHOP_CACHE[v.product]&&SHOP_CACHE[v.product].kind==='background');
- if(!v.product||isBgProd||!SHOP_CACHE[v.product]){
+ if(!v.noBg&&(!v.product||isBgProd||!SHOP_CACHE[v.product])){
   const x0=-Math.ceil(ox/scale),bx=ox+x0*scale,y0=-Math.ceil(oy/scale),by=oy+y0*scale;
   const LW=Math.max(W,Math.ceil((cw-bx)/scale)),LH=Math.max(H,Math.ceil((ch-by)/scale));
   if(!v.bgOff){v.bgOff=document.createElement('canvas');v.bgBuf=null}
@@ -2526,7 +2526,7 @@ function productSprite(v){const z=SHOP_CACHE[v.product],b=layer();scene(b,z&&z.k
 const views=new Map();
 function status(v,text){const el=v.el.querySelector('.model-status');if(el){el.textContent=text;el.hidden=!text}}
 function attach(el){if(views.has(el))return views.get(el);const canvas=el.querySelector('canvas');const v={el,canvas,id:+el.dataset.pet3d,slot:el.dataset.outfit||'',head:el.dataset.head||'',product:el.dataset.product||'',angle:0,zoom:1,auto:false,start:performance.now(),last:0,action:'',actionAt:0,frozen:null,frozenT:0,dir:0,theme:'default',off:null,px:0,face:0,micro:null,jy:0,hp:0,hit:null,tx:0,idleNext:performance.now()+7000,sayNext:performance.now()+14000,bubEl:null,bubT:0};views.set(el,v);el.dataset.renderer='pixel';status(v,'');return v}
-function sync(v){v.slot=v.el.dataset.outfit||'';v.head=v.el.dataset.head||'';v.product=v.el.dataset.product||'';const m=v.el.className.match(/theme-([a-z]+)/);v.theme=(m&&m[1]&&SCENES[m[1]])?m[1]:'default';const deg=((Math.round(v.angle*180/Math.PI)%360)+360)%360;v.dir=Math.round(deg/90)%4;const label=v.el.querySelector('.angle3d');if(label)label.textContent=deg+'°'}
+function sync(v){v.slot=v.el.dataset.outfit||'';v.head=v.el.dataset.head||'';v.product=v.el.dataset.product||'';v.noBg=v.el.dataset.nobg==='1';const m=v.el.className.match(/theme-([a-z]+)/);v.theme=(m&&m[1]&&SCENES[m[1]])?m[1]:'default';const deg=((Math.round(v.angle*180/Math.PI)%360)+360)%360;v.dir=Math.round(deg/90)%4;const label=v.el.querySelector('.angle3d');if(label)label.textContent=deg+'°'}
 function loop(now){requestAnimationFrame(loop);if(document.hidden)return;for(const [el,v] of views){if(!el.isConnected){views.delete(el);continue}const r=el.getBoundingClientRect();if(!r.width||!r.height||r.bottom<0||r.top>innerHeight)continue;if(v.frozen&&v.last)continue;if(v.last&&now-v.last<85)continue;if(v.auto)v.angle+=.5;try{sync(v);update(v,now);render(v,now);v.last=now}catch(e){console.warn(e);status(v,'像素渲染错误')}}}
 requestAnimationFrame(loop);
 const lazy=typeof IntersectionObserver==='function'?new IntersectionObserver(rows=>{for(const r of rows)if(r.isIntersecting)attach(r.target)},{rootMargin:'200px'}):null;
