@@ -438,7 +438,7 @@ def sync_desktop_from_data(d,pet_id=None,uid=None):
    focus=focus,care=dict(kind=care_kind,time=care_time),hint=prev.get('hint'),pets=live_pets or prev.get('pets') or [],uid=str(uid or prev.get('uid') or ''),bubbleStyle=str(d.get('bubbleStyle') or ''),bubbleSkin=str(d.get('bubbleSkin') or ''))
   _atomic_write(st,json.dumps(payload,ensure_ascii=False).encode())
 def action(c,u,b):
- d=data(u); a=b.get('action'); v=b.get('value'); msg='已保存'; celebrate=False; bonus=0; p=lambda: next((p for p in d['pets'] if p['id']==v),None)
+ d=data(u); a=b.get('action'); v=b.get('value'); msg='已保存'; celebrate=False; bonus=0; is_mgr=u['id']=='65e3a747ff26a96eca9b'; p=lambda: next((p for p in d['pets'] if p['id']==v),None)
  if a=='start':
   require(not d['active'],'请先结束当前学习'); ch=b.get('choice',''); require(isinstance(ch,str)); mode=b.get('mode'); require(mode in ('up','down')); target=integer(b.get('minutes'),1,720)*60
   if ch.startswith('new:'):
@@ -455,14 +455,19 @@ def action(c,u,b):
  elif a=='cancel':d['active']=None;msg='已放弃本次学习'
  elif a=='buy' and SHOP.get(str(b.get('item','')),{}).get('kind')=='seed':
   z=SHOP[str(b.get('item',''))];crop=z.get('crop');require(crop in CROPS,'作物不存在')
-  require(d['coins']>=z['price'],'金币不足');d['coins']-=z['price'];bag=d.setdefault('seedBag',{});bag[crop]=bag.get(crop,0)+1;msg=f"已购买{CROPS[crop]['name']}种子×1，可以去农场播种"
+  if not is_mgr:require(d['coins']>=z['price'],'金币不足');d['coins']-=z['price']
+  bag=d.setdefault('seedBag',{});bag[crop]=bag.get(crop,0)+1;msg=f"已购买{CROPS[crop]['name']}种子×1，可以去农场播种"
  elif a in ('buy','equip') and (SHOP.get(str(b.get('item','')),{}).get('kind')=='bubble' or (a=='equip' and b.get('item')=='' and b.get('kind')=='bubble')):
   item=str(b.get('item') or '');z=SHOP.get(item);d.pop('bubbleSkin',None)
   if a=='equip' and item=='':d['bubbleStyle']='';msg='已恢复默认奶白气泡'
   else:
    require(z and not z.get('archived'),'商品不存在或已下架')
    if a=='buy':
-    require(item not in d['inventory'],'已经拥有');require(d['coins']>=z['price'],'金币不足');d['coins']-=z['price'];d['inventory'].append(item);d['bubbleStyle']=item;msg='气泡兑换成功并已装备'
+    if is_mgr:
+     if item not in d['inventory']:d['inventory'].append(item)
+     d['bubbleStyle']=item;msg='气泡兑换成功并已装备'
+    else:
+     require(item not in d['inventory'],'已经拥有');require(d['coins']>=z['price'],'金币不足');d['coins']-=z['price'];d['inventory'].append(item);d['bubbleStyle']=item;msg='气泡兑换成功并已装备'
    else:require(item in d['inventory'],'尚未拥有');d['bubbleStyle']=item;msg='已装备气泡'
  elif a in ('touch','play','feed','rename','train','buy','equip','bath','rest'):
   q=p();require(q,'请先领养宠物')
@@ -482,10 +487,17 @@ def action(c,u,b):
    if a=='equip' and item=='':
     kind=b.get('kind');require(kind in ('outfit','background','head','accessory'));q[kind]='';msg='已恢复原装'
    else:
-    require(z,'商品不存在');require(not z.get('archived'),'旧版贴图商品已暂停使用');require(z.get('petType',q['type'])==q['type'],'此装扮不适用于该宠物');require(level(q)>=z['level'],'宠物等级不足')
+    require(z,'商品不存在');require(not z.get('archived'),'旧版贴图商品已暂停使用');require(z.get('petType',q['type'])==q['type'],'此装扮不适用于该宠物');require(is_mgr or level(q)>=z['level'],'宠物等级不足')
     if a=='buy':
-     require(item not in d['inventory'],'已经拥有');require(d['coins']>=z['price'],'金币不足');d['coins']-=z['price'];d['inventory'].append(item);msg='兑换成功并已装备'
-    else:require(item in d['inventory'],'尚未拥有');msg='已装备'
+     if is_mgr:
+      if item not in d['inventory']:d['inventory'].append(item)
+      msg='兑换成功并已装备'
+     else:
+      require(item not in d['inventory'],'已经拥有');require(d['coins']>=z['price'],'金币不足');d['coins']-=z['price'];d['inventory'].append(item);msg='兑换成功并已装备'
+    else:
+     if not is_mgr:require(item in d['inventory'],'尚未拥有')
+     if item not in d['inventory']:d['inventory'].append(item)
+     msg='已装备'
     q[z['kind']]=item
   elif a=='bath':
    q['cleanliness']=100;q['mood']=min(100,q['mood']+3);msg='洗得干干净净，毛绒绒的小伙伴！'
@@ -1008,7 +1020,7 @@ class Handler(BaseHTTPRequestHandler):
      with connect() as cc:authed=self.user(cc) is not None
     require(authed,'聊天凭证无效')
     return self.reply(pet_chat_llm(b))
-   if path in ('/api/hub/ping','/api/hub/summary','/api/hub/users','/api/feedback','/api/feedback/read','/api/feedback/mine','/api/hub/daily','/api/hub/daily/plan','/api/hub/daily/rebind-poem','/api/hub/daily/weather'):
+   if path in ('/api/hub/ping','/api/hub/summary','/api/hub/users','/api/feedback','/api/feedback/read','/api/feedback/mine','/api/hub/daily','/api/hub/daily/plan','/api/hub/daily/rebind-poem','/api/hub/daily/weather','/api/hub/manager/shop','/api/hub/user-detail','/api/hub/profile'):
     import sys as _sys
     if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
     import feedback_hub

@@ -724,11 +724,430 @@ def _list_feedback_payload():
     return {'ok': True, 'items': [_fb_row_dict(r) for r in rows], 'total': tot or 0, 'unread': unr or 0, 'email': ADMIN_EMAIL}
 
 
+# ---------- 管理者自由衣橱、账号详情查阅与公开资料标签 ----------
+_SHOP_MAP_CACHE = None
+_SPECIES_NAMES_CACHE = None
+
+PROFILE_GENDERS = ('保密', '男', '女')
+ZODIAC_LIST = ('白羊座', '金牛座', '双子座', '巨蟹座', '狮子座', '处女座', '天秤座', '天蝎座', '射手座', '摩羯座', '水瓶座', '双鱼座')
+MBTI_CODES = ('ISTJ', 'ISFJ', 'INFJ', 'INTJ', 'ISTP', 'ISFP', 'INFP', 'INTP', 'ESTP', 'ESFP', 'ENFP', 'ENTP', 'ESTJ', 'ESFJ', 'ENFJ', 'ENTJ')
+_ZODIAC_BOUNDARIES = (
+    ((1, 20), '水瓶座'), ((2, 19), '双鱼座'), ((3, 21), '白羊座'), ((4, 20), '金牛座'),
+    ((5, 21), '双子座'), ((6, 22), '巨蟹座'), ((7, 23), '狮子座'), ((8, 23), '处女座'),
+    ((9, 23), '天秤座'), ((10, 24), '天蝎座'), ((11, 23), '射手座'), ((12, 22), '摩羯座'),
+)
+
+
+def _shop_map():
+    global _SHOP_MAP_CACHE
+    if _SHOP_MAP_CACHE is None:
+        try:
+            arr = json.loads((ROOT / 'public' / 'shop.json').read_text(encoding='utf-8'))
+            _SHOP_MAP_CACHE = {str(x['id']): x for x in arr if isinstance(x, dict) and x.get('id')}
+        except Exception:
+            _SHOP_MAP_CACHE = {}
+    return _SHOP_MAP_CACHE
+
+
+def _species_names():
+    global _SPECIES_NAMES_CACHE
+    if _SPECIES_NAMES_CACHE is None:
+        try:
+            raw = (ROOT / 'public' / 'species.js').read_text(encoding='utf-8')
+            arr, _ = json.JSONDecoder().raw_decode(raw[raw.index('['):])
+            _SPECIES_NAMES_CACHE = {i: str(it.get('name') or '伙伴') for i, it in enumerate(arr) if isinstance(it, dict)}
+        except Exception:
+            _SPECIES_NAMES_CACHE = {}
+    return _SPECIES_NAMES_CACHE
+
+
+def _clean_text(v):
+    if v is None:
+        return ''
+    s = v if isinstance(v, str) else str(v)
+    return ''.join(ch for ch in s if ord(ch) >= 32 and ord(ch) != 127).strip()
+
+
+def _zodiac_for(birthday):
+    if not _valid_date_str(birthday):
+        return ''
+    md = (int(birthday[5:7]), int(birthday[8:10]))
+    if md < (1, 20) or md >= (12, 22):
+        return '摩羯座'
+    cur = '摩羯座'
+    for start, name in _ZODIAC_BOUNDARIES:
+        if md >= start:
+            cur = name
+    return cur
+
+
+def sanitize_profile_info(raw, strict=False):
+    src = raw if isinstance(raw, dict) else {}
+    gender = str(src.get('gender') or '保密').strip()
+    if gender not in PROFILE_GENDERS:
+        if strict:
+            raise HubError(400, '性别选项有误，请选择男、女或保密')
+        gender = '保密'
+    birthday = str(src.get('birthday') or '').strip()
+    if birthday:
+        if not _valid_date_str(birthday) or not ('1900-01-01' <= birthday <= today_str()):
+            if strict:
+                raise HubError(400, '请选择有效的出生日期（1900 年 1 月 1 日至今日之间）')
+            birthday = ''
+    zodiac = _zodiac_for(birthday) if birthday else str(src.get('zodiac') or '').strip()
+    if zodiac not in ZODIAC_LIST:
+        if strict and zodiac:
+            raise HubError(400, '请选择正确的十二星座')
+        zodiac = ''
+    mbti = str(src.get('mbti') or '').strip().upper()
+    if mbti not in MBTI_CODES:
+        if strict and mbti:
+            raise HubError(400, '请选择正确的 16 型 MBTI 人格')
+        mbti = ''
+    region = _clean_text(src.get('region'))
+    if len(region) > 12:
+        if strict:
+            raise HubError(400, '地区信息请控制在 12 个字以内')
+        region = region[:12]
+    raw_tags = src.get('tags') if isinstance(src.get('tags'), list) else []
+    if strict and 'tags' in src and not isinstance(src.get('tags'), list):
+        raise HubError(400, '个性标签格式有误')
+    tags = []
+    for t in raw_tags:
+        ct = _clean_text(t)
+        if not ct:
+            continue
+        if len(ct) > 8:
+            if strict:
+                raise HubError(400, '每个个性标签请控制在 8 个字以内')
+            ct = ct[:8]
+        if ct not in tags:
+            tags.append(ct)
+    if strict and len(tags) > 4:
+        raise HubError(400, '个性标签最多选择 4 个')
+    if not strict:
+        tags = tags[:4]
+    return {'gender': gender, 'birthday': birthday, 'zodiac': zodiac, 'mbti': mbti, 'region': region, 'tags': tags}
+
+
+def _open_auth_rw():
+    c = sqlite3.connect(str(auth_db_path()), timeout=10, isolation_level=None)
+    c.execute('PRAGMA busy_timeout=8000')
+    return c
+
+
+def _sync_desktop_bubble_only(d, uid):
+    try:
+        st = Path(os.environ.get('FOCUSPET_DESKTOP_STATE') or str(ROOT / 'data' / 'desktop-pet-live.json'))
+        if not st.is_file():
+            return
+        prev = json.loads(st.read_text(encoding='utf-8'))
+        if not isinstance(prev, dict) or str(prev.get('uid') or '') != str(uid):
+            return
+        nb = str(d.get('bubbleStyle') or '')
+        if str(prev.get('bubbleStyle') or '') == nb:
+            return
+        prev['bubbleStyle'] = nb
+        prev['updatedAt'] = now()
+        tmp = st.with_name(st.name + f'.tmp.{os.getpid()}.hub')
+        tmp.write_text(json.dumps(prev, ensure_ascii=False), encoding='utf-8')
+        os.replace(tmp, st)
+    except Exception:
+        pass
+
+
+def _read_user_data_row(c, uid):
+    raw = c.execute('SELECT data FROM users WHERE id=?', (uid,)).fetchone()
+    if not raw:
+        raise HubError(404, '未找到该账号的数据记录')
+    try:
+        d = json.loads(raw[0] or '{}')
+    except Exception:
+        d = {}
+    return d if isinstance(d, dict) else {}
+
+
+def _save_profile_info(u, body):
+    require_login(u)
+    if not isinstance(body, dict):
+        raise HubError(400, '请求格式有误')
+    src = body.get('profileInfo') if isinstance(body.get('profileInfo'), dict) else body
+    clean = sanitize_profile_info(src, strict=True)
+    bio_given = 'bio' in body
+    bio_val = _clean_text(body.get('bio'))
+    if bio_given and len(bio_val) > 60:
+        raise HubError(400, '个性签名请控制在 60 字以内')
+    c = _open_auth_rw()
+    try:
+        d = _read_user_data_row(c, u['id'])
+        if not bio_given:
+            bio_val = _clean_text(d.get('bio'))[:60]
+        d['profileInfo'] = clean
+        d['bio'] = bio_val
+        cur = c.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(d, ensure_ascii=False), u['id']))
+        if not cur.rowcount:
+            raise HubError(404, '未找到当前登录账号')
+    finally:
+        c.close()
+    return {'ok': True, 'profileInfo': clean, 'bio': bio_val, 'message': '个人资料与标签已保存'}
+
+
+def _get_profile_info(u, query):
+    require_login(u)
+    uid = _query_val(query, 'uid', '').strip() or str(u['id'])
+    if len(uid) > 64:
+        raise HubError(400, '账号编号有误')
+    with contextlib.closing(connect_auth_ro()) as c:
+        row = c.execute('SELECT id, data FROM users WHERE id=? AND disabled=0', (uid,)).fetchone()
+    if not row:
+        raise HubError(404, '未找到该用户的公开资料')
+    try:
+        d = json.loads(row['data'] or '{}')
+    except Exception:
+        d = {}
+    if not isinstance(d, dict):
+        d = {}
+    pi = sanitize_profile_info(d.get('profileInfo'))
+    pub_pi = {k: pi[k] for k in ('gender', 'zodiac', 'mbti', 'region', 'tags')}
+    return {
+        'ok': True,
+        'uid': row['id'],
+        'profileInfo': pub_pi,
+        'bio': _clean_text(d.get('bio'))[:60],
+    }
+
+
+def _manager_shop(u, body):
+    require_admin(u)
+    if not isinstance(body, dict):
+        raise HubError(400, '请求格式有误')
+    op = str(body.get('op') or body.get('action') or '').strip()
+    if op not in ('buy', 'buyOnly', 'buyEquip', 'equip', 'unequip', 'seed'):
+        raise HubError(400, '不支持的操作类型')
+    item_id = str(body.get('item') or '').strip()
+    kind_arg = str(body.get('kind') or '').strip()
+    shop = _shop_map()
+    z = shop.get(item_id) if item_id else None
+    is_bubble = kind_arg == 'bubble' or (z and z.get('kind') == 'bubble')
+    c = _open_auth_rw()
+    try:
+        d = _read_user_data_row(c, u['id'])
+        old_bubble = str(d.get('bubbleStyle') or '')
+        inv = []
+        for x in (d.get('inventory') if isinstance(d.get('inventory'), list) else []):
+            if isinstance(x, str) and x and x not in inv:
+                inv.append(x)
+        d['inventory'] = inv
+        msg = ''
+        pet_id_out = ''
+        if is_bubble:
+            if item_id and not z:
+                raise HubError(400, '商品不存在')
+            d.pop('bubbleSkin', None)
+            if op == 'unequip':
+                d['bubbleStyle'] = ''
+                msg = '已恢复经典默认气泡，未消耗金币'
+            elif op == 'buyOnly':
+                if not z or z.get('kind') != 'bubble':
+                    raise HubError(400, '请指定有效的气泡商品')
+                if z.get('archived'):
+                    raise HubError(400, '旧版归档商品仅供陈列回顾，不支持实装使用')
+                if item_id not in inv:
+                    inv.append(item_id)
+                msg = f"已将气泡「{z.get('name') or item_id}」收入您的库存，未消耗金币"
+            else:
+                if not z or z.get('kind') != 'bubble':
+                    raise HubError(400, '请指定有效的气泡商品')
+                if z.get('archived'):
+                    raise HubError(400, '旧版归档商品仅供陈列回顾，不支持实装使用')
+                if item_id not in inv:
+                    inv.append(item_id)
+                d['bubbleStyle'] = item_id
+                msg = f"已为您装备气泡「{z.get('name') or item_id}」，未消耗金币"
+        elif op == 'buyOnly' and z and z.get('kind') not in ('seed', 'bubble'):
+            if not z or z.get('archived'):
+                raise HubError(400, '商品不存在或仅供陈列回顾')
+            if item_id not in inv:
+                inv.append(item_id)
+            msg = f"已将「{z.get('name') or item_id}」收入您的衣橱库存，未消耗金币"
+        elif op == 'seed' or (z and z.get('kind') == 'seed' and op != 'unequip'):
+            if not z or z.get('kind') != 'seed':
+                raise HubError(400, '请指定有效的种子商品')
+            crop = z.get('crop')
+            if not crop:
+                raise HubError(400, '种子商品数据有误')
+            cnt = _safe_int(body.get('count'), 1)
+            if cnt < 1 or cnt > 10:
+                raise HubError(400, '单次领取种子数量需在 1 至 10 份之间')
+            bag = d.get('seedBag') if isinstance(d.get('seedBag'), dict) else {}
+            bag[crop] = max(0, _safe_int(bag.get(crop), 0)) + cnt
+            d['seedBag'] = bag
+            msg = f"已为您的农场领取「{z.get('name') or crop}」×{cnt}，未消耗金币"
+        else:
+            pets = [p for p in (d.get('pets') if isinstance(d.get('pets'), list) else []) if isinstance(p, dict) and not p.get('archived')]
+            if not pets:
+                raise HubError(400, '您当前还没有可装扮的伙伴')
+            pet_id = str(body.get('pet') or '').strip()
+            if pet_id:
+                q = next((p for p in pets if str(p.get('id')) == pet_id), None)
+                if not q:
+                    raise HubError(400, '未找到指定的目标伙伴')
+            else:
+                q = next((p for p in pets if str(p.get('id')) == str(d.get('active') or '')), None) or pets[0]
+            pt = _safe_int(q.get('type'), -1)
+            pet_id_out = str(q.get('id') or '')
+            if op == 'unequip':
+                slot = kind_arg or (z.get('kind') if z else '')
+                if slot not in ('outfit', 'head', 'background', 'accessory'):
+                    raise HubError(400, '请指定要卸下的装扮部位')
+                q[slot] = ''
+                msg = '已卸下对应装扮，恢复初始外观'
+            else:
+                if not z:
+                    raise HubError(400, '商品不存在')
+                if z.get('archived'):
+                    raise HubError(400, '旧版归档商品仅供陈列回顾，不支持实装使用')
+                zkind = z.get('kind')
+                if zkind not in ('outfit', 'head', 'background', 'accessory'):
+                    raise HubError(400, '该商品不支持伙伴穿戴')
+                zpt = z.get('petType')
+                if isinstance(zpt, int) and zpt != pt:
+                    sp = _species_names().get(zpt, '特定伙伴')
+                    raise HubError(400, f'此单品为「{sp}」专属款式，请选择对应品种的伙伴装备')
+                if item_id not in inv:
+                    inv.append(item_id)
+                q[zkind] = item_id
+                msg = f"已为伙伴装备「{z.get('name') or item_id}」，未消耗金币"
+        c.execute('UPDATE users SET data=? WHERE id=?', (json.dumps(d, ensure_ascii=False), u['id']))
+        if is_bubble and str(d.get('bubbleStyle') or '') != old_bubble:
+            _sync_desktop_bubble_only(d, u['id'])
+        return {
+            'ok': True, 'op': op, 'item': item_id, 'petId': pet_id_out,
+            'coins': _safe_int(d.get('coins'), 0), 'inventory': inv,
+            'bubbleStyle': str(d.get('bubbleStyle') or ''), 'message': msg,
+        }
+    finally:
+        c.close()
+
+
+def _user_detail(u, query):
+    require_admin(u)
+    uid = _query_val(query, 'id', '').strip() or _query_val(query, 'uid', '').strip()
+    if not uid or len(uid) > 64:
+        raise HubError(400, '请指定要查阅的账号')
+    with contextlib.closing(connect_auth_ro()) as c:
+        row = c.execute(
+            'SELECT id, login, name, role, created, disabled, data, fpid, wx_openid, last_seen FROM users WHERE id=?',
+            (uid,),
+        ).fetchone()
+        if not row:
+            raise HubError(404, '未找到该用户账号')
+        summary = user_summary(row)
+        try:
+            jrows = c.execute('SELECT likes, comments FROM journal_posts WHERE uid=?', (uid,)).fetchall()
+        except Exception:
+            jrows = []
+        like_total = 0
+        comment_total = 0
+        for jr in jrows:
+            try:
+                ls = json.loads(jr['likes'] or '[]')
+            except Exception:
+                ls = []
+            if isinstance(ls, list):
+                like_total += len(ls)
+            try:
+                cs = json.loads(jr['comments'] or '[]')
+            except Exception:
+                cs = []
+            if isinstance(cs, list):
+                comment_total += len(cs)
+        try:
+            friends_count = c.execute(
+                "SELECT COUNT(*) FROM friends WHERE status='accepted' AND (a=? OR b=?)", (uid, uid)
+            ).fetchone()[0] or 0
+        except Exception:
+            friends_count = 0
+    try:
+        d = json.loads(row['data'] or '{}')
+    except Exception:
+        d = {}
+    if not isinstance(d, dict):
+        d = {}
+    sp_names = _species_names()
+    pets_out = []
+    for p in (d.get('pets') if isinstance(d.get('pets'), list) else []):
+        if not isinstance(p, dict) or p.get('archived'):
+            continue
+        t = _safe_int(p.get('type'), -1)
+        xp = max(0, _safe_int(p.get('xp'), 0))
+        pets_out.append({
+            'id': str(p.get('id') or ''),
+            'type': t,
+            'speciesName': sp_names.get(t, '伙伴'),
+            'level': 1 + int((xp / 60.0) ** 0.5),
+            'xp': xp,
+            'mood': _safe_int(p.get('mood'), 60),
+            'outfit': str(p.get('outfit') or ''),
+            'head': str(p.get('head') or ''),
+            'background': str(p.get('background') or ''),
+            'accessory': str(p.get('accessory') or ''),
+            'seconds': max(0, _safe_int(p.get('seconds'), 0)),
+        })
+    inv = []
+    for x in (d.get('inventory') if isinstance(d.get('inventory'), list) else []):
+        if isinstance(x, str) and x and x not in inv:
+            inv.append(x)
+    inv = inv[:500]
+    seed_bag = {}
+    if isinstance(d.get('seedBag'), dict):
+        for k, v in d['seedBag'].items():
+            ks = str(k)
+            if 0 < len(ks) <= 24:
+                cnt = _safe_int(v, 0)
+                if cnt > 0:
+                    seed_bag[ks] = cnt
+    ck = d.get('checkins') if isinstance(d.get('checkins'), dict) else {}
+    pd = d.get('poemDict') if isinstance(d.get('poemDict'), dict) else {}
+    ck_days = {k for k in ck.keys() if _valid_date_str(k)}
+    cur_day = today_str()
+    if cur_day not in ck_days:
+        cur_day = shift_day(cur_day, -1)
+    ck_streak = 0
+    while cur_day in ck_days and ck_streak < 10000:
+        ck_streak += 1
+        cur_day = shift_day(cur_day, -1)
+    with connect_fb() as c:
+        frows = c.execute('SELECT * FROM feedback WHERE uid=? ORDER BY created DESC LIMIT 30', (uid,)).fetchall()
+    av = summary['avatar']
+    acct = {
+        'id': summary['id'], 'name': summary['name'], 'fpid': summary['fpid'],
+        'created': summary['created'], 'lastSeen': summary['lastSeen'], 'disabled': summary['disabled'],
+        'systemRole': summary['systemRole'], 'isDemo': summary['isDemo'], 'isManager': summary['isManager'],
+        'wx': summary['wx'], 'seconds': summary['seconds'], 'count': summary['count'],
+        'petCount': summary['pets'], 'goal': summary['goal'], 'petType': summary['petType'],
+        'avatar': av if av.startswith('pet:') else '',
+        'bio': _clean_text(d.get('bio'))[:60],
+        'profileInfo': sanitize_profile_info(d.get('profileInfo')),
+        'coins': _safe_int(d.get('coins'), 0), 'energy': _safe_int(d.get('energy'), 0), 'food': _safe_int(d.get('food'), 0),
+        'bubbleStyle': str(d.get('bubbleStyle') or ''),
+        'seedBag': seed_bag, 'inventoryCount': len(inv),
+        'checkinTotal': len(ck_days), 'checkinStreak': ck_streak, 'poemDictCount': len(pd),
+        'journal': {'postCount': len(jrows), 'likeTotal': like_total, 'commentTotal': comment_total},
+        'friendsCount': friends_count, 'public': bool(d.get('public', True)),
+    }
+    return {
+        'ok': True, 'user': acct, 'pets': pets_out, 'inventory': inv,
+        'feedback': [_fb_row_dict(r) for r in frows], 'serverNow': now(),
+    }
+
+
 def handle_api(method, path, query, body, cookie_header, native=True):
     is_hub = (
         path in ('/api/hub/ping', '/api/hub/summary', '/api/hub/users', '/api/hub/daily')
         or path in ('/api/hub/daily/plan', '/api/hub/daily/rebind-poem', '/api/hub/daily/weather')
         or path in ('/api/feedback', '/api/feedback/read', '/api/feedback/mine')
+        or path in ('/api/hub/manager/shop', '/api/hub/user-detail', '/api/hub/profile')
     )
     if not is_hub:
         return None, None
@@ -750,6 +1169,18 @@ def handle_api(method, path, query, body, cookie_header, native=True):
         if path == '/api/hub/users' and method == 'GET':
             require_admin(u)
             return 200, _list_users_payload()
+
+        if path == '/api/hub/manager/shop' and method == 'POST':
+            return 200, _manager_shop(u, body)
+
+        if path == '/api/hub/user-detail' and method == 'GET':
+            return 200, _user_detail(u, query)
+
+        if path == '/api/hub/profile' and method == 'GET':
+            return 200, _get_profile_info(u, query)
+
+        if path == '/api/hub/profile' and method == 'POST':
+            return 200, _save_profile_info(u, body)
 
         if path == '/api/hub/daily' and method == 'GET':
             require_login(u)
