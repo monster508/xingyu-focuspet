@@ -4668,3 +4668,136 @@ dialog:has(.plan-editor:not(.goal-editor)) .outline{
   background:#ffffff;color:#1f2b5c;border:2px solid #232848;box-shadow:3px 3px 0 #232848;border-radius:6px;
 }
 dialog:has(.plan-editor:not(.goal-editor)) .dialog-footer{border-top-color:#d3e4f6}
+
+/* Task 29: 软件介绍（使用指南）弹窗去蜂蜜奶油黄，统一蓝白像素风 */
+dialog.intro-dialog,.intro-dialog{
+  background:#ffffff;border:3px solid #232848;border-radius:20px;outline:none;
+  box-shadow:10px 10px 0 rgba(35,40,72,.45),0 24px 60px rgba(35,40,72,.25);color:#1f2b5c;
+}
+dialog.intro-dialog::backdrop,.intro-dialog::backdrop{background:rgba(31,43,92,.28)}
+
+/* 左侧品牌栏：冰蓝白点纹 + 白相框 + 蓝色胶带 */
+.intro-brand{
+  background-color:#f5faff;
+  background-image:radial-gradient(#d9eafa 1.2px,transparent 1.5px);
+  background-size:20px 20px;
+  border-right:2px dashed #c2dcf5;color:#1f2b5c;
+}
+.intro-brand::after{display:none}
+.intro-brand-top img{
+  border:2px solid #232848;background:#ffffff;box-shadow:3px 3px 0 #bcd9f5;
+}
+.intro-brand-top b{color:#1f2b5c}
+.intro-brand-top small{color:#4a6b94}
+.intro-ver{
+  background:#e3f1fd;color:#2b5fb3;border:1.5px solid #9cc8f0;border-radius:6px;box-shadow:2px 2px 0 #d4e8fa;
+}
+.intro-slogan{color:#1f2b5c}
+.intro-slogan em{
+  color:#2563b8;padding:0 3px;
+  background:linear-gradient(transparent 64%,#c4e4fc 64%,#c4e4fc 94%,transparent 94%);
+}
+.intro-sub{color:#6b7a99}
+.intro-art-wrap{
+  background:linear-gradient(180deg,#ffffff 0%,#eef7ff 100%);
+  border:2px dashed #b7d5f2;box-shadow:inset 0 0 0 4px rgba(255,255,255,.7);
+}
+.ia-sparkle{background:#5ea8f0;box-shadow:6px 0 0 #5ea8f0,0 6px 0 #5ea8f0,6px 6px 0 #e3f1fd}
+.ia-sparkle.s2{background:#f3a6b8;box-shadow:5px 0 0 #f3a6b8,0 5px 0 #f3a6b8,5px 5px 0 #ffe0e7}
+.intro-art-bubble{filter:drop-shadow(0 5px 8px rgba(43,91,179,.12))}
+.intro-polaroid{
+  background:#ffffff;border:2px solid #c9dff4;box-shadow:0 4px 0 #dbeafa,0 8px 14px rgba(43,91,179,.08);
+}
+.intro-polaroid::before{background:rgba(124,192,242,.75);border-color:rgba(63,127,217,.18)}
+.intro-polaroid.p0::before{background:rgba(246,166,184,.75)}
+.intro-polaroid.p1::before{background:rgba(139,211,184,.75)}
+.intro-polaroid.p2{border-color:#7cc0f2;box-shadow:0 4px 0 #c4e4fc,0 10px 18px rgba(43,91,179,.12)}
+.intro-polaroid.p2::before{background:rgba(124,192,242,.8)}
+.intro-polaroid img{background:#f2f8ff;border:1px solid #e3effb}
+.intro-polaroid small{color:#2b3f6e}
+.intro-note-strip{background:#eaf4ff;border:1.5px dashed #9cc8f0;color:#2b5fb3}
+.intro-side-res{
+  background:#ffffff;border:2px solid #c9dff4;box-shadow:0 4px 0 #e3effc;
+}
+.intro-side-res-h{color:#2b3f6e}
+.intro-side-res-h small{color:#7f93b3}
+.intro-side-res button{background:#f4f9ff;border:1.5px solid #e3effc;color:#2b3f6e;box-shadow:none}
+.intro-side-res button:hover{background:#e8f3ff;border-color:#9cc8f0;color:#1d4f9c}
+.intro-side-res .isr-ico{background:#e3f1fd;border:1.5px solid #b3d6f5}
+.intro-side-res button:nth-of-type(2) .isr-ico{background:#eef1ff;border-color:#cdd6f5}
+.intro-side-res button:nth-of-type(3) .isr-ico{background:#e8f7ec;border-color:#bfe3c8}
+.intro-side-res button small{color:#6b7a99}
+.intro-badges span{
+  color:#2b4c7e;background:#ffffff;border:1.5px solid #b7d5ef;box-shadow:0 2px 0 #e1eefb;
+}
+
+/* 右侧内容区：纯白底 + 蓝色页签与按钮 */
+.intro-main{background:#ffffff}
+.intro-close-x{
+  background:#ffffff;border:2px solid #232848;color:#1f2b5c;box-shadow:2px 2px 0 #232848;
+}
+.intro-close-x:hover{background:#eaf4ff;border-color:#232848;color:#2b5fb3;box-shadow:2px 2px 0 #232848}
+.intro-eyebrow{color:#2b5fb3}
+.intro-title{color:#1f2b5c}
+.intro-lead{color:#55688a}
+.intro-lead b{color:#2b5fb3}
+.intro-tabs{border-bottom:2px dashed #d3e4f6}
+.intro-tab{
+  background:#ffffff;border:1.5px solid #c9dff4;color:#3b5b8a;box-shadow:0 2px 0 #e6f1fc;
+}
+.intro-tab:hover{background:#eef6ff;border-color:#8cc0ec;color:#2b5fb3}
+.intro-tab.on{
+  background:#3f7fd9;border-color:#232848;color:#ffffff;box-shadow:0 3px 0 #232848;transform:none;
+}
+.intro-scroll{scrollbar-color:#b7d3f0 transparent}
+.intro-dialog .intro-pane-head{
+  background:#f0f7ff !important;border:2px solid #c2dcf5;border-radius:16px;
+}
+.intro-pane-head h3{color:#1f2b5c}
+.intro-pane-head p{color:#55688a}
+.intro-pane-go{
+  background:#3f7fd9;color:#ffffff;border:2px solid #232848;box-shadow:3px 3px 0 #232848;border-radius:10px;
+}
+.intro-pane-go:hover{background:#3470c9;border-color:#232848;color:#ffffff}
+.intro-card{
+  background:#ffffff;border:2px solid #d3e4f6;border-radius:16px;box-shadow:0 4px 0 #e8f2fc;
+}
+.intro-card:hover{border-color:#7fb6e8}
+.intro-ic{border:1.5px solid rgba(63,127,217,.16)}
+.intro-card-h b{color:#1f2b5c}
+.intro-card-h small{color:#6b7a99}
+.intro-list li{color:#4f5f7a}
+.intro-list li::before{background:#5ea8f0;border-radius:1px}
+.intro-list li b{color:#1f2b5c}
+.intro-link-pill{
+  background:#eef6ff;border:1.5px solid #b7d5f2;color:#2b5fb3;
+}
+.intro-link-pill:hover{background:#dbeafd;border-color:#7fb6e8;color:#1d4f9c}
+.intro-steps-v2{background:#f0f7ff;border:2px dashed #b7d5f2;border-radius:16px}
+.intro-step-v2 i{background:#3f7fd9;color:#ffffff;border:1.5px solid #232848}
+.intro-step-v2 b{color:#1f2b5c}
+.intro-step-v2 small{color:#6b7a99}
+.intro-steps-v2>em{color:#5ea8f0}
+.intro-sec-title{color:#2b3f6e}
+.intro-map-item{background:#ffffff;border:2px solid #d3e4f6;box-shadow:0 4px 0 #e8f2fc}
+.intro-map-item:hover{background:#f2f8ff;border-color:#8cc0ec}
+.intro-map-item b{color:#1f2b5c}
+.intro-map-item small{color:#6b7a99}
+.intro-map-item span{color:#2b5fb3}
+.intro-note-line{color:#7f93b3}
+.intro-foot{background:#ffffff;border-top:2px solid #e3effb}
+.intro-main label.intro-nomore{color:#55688a}
+.intro-main .intro-nomore input{accent-color:#3f7fd9}
+.intro-dialog .intro-ghost{
+  background:#ffffff;color:#1f2b5c;border:2px solid #232848;box-shadow:2px 2px 0 #232848;border-radius:10px;
+}
+.intro-dialog .intro-ghost:hover{background:#f2f8ff;color:#2b5fb3;border-color:#232848;box-shadow:2px 2px 0 #232848}
+.intro-dialog .intro-go,
+.intro-dialog button.primary.intro-go{
+  background:#3f7fd9;color:#ffffff;border:2px solid #232848;box-shadow:3px 3px 0 #232848;border-radius:10px;
+}
+.intro-dialog .intro-go:hover,
+.intro-dialog button.primary.intro-go:hover{background:#3470c9;color:#ffffff;border-color:#232848;box-shadow:3px 3px 0 #232848}
+@media(max-width:780px){
+  .intro-brand{border-bottom:2px dashed #c2dcf5;border-right:0}
+}
