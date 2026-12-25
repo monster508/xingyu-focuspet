@@ -982,6 +982,12 @@ class Handler(BaseHTTPRequestHandler):
      with connect() as cc:authed=self.user(cc) is not None
     require(authed,'聊天凭证无效')
     return self.reply(pet_chat_llm(b))
+   if path in ('/api/hub/ping','/api/hub/summary','/api/hub/users','/api/feedback','/api/feedback/read','/api/feedback/mine'):
+    import sys as _sys
+    if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
+    import feedback_hub
+    st,obj=feedback_hub.handle_api(method,path,{},b if method=='POST' else {},self.headers.get('Cookie',''),native=True)
+    if obj is not None:return self.reply(obj,st)
    with LOCK,connect() as c:
     u=self.user(c,admin)
     if u and now()-(u['last_seen'] or 0)>15000:c.execute('UPDATE users SET last_seen=? WHERE id=?',(now(),u['id']));c.commit()
