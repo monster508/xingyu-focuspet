@@ -1530,7 +1530,8 @@ final class ChatRootView: NSView {
         let W = bounds.width, H = bounds.height
         controller?.chatNameLabel?.frame = NSRect(x: 88, y: H - 53, width: max(70, W - 88 - 158), height: 24)
         controller?.chatSubLabel?.frame = NSRect(x: 88, y: H - 75, width: max(70, W - 88 - 158), height: 18)
-        controller?.chatScroll?.frame = NSRect(x: 14, y: 92, width: max(120, W - 28), height: max(120, H - 92 - 98))
+        controller?.chatScroll?.frame = NSRect(x: 14, y: 95, width: max(120, W - 28), height: max(120, H - 95 - 98))
+        controller?.chatHintLabel?.frame = NSRect(x: 14, y: 82, width: max(120, W - 28), height: 11)
 
         let margin: CGFloat = 16, gap: CGFloat = 10
         let chipW = floor((W - margin * 2 - gap * 3) / 4)
@@ -1547,6 +1548,81 @@ final class ChatRootView: NSView {
     }
 }
 
+final class BubbleCopyButton: NSButton {
+    var copied = false
+    var onTap: (() -> Void)? = nil
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        isBordered = false
+        wantsLayer = false
+        focusRingType = .none
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override var isFlipped: Bool { false }
+    override func mouseUp(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if bounds.contains(pt) { onTap?() }
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let path = NSBezierPath(roundedRect: r, xRadius: 8, yRadius: 8)
+        (copied ? bHex("#3f7fd9") : NSColor(calibratedWhite: 1, alpha: 0.97)).setFill()
+        path.fill()
+        (copied ? bHex("#2b5fb3") : bHex("#B8CBE8")).setStroke()
+        path.lineWidth = 1
+        path.stroke()
+        let title = copied ? "已复制" : "复制"
+        let f = NSFont(name: "PingFangSC-Medium", size: 9.5) ?? NSFont.systemFont(ofSize: 9.5, weight: .medium)
+        let attrs: [NSAttributedString.Key: Any] = [.font: f, .foregroundColor: copied ? NSColor.white : bHex("#3F639E")]
+        let sz = (title as NSString).size(withAttributes: attrs)
+        (title as NSString).draw(at: NSPoint(x: (bounds.width - sz.width) / 2, y: (bounds.height - sz.height) / 2), withAttributes: attrs)
+    }
+}
+
+final class SelectableBubbleTextView: NSTextView {
+    weak var logView: ChatLogView? = nil
+    var rowIdx: Int = 0
+    override func scrollWheel(with event: NSEvent) {
+        superview?.scrollWheel(with: event)
+    }
+    override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "c" {
+            copy(nil)
+            return
+        }
+        super.keyDown(with: event)
+    }
+    override func copy(_ sender: Any?) {
+        let r = selectedRange()
+        if r.length > 0 {
+            let sel = (string as NSString).substring(with: r)
+            logView?.copySelectionText(sel)
+        } else {
+            logView?.copyRow(at: rowIdx)
+        }
+    }
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let m = NSMenu()
+        let i1 = NSMenuItem(title: "复制所选文字", action: #selector(menuCopySelection(_:)), keyEquivalent: "c")
+        i1.target = self
+        m.addItem(i1)
+        let i2 = NSMenuItem(title: "复制此条消息", action: #selector(menuCopyRow(_:)), keyEquivalent: "")
+        i2.target = self
+        m.addItem(i2)
+        let i3 = NSMenuItem(title: "复制全部对话", action: #selector(menuCopyAll(_:)), keyEquivalent: "")
+        i3.target = self
+        m.addItem(i3)
+        m.addItem(.separator())
+        let i4 = NSMenuItem(title: "全选此条文字", action: #selector(selectAll(_:)), keyEquivalent: "a")
+        i4.target = self
+        m.addItem(i4)
+        return m
+    }
+    @objc func menuCopySelection(_ sender: Any?) { copy(nil) }
+    @objc func menuCopyRow(_ sender: Any?) { logView?.copyRow(at: rowIdx) }
+    @objc func menuCopyAll(_ sender: Any?) { logView?.copyAllRows() }
+}
+
 final class ChatLogView: NSView {
     weak var controller: PetController? = nil
     struct Row {
@@ -1557,9 +1633,16 @@ final class ChatLogView: NSView {
         let avatarRect: NSRect
         let font: NSFont
         let textColor: NSColor
+        let topExtra: CGFloat
     }
     var rows: [Row] = []
     var pillY: CGFloat = 0
+    private var textViews: [SelectableBubbleTextView] = []
+    private var copyButtons: [BubbleCopyButton] = []
+    private var appliedSigs: [String] = []
+    private var copiedRowIdx: Int? = nil
+    private var copyToken = 0
+    private let hintDefault = "文字可拖选 · ⌘C 复制 · 右键或点「复制」快捷复制"
 
     private func measure(_ t: String, font: NSFont, maxW: CGFloat) -> NSSize {
         let r = (t as NSString).boundingRect(with: NSSize(width: maxW, height: 100000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
@@ -1570,7 +1653,7 @@ final class ChatLogView: NSView {
         let chat = controller?.chatHistory ?? []
         let theme = controller?.activeChatTheme() ?? BubbleTheme.make("")
         let maxTextW = max(110, min(252, width - 168))
-        var placed: [(isUser: Bool, text: String, br: NSRect, ts: NSSize, pl: CGFloat, pb: CGFloat, font: NSFont, color: NSColor, avatarYOff: CGFloat)] = []
+        var placed: [(isUser: Bool, text: String, br: NSRect, ts: NSSize, pl: CGFloat, pb: CGFloat, font: NSFont, color: NSColor, avatarYOff: CGFloat, topExtra: CGFloat)] = []
         var yCursor: CGFloat = (controller?.chatPendingCount ?? 0) > 0 ? 70 : 18
         var topMost: CGFloat = 40
 
@@ -1581,9 +1664,9 @@ final class ChatLogView: NSView {
                 let bh = max(40, ts.height + 22)
                 let bw = min(width - 122, ts.width + 30)
                 let br = NSRect(x: max(52, width - 58 - bw), y: yCursor + 12, width: bw, height: bh)
-                placed.append((true, item.text, br, ts, 15, 11, font, bHex("#1E3566"), br.maxY - 32 - br.minY))
-                yCursor = br.maxY + 4 + 12
-                topMost = max(topMost, br.maxY)
+                placed.append((true, item.text, br, ts, 15, 11, font, bHex("#1E3566"), br.maxY - 32 - br.minY, 0))
+                yCursor = br.maxY + 26
+                topMost = max(topMost, br.maxY + 22)
             } else {
                 let fontName = theme.shape == "burst" ? "PingFangSC-Semibold" : "PingFangSC-Medium"
                 let font = NSFont(name: fontName, size: 13.5) ?? NSFont.systemFont(ofSize: 13.5)
@@ -1637,9 +1720,9 @@ final class ChatLogView: NSView {
                     botExtra = 20
                 }
                 let br = NSRect(x: 56, y: yCursor + botExtra, width: bw, height: bh)
-                placed.append((false, item.text, br, ts, pl, pb, font, theme.text, br.maxY - 34 - br.minY))
-                yCursor = br.maxY + topExtra + 12
-                topMost = max(topMost, br.maxY + topExtra)
+                placed.append((false, item.text, br, ts, pl, pb, font, theme.text, br.maxY - 34 - br.minY, topExtra))
+                yCursor = br.maxY + topExtra + 28
+                topMost = max(topMost, br.maxY + topExtra + 26)
             }
         }
 
@@ -1655,12 +1738,13 @@ final class ChatLogView: NSView {
             let av: NSRect = p.isUser
                 ? NSRect(x: width - 46, y: br.maxY - 32, width: 32, height: 32)
                 : NSRect(x: 13, y: br.maxY - 34, width: 34, height: 34)
-            newRows.append(Row(isUser: p.isUser, text: p.text, br: br, textRect: tr, avatarRect: av, font: p.font, textColor: p.color))
+            newRows.append(Row(isUser: p.isUser, text: p.text, br: br, textRect: tr, avatarRect: av, font: p.font, textColor: p.color, topExtra: p.topExtra))
         }
         rows = newRows
         if frame.width != width || frame.height != contentH {
             frame = NSRect(x: 0, y: 0, width: width, height: contentH)
         }
+        syncSubviews()
         needsDisplay = true
     }
 
@@ -1692,7 +1776,6 @@ final class ChatLogView: NSView {
                 drawBubbleBox(ctx: ctx, br: row.br, tailTip: nil, theme: theme, tailFrac: (theme.shape == "round" || theme.shape == "chamfer") ? 0.18 : nil)
                 bDrawAvatarBadge(ctx: ctx, rect: row.avatarRect, img: controller.image(.idle, 0), ring: theme.border.withAlphaComponent(0.5), fill: bHex("#ffffff"))
             }
-            row.text.draw(with: row.textRect, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: row.font, .foregroundColor: row.textColor])
         }
 
         if controller.chatPendingCount > 0 {
@@ -1706,6 +1789,139 @@ final class ChatLogView: NSView {
             ("思考中…" as NSString).draw(at: NSPoint(x: tBr.midX - tsz.width / 2 - 8, y: tBr.midY - tsz.height / 2), withAttributes: tAttrs)
         }
     }
+
+    private func textViewForRow(_ i: Int) -> SelectableBubbleTextView? {
+        return (0..<min(textViews.count, rows.count)).contains(i) ? textViews[i] : nil
+    }
+
+    func textView(at idx: Int) -> NSTextView? { textViewForRow(idx) }
+    func copyButton(at idx: Int) -> NSButton? { copyButtons.indices.contains(idx) ? copyButtons[idx] : nil }
+
+    private func syncSubviews() {
+        while textViews.count > rows.count { textViews.removeLast().removeFromSuperview() }
+        while copyButtons.count > rows.count { copyButtons.removeLast().removeFromSuperview() }
+        while appliedSigs.count < rows.count { appliedSigs.append("") }
+        while appliedSigs.count > rows.count { appliedSigs.removeLast() }
+        while textViews.count < rows.count {
+            let tv = SelectableBubbleTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
+            tv.logView = self
+            tv.isEditable = false
+            tv.isSelectable = true
+            tv.drawsBackground = false
+            tv.textContainerInset = .zero
+            tv.isRichText = false
+            tv.isVerticallyResizable = false
+            tv.isHorizontallyResizable = false
+            tv.textContainer?.lineFragmentPadding = 0
+            tv.textContainer?.widthTracksTextView = true
+            tv.textContainer?.lineBreakMode = .byWordWrapping
+            tv.selectedTextAttributes = [
+                .backgroundColor: bHex("#A9CEFF"),
+                .foregroundColor: bHex("#1A294F")
+            ]
+            addSubview(tv)
+            textViews.append(tv)
+        }
+        while copyButtons.count < rows.count {
+            let b = BubbleCopyButton(frame: NSRect(x: 0, y: 0, width: 46, height: 16))
+            b.toolTip = "复制这条消息的文字"
+            addSubview(b)
+            copyButtons.append(b)
+        }
+        for (i, row) in rows.enumerated() {
+            let tv = textViews[i]
+            tv.logView = self
+            tv.rowIdx = i
+            if tv.frame != row.textRect { tv.frame = row.textRect }
+            if abs((tv.textContainer?.containerSize.width ?? 0) - row.textRect.width) > 0.01 {
+                tv.textContainer?.containerSize = NSSize(width: row.textRect.width, height: CGFloat.greatestFiniteMagnitude)
+            }
+            let sig = "\(row.text)|\(row.font.fontName)|\(row.font.pointSize)|\(row.textColor.description)"
+            if appliedSigs[i] != sig {
+                let attr = NSAttributedString(string: row.text, attributes: [.font: row.font, .foregroundColor: row.textColor])
+                tv.textStorage?.setAttributedString(attr)
+                appliedSigs[i] = sig
+            }
+            let btn = copyButtons[i]
+            btn.copied = (copiedRowIdx == i)
+            btn.frame = NSRect(x: row.isUser ? row.br.maxX - 46 : row.br.minX, y: row.br.maxY + (row.isUser ? 5 : row.topExtra + 6), width: 46, height: 16)
+            btn.onTap = { [weak self] in self?.copyRow(at: i) }
+            btn.needsDisplay = true
+        }
+    }
+
+    func flashCopiedHint(_ msg: String) {
+        copyToken += 1
+        let tok = copyToken
+        if let lbl = controller?.chatHintLabel {
+            lbl.stringValue = msg
+            lbl.textColor = bHex("#2B5FB3")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self = self, self.copyToken == tok else { return }
+            if let lbl = self.controller?.chatHintLabel {
+                lbl.stringValue = self.hintDefault
+                lbl.textColor = bHex("#8A8098")
+            }
+            self.copiedRowIdx = nil
+            for b in self.copyButtons { b.copied = false; b.needsDisplay = true }
+        }
+    }
+
+    private func writePasteboard(_ s: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(s, forType: .string)
+    }
+
+    func copySelectionText(_ s: String) {
+        writePasteboard(s)
+        flashCopiedHint("已复制所选文字 ✓")
+    }
+
+    func copyRow(at idx: Int) {
+        guard rows.indices.contains(idx) else { return }
+        writePasteboard(rows[idx].text)
+        copiedRowIdx = idx
+        for (j, b) in copyButtons.enumerated() {
+            b.copied = (j == idx)
+            b.needsDisplay = true
+        }
+        flashCopiedHint("已复制该条对话 ✓")
+    }
+
+    func copyAllRows() {
+        let petName = controller?.petDisplayName() ?? "伙伴"
+        let lines = rows.reversed().map { ($0.isUser ? "我" : petName) + "：" + $0.text }
+        guard !lines.isEmpty else { return }
+        writePasteboard(lines.joined(separator: "\n"))
+        copiedRowIdx = nil
+        flashCopiedHint("已复制全部对话 ✓")
+    }
+
+    @objc func copy(_ sender: Any?) {
+        if let fr = window?.firstResponder as? SelectableBubbleTextView, textViews.contains(fr) {
+            fr.copy(sender)
+            return
+        }
+        if !rows.isEmpty { copyRow(at: 0) }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let pt = convert(event.locationInWindow, from: nil)
+        guard let idx = rows.firstIndex(where: { $0.br.insetBy(dx: -4, dy: -4).contains(pt) }) else { return nil }
+        let m = NSMenu()
+        let i1 = NSMenuItem(title: "复制此条消息", action: #selector(menuCopyRowItem(_:)), keyEquivalent: "")
+        i1.target = self
+        i1.tag = idx
+        m.addItem(i1)
+        let i2 = NSMenuItem(title: "复制全部对话", action: #selector(menuCopyAllItem(_:)), keyEquivalent: "")
+        i2.target = self
+        m.addItem(i2)
+        return m
+    }
+
+    @objc private func menuCopyRowItem(_ sender: NSMenuItem) { copyRow(at: sender.tag) }
+    @objc private func menuCopyAllItem(_ sender: Any?) { copyAllRows() }
 }
 
 final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
@@ -1757,6 +1973,7 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     var chatScroll: NSScrollView? = nil
     var chatNameLabel: NSTextField? = nil
     var chatSubLabel: NSTextField? = nil
+    var chatHintLabel: NSTextField? = nil
     var chatInput: NSTextField? = nil
     var chatInputBox: ChatInputBox? = nil
     var chatSendBtn: ChatSendButton? = nil
@@ -2135,13 +2352,20 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         root.addSubview(nameLbl)
         chatNameLabel = nameLbl
 
-        let subLbl = NSTextField(labelWithString: "学习搭子 · 随时陪你聊聊")
+        let subLbl = NSTextField(labelWithString: "学习搭子 · 文字可拖选复制")
         subLbl.font = NSFont(name: "PingFangSC-Regular", size: 11.5) ?? NSFont.systemFont(ofSize: 11.5)
         subLbl.textColor = bHex("#7C7488")
         root.addSubview(subLbl)
         chatSubLabel = subLbl
 
-        let scroll = NSScrollView(frame: NSRect(x: 14, y: 92, width: 432, height: 410))
+        let hintLbl = NSTextField(labelWithString: "文字可拖选 · ⌘C 复制 · 右键或点「复制」快捷复制")
+        hintLbl.font = NSFont(name: "PingFangSC-Regular", size: 9.5) ?? NSFont.systemFont(ofSize: 9.5)
+        hintLbl.textColor = bHex("#8A8098")
+        hintLbl.alignment = .center
+        root.addSubview(hintLbl)
+        chatHintLabel = hintLbl
+
+        let scroll = NSScrollView(frame: NSRect(x: 14, y: 95, width: 432, height: 407))
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
@@ -2153,7 +2377,7 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         scroll.layer?.masksToBounds = true
         scroll.layer?.borderWidth = 1.5
         scroll.layer?.borderColor = bHex("#EAE0D1").cgColor
-        let lv = ChatLogView(frame: NSRect(x: 0, y: 0, width: 432, height: 410))
+        let lv = ChatLogView(frame: NSRect(x: 0, y: 0, width: 432, height: 407))
         lv.controller = self
         lv.autoresizingMask = [.width]
         scroll.documentView = lv
@@ -2250,13 +2474,13 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     func updateChatSubLabel() {
         guard let lbl = chatSubLabel else { return }
         if chatAiReady == true {
-            lbl.stringValue = "学习搭子 · AI 聊天已开启"
+            lbl.stringValue = "AI 已开启 · 文字可拖选复制"
             lbl.textColor = bHex("#5B7A6E")
         } else if chatAiReady == false {
-            lbl.stringValue = "本地话术模式 · 待配 Key"
+            lbl.stringValue = "本地话术 · 文字可拖选复制"
             lbl.textColor = bHex("#9A8A78")
         } else {
-            lbl.stringValue = "学习搭子 · 随时陪你聊聊"
+            lbl.stringValue = "学习搭子 · 文字可拖选复制"
             lbl.textColor = bHex("#7C7488")
         }
         chatRootView?.needsDisplay = true
@@ -2908,6 +3132,144 @@ if let cwRoot = cw.contentView {
     snapshot("chat_min_width")
 }
 print("CHAT_TEST_OK snapshots written to", outDir)
+#elseif COPY_CHAT_TEST_HARNESS
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+guard CommandLine.arguments.count > 1 else { fatalError("usage: copytest <outDir>") }
+let copyOutDir = CommandLine.arguments[1]
+try? FileManager.default.createDirectory(atPath: copyOutDir, withIntermediateDirectories: true)
+let tc = PetController()
+let framesPath = ProcessInfo.processInfo.environment["FOCUSPET_TEST_FRAMES"] ?? "/Users/qingfengjixu/Desktop/FocusPet_v0.15-像素版/desktop-pet/frames"
+tc.frameDir = URL(fileURLWithPath: framesPath)
+tc.defaultFrameDir = tc.frameDir
+tc.bubbleSkin = ""
+tc.bubbleStyle = "bub_cat"
+tc.buildChatWindow()
+guard let cw = tc.chatWin, let root = cw.contentView, let lv = tc.chatLogView else { fatalError("no chat window") }
+cw.setFrameOrigin(NSPoint(x: -5000, y: -5000))
+cw.orderFrontRegardless()
+
+tc.chatHistory = [
+    (false, "喵呜～我是" + tc.petDisplayName() + "！聊天里的每一段文字现在都可以直接用鼠标拖选，按 ⌘C 就能复制啦～"),
+    (true, "今天计概复习到缓存映射，有点绕，想先把笔记里这段话存下来慢慢看"),
+    (false, "当然可以呀！直接按住鼠标左键划过文字就能选中，也可以点气泡上方的「复制」，或者右键选「复制此条消息」。给你一句小结：直接映射看低位，组相联看组号，全相联靠标记位慢慢比对，别慌，我们一步一步来喵～"),
+    (true, "好耶，那先复制这句鼓励我的话：认真走过的每一步都算数！"),
+    (false, "认真走过的每一步都算数，你已经做得很棒啦喵～")
+]
+tc.chatPetName = tc.petDisplayName()
+tc.chatAiReady = true
+tc.updateChatSubLabel()
+tc.refreshChatAppearance()
+tc.renderChatLog()
+
+func copySnapshot(_ name: String) {
+    root.layoutSubtreeIfNeeded()
+    if let scroll = tc.chatScroll {
+        lv.rebuild(width: scroll.contentView.bounds.width, clipH: scroll.contentView.bounds.height)
+    }
+    root.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { fatalError("no bitmap") }
+    root.cacheDisplay(in: root.bounds, to: rep)
+    if let png = rep.representation(using: .png, properties: [:]) {
+        try? png.write(to: URL(fileURLWithPath: copyOutDir + "/" + name + ".png"))
+    }
+}
+
+assert(lv.rows.count == 5, "expected 5 rows")
+assert(lv.textView(at: 0) != nil, "text views installed")
+assert(lv.copyButton(at: 0) != nil, "copy buttons installed")
+
+// Verify geometry: copy buttons never intersect bubble rects or date pill
+for (i, row) in lv.rows.enumerated() {
+    if let b = lv.copyButton(at: i) {
+        assert(!b.frame.intersects(row.br), "button \(i) overlaps its own bubble")
+        assert(row.br.maxY + row.topExtra <= b.frame.minY + 0.01 || row.isUser, "pet button above decoration zone")
+        for (j, other) in lv.rows.enumerated() where j != i {
+            assert(!b.frame.intersects(other.br), "button \(i) overlaps bubble \(j)")
+        }
+    }
+}
+
+copySnapshot("copy_01_normal")
+
+// Drag-style programmatic selection inside pet bubble and copy via ⌘C handler
+guard let petTV = lv.textView(at: 2) else { fatalError("missing pet tv") }
+_ = cw.makeFirstResponder(petTV)
+let selRange = NSRange(location: 6, length: 12)
+petTV.setSelectedRange(selRange)
+RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+// Re-apply selection after any layout and scroll row 2 into visible area
+if let scroll = tc.chatScroll {
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, lv.rows[2].br.minY - 60)))
+    scroll.reflectScrolledClipView(scroll.contentView)
+}
+root.layoutSubtreeIfNeeded()
+petTV.setSelectedRange(selRange)
+assert(cw.firstResponder === petTV, "petTV is first responder, got \(String(describing: cw.firstResponder))")
+assert(petTV.selectedRange().length == 12, "selection preserved")
+do {
+    guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { fatalError("no bitmap") }
+    root.cacheDisplay(in: root.bounds, to: rep)
+    if let png = rep.representation(using: .png, properties: [:]) {
+        try? png.write(to: URL(fileURLWithPath: copyOutDir + "/copy_02_selection.png"))
+    }
+}
+petTV.copy(nil)
+let expectedSel = (petTV.string as NSString).substring(with: selRange)
+let pbSel = NSPasteboard.general.string(forType: .string) ?? ""
+assert(pbSel == expectedSel, "⌘C copy mismatch: got \(pbSel), expected \(expectedSel)")
+
+// Per-message copy button action + 已复制 visual feedback
+let row2Text = lv.rows[1].text
+lv.copyRow(at: 1)
+RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+if let scroll = tc.chatScroll {
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, lv.rows[1].br.minY - 90)))
+    scroll.reflectScrolledClipView(scroll.contentView)
+}
+root.layoutSubtreeIfNeeded()
+for (j, b) in (0..<5).compactMap({ lv.copyButton(at: $0) }).enumerated() { _ = j; _ = b }
+assert(((lv.copyButton(at: 1)) as? BubbleCopyButton)?.copied == true, "row 1 button copied flag")
+let pbRow = NSPasteboard.general.string(forType: .string) ?? ""
+assert(pbRow == row2Text, "copyRow mismatch")
+assert((lv.copyButton(at: 1) as? BubbleCopyButton)?.copied == true, "button shows copied state")
+copySnapshot("copy_03_copied_flash")
+
+// Copy all rows preserves chronological order and exact content
+lv.copyAllRows()
+let pbAll = NSPasteboard.general.string(forType: .string) ?? ""
+assert(pbAll.contains("直接映射看低位") && pbAll.contains("认真走过的每一步都算数"), "copyAll content missing")
+assert(pbAll.components(separatedBy: "\n").count == 5, "copyAll line count")
+
+// Context menu items present on text view
+if let tv0 = lv.textView(at: 0) {
+    let ptInWin = tv0.convert(NSPoint(x: 10, y: 10), to: nil)
+    if let ev = NSEvent.mouseEvent(with: .rightMouseDown, location: ptInWin, modifierFlags: [], timestamp: Date().timeIntervalSince1970, windowNumber: cw.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0.5) {
+        let menu = tv0.menu(for: ev)
+        let titles = menu?.items.map { $0.title } ?? []
+        assert(titles.contains("复制此条消息") && titles.contains("复制全部对话"), "context menu missing items: \(titles)")
+    } else { fatalError("could not create right click event") }
+}
+
+// Min width layout still clean and buttons not overlapping
+cw.setContentSize(NSSize(width: 400, height: 500))
+root.layoutSubtreeIfNeeded()
+for (i, row) in lv.rows.enumerated() {
+    if let b = lv.copyButton(at: i) {
+        assert(!b.frame.intersects(row.br), "minwidth button \(i) overlaps bubble")
+        for (j, other) in lv.rows.enumerated() where j != i {
+            assert(!b.frame.intersects(other.br), "minwidth button \(i) overlaps bubble \(j)")
+        }
+    }
+}
+RunLoop.main.run(until: Date().addingTimeInterval(1.6))
+lv.copyRow(at: 0)
+RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+if let scroll = tc.chatScroll { scroll.contentView.scroll(to: NSPoint(x: 0, y: 0)); scroll.reflectScrolledClipView(scroll.contentView) }
+copySnapshot("copy_04_min_width")
+
+print("COPY_CHAT_TEST_OK sel=\(pbSel.count) row2=\(row2Text.count) allLines=\(pbAll.components(separatedBy: "\n").count)")
 #elseif DOUBLECLICK_TEST_HARNESS
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)

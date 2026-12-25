@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import secrets
 import signal
 import socket
@@ -29,6 +30,32 @@ LOCAL_ORIGIN_RE = re.compile(r'^https?://(127\.0\.0\.1|localhost)(:\d{1,5})?$')
 _FB_LOCK = threading.RLock()
 _FB_READY = set()
 _NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _weather_ssl_context():
+    ctx = ssl.create_default_context()
+    if ctx.get_ca_certs():
+        return ctx
+    cands = []
+    try:
+        import certifi
+        cands.append(certifi.where())
+    except Exception:
+        pass
+    if os.environ.get('SSL_CERT_FILE'):
+        cands.append(os.environ['SSL_CERT_FILE'])
+    cands += ['/etc/ssl/cert.pem', '/usr/local/etc/openssl@3/cert.pem', '/opt/homebrew/etc/openssl@3/cert.pem']
+    for p in cands:
+        if p and os.path.exists(p):
+            try:
+                return ssl.create_default_context(cafile=p)
+            except Exception:
+                pass
+    return ctx
+
+
+_HTTPS_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=_weather_ssl_context()))
+_HTTPS_ENV_OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_weather_ssl_context()))
 
 
 def now():
@@ -78,6 +105,13 @@ CREATE TABLE IF NOT EXISTS feedback(
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created DESC);
 CREATE INDEX IF NOT EXISTS idx_feedback_uid ON feedback(uid, created DESC);
+CREATE TABLE IF NOT EXISTS daily_plan(
+ date TEXT PRIMARY KEY,
+ bg_id TEXT NOT NULL DEFAULT '',
+ poem_id TEXT NOT NULL DEFAULT '',
+ updated_by TEXT NOT NULL DEFAULT '',
+ updated_at INTEGER NOT NULL DEFAULT 0
+);
 ''')
                 c.commit()
                 _FB_READY.add(key)
@@ -186,6 +220,449 @@ def user_summary(row):
     }
 
 
+
+# ---------- 每日天幕与每日小诗：系统自动轮换 + 管理者提前一日预定 ----------
+LUNAR_FEST_TABLE = {"2024":"02-09|02-10|02-24|06-10|08-10|09-17|10-11","2025":"01-28|01-29|02-12|05-31|08-29|10-06|10-29","2026":"02-16|02-17|03-03|06-19|08-19|09-25|10-18","2027":"02-05|02-06|02-20|06-09|08-08|09-15|10-08","2028":"01-25|01-26|02-09|05-28|08-26|10-03|10-26","2029":"02-12|02-13|02-27|06-16|08-16|09-22|10-16","2030":"02-02|02-03|02-17|06-05|08-05|09-12|10-05","2031":"01-22|01-23|02-06|06-24|08-24|10-01|10-24","2032":"02-10|02-11|02-25|06-12|08-12|09-19|10-12","2033":"01-30|01-31|02-14|06-01|08-01|09-08|10-01","2034":"02-18|02-19|03-05|06-20|08-20|09-27|10-20","2035":"02-07|02-08|02-22|06-10|08-10|09-16|10-09","2036":"01-27|01-28|02-11|05-30|08-28|10-04|10-27","2037":"02-14|02-15|03-01|06-18|08-17|09-24|10-17","2038":"02-03|02-04|02-18|06-07|08-07|09-13|10-07","2039":"01-23|01-24|02-07|05-27|08-26|10-02|10-26","2040":"02-11|02-12|02-26|06-14|08-14|09-20|10-14"}
+DAILY_PLAN_MAX_DAYS = 90
+_DAILY_BG_CACHE = None
+_POEM_CACHE = None
+_WEATHER_CACHE = {}
+LUNAR_FEST_KEYS = ('chuxi', 'cny', 'lantern', 'dragon', 'qixi', 'mid', 'chongyang')
+SOLAR_FESTIVALS = {
+    '01-01': ('newyear', '节日 · 元旦新章'),
+    '06-01': ('childrens', '节日 · 六一儿童节'),
+    '10-01': ('national', '节日 · 国庆节'),
+    '10-31': ('halloween', '节日 · 万圣夜'),
+    '12-25': ('xmas', '节日 · 圣诞节'),
+    '12-31': ('celebrate', '节日 · 跨年焰火'),
+}
+SEASON_POOLS = {
+    0: (['balloon', 'wxdawn', 'mist', 'rain', 'terrace', 'lotus'], '春季'),
+    1: (['balloon', 'lotus', 'terrace', 'saltstar', 'wxdawn', 'storm', 'rain', 'desert'], '夏季'),
+    2: (['maple', 'wxdawn', 'saltstar', 'mist', 'terrace', 'balloon', 'desert'], '秋季'),
+    3: (['snowpal', 'rime', 'saltstar', 'wxdawn', 'mist', 'storm'], '冬季'),
+}
+WEATHER_CITIES = {
+    '北京': (39.9042, 116.4074), '上海': (31.2304, 121.4737), '杭州': (30.2741, 120.1551),
+    '成都': (30.5728, 104.0668), '广州': (23.1291, 113.2644), '深圳': (22.5431, 114.0579),
+    '武汉': (30.5928, 114.3055), '西安': (34.3416, 108.9398),
+}
+WMO_LABELS = {
+    0: '晴朗无云', 1: '大部晴朗', 2: '局部多云', 3: '阴天', 45: '有雾', 48: '雾凇凝结',
+    51: '小毛毛雨', 53: '毛毛雨', 55: '较强毛毛雨', 56: '冻毛毛雨', 57: '强冻毛毛雨',
+    61: '小雨', 63: '中雨', 65: '大雨', 66: '冻雨', 67: '强冻雨',
+    71: '小雪', 73: '中雪', 75: '大雪', 77: '雪粒',
+    80: '阵雨', 81: '较强阵雨', 82: '强阵雨', 85: '阵雪', 86: '强阵雪',
+    95: '雷雨', 96: '雷雨伴冰雹', 99: '强雷雨伴冰雹',
+}
+
+
+def _daily_bg_catalog():
+    global _DAILY_BG_CACHE
+    if _DAILY_BG_CACHE is None:
+        _DAILY_BG_CACHE = json.loads((ROOT / 'public' / 'daily-bg.json').read_text(encoding='utf-8'))
+    return _DAILY_BG_CACHE
+
+
+def _daily_bg_map():
+    return {x['id']: x for x in _daily_bg_catalog()}
+
+
+def _poem_catalog():
+    global _POEM_CACHE
+    if _POEM_CACHE is None:
+        items = json.loads((ROOT / 'public' / 'poems.json').read_text(encoding='utf-8'))
+        _POEM_CACHE = (items, {p['id']: p for p in items})
+    return _POEM_CACHE
+
+
+def planned_poem_id_for_date(ds):
+    if not _valid_date_str(ds):
+        return ''
+    p = feedback_db_path()
+    if not p.exists():
+        return ''
+    try:
+        uri = 'file:' + urllib.parse.quote(str(p)) + '?mode=ro'
+        c = sqlite3.connect(uri, uri=True, timeout=3)
+        try:
+            r = c.execute('SELECT poem_id FROM daily_plan WHERE date=?', (ds,)).fetchone()
+            return str(r[0] or '') if r else ''
+        finally:
+            c.close()
+    except Exception:
+        return ''
+
+
+def today_str():
+    tf = os.environ.get('FOCUSPET_TEST_DATE_FILE')
+    if tf:
+        try:
+            v = Path(tf).read_text(encoding='utf-8').strip()
+            if re.match(r'^\d{4}-\d{2}-\d{2}$', v) and __import__('datetime').date.fromisoformat(v).isoformat() == v:
+                return v
+        except Exception:
+            pass
+    return time.strftime('%Y-%m-%d', time.localtime())
+
+
+def shift_day(ds, n):
+    from datetime import date as _d, timedelta as _td
+    return (_d.fromisoformat(ds) + _td(days=n)).isoformat()
+
+
+def _valid_date_str(v):
+    from datetime import date as _d
+    if not isinstance(v, str) or not re.match(r'^\d{4}-\d{2}-\d{2}$', v):
+        return False
+    try:
+        return _d.fromisoformat(v).isoformat() == v
+    except ValueError:
+        return False
+
+
+def _query_val(query, key, default=''):
+    if not isinstance(query, dict):
+        return default
+    v = query.get(key, default)
+    if isinstance(v, list):
+        return str(v[0]) if v else default
+    return str(v) if v is not None else default
+
+
+_SEASON_CYCLE_CACHE = {}
+
+
+def _season_cycle_pool(y, sk, cyc):
+    import random as _rnd
+    key = (y, sk)
+    lst = _SEASON_CYCLE_CACHE.get(key)
+    if lst is None:
+        lst = []
+        _SEASON_CYCLE_CACHE[key] = lst
+    base_pool = SEASON_POOLS[sk][0]
+    while len(lst) <= cyc:
+        c = len(lst)
+        rnd = _rnd.Random(int.from_bytes(hashlib.sha256(f'focuspet-daily-bg|{y}|{sk}|{c}'.encode()).digest()[:8], 'big'))
+        pool = list(base_pool)
+        rnd.shuffle(pool)
+        if lst:
+            prev_last = lst[-1][-1]
+            guard = 0
+            while pool[0] == prev_last and guard < len(pool):
+                pool.append(pool.pop(0))
+                guard += 1
+        lst.append(pool)
+    return lst[cyc]
+
+
+def auto_daily_bg(ds):
+    """纯日期函数：节日/节气优先，其余按季节气象池确定性轮换且相邻日不重复。"""
+    from datetime import date as _d
+    dt = _d.fromisoformat(ds)
+    md = f'{dt.month:02d}-{dt.day:02d}'
+    y = dt.year
+    row = LUNAR_FEST_TABLE.get(str(y))
+    if row:
+        parts = row.split('|')
+        lut = dict(zip(LUNAR_FEST_KEYS, parts))
+        if md == lut.get('chuxi'):
+            return 'festspring', '节日 · 除夕'
+        if md == lut.get('cny'):
+            return 'festspring', '节日 · 春节'
+        lunar_map = {
+            'lantern': ('festlantern', '节日 · 元宵节'),
+            'dragon': ('festdragon', '节日 · 端午节'),
+            'qixi': ('festqixi', '节日 · 七夕节'),
+            'mid': ('festmid', '节日 · 中秋节'),
+            'chongyang': ('chongyang', '节日 · 重阳节'),
+        }
+        for k, val in lunar_map.items():
+            if lut.get(k) == md:
+                return val
+    if md in SOLAR_FESTIVALS:
+        return SOLAR_FESTIVALS[md]
+    qm = int(y % 100 * 0.2422 + 4.81) - int(y % 100 / 4)
+    if md == f'04-{qm:02d}':
+        return 'rain', '节气 · 清明时节'
+    if dt.month in (3, 4, 5):
+        sk = 0
+    elif dt.month in (6, 7, 8):
+        sk = 1
+    elif dt.month in (9, 10, 11):
+        sk = 2
+    else:
+        sk = 3
+    base_pool, sname = SEASON_POOLS[sk]
+    clen = len(base_pool)
+    cyc, pos = divmod(max(0, dt.toordinal() - _d(1970, 1, 1).toordinal()), clen)
+    pool = _season_cycle_pool(y, sk, cyc)
+    return pool[pos % clen], f'系统自动 · {sname}气象轮换'
+
+
+def _resolve_bg_item(ds, row=None):
+    bg_map = _daily_bg_map()
+    if row and row.get('bg_id') in bg_map:
+        item = dict(bg_map[row['bg_id']])
+        item['source'] = 'manager'
+        item['reasonLabel'] = '管理者预定天幕'
+        return item
+    aid, reason = auto_daily_bg(ds)
+    item = dict(bg_map[aid])
+    item['source'] = 'system'
+    item['reasonLabel'] = reason
+    return item
+
+
+def _auto_bg_only(ds):
+    aid, reason = auto_daily_bg(ds)
+    item = dict(_daily_bg_map()[aid])
+    item['source'] = 'system'
+    item['reasonLabel'] = reason
+    return item
+
+
+def pick_daily_poem_for(d, uid, day_s):
+    """与 server.py pick_daily_poem 完全一致的系统默认选诗规则。"""
+    from datetime import date as _d, timedelta as _td
+    items, pmap = _poem_catalog()
+    yest = (_d.fromisoformat(day_s) - _td(days=1)).isoformat()
+    ck = d.get('checkins') if isinstance(d.get('checkins'), dict) else {}
+    y_pid = (ck.get(yest) or {}).get('poemId') if isinstance(ck.get(yest), dict) else None
+    raw_hist = d.get('poemHistory') if isinstance(d.get('poemHistory'), list) else []
+    hist = [x for x in raw_hist if x in pmap]
+    used = set(hist)
+    pool = [p for p in items if p['id'] not in used and p['id'] != y_pid]
+    if not pool:
+        recent = set(hist[-9:])
+        pool = [p for p in items if p['id'] not in recent and p['id'] != y_pid]
+    h = hashlib.sha256(f'{uid}|{day_s}'.encode('utf-8')).digest()
+    return pool[int.from_bytes(h[:4], 'big') % len(pool)]
+
+
+def _get_plan_row(ds):
+    with connect_fb() as c:
+        r = c.execute('SELECT date, bg_id, poem_id, updated_at FROM daily_plan WHERE date=?', (ds,)).fetchone()
+    return {'date': r['date'], 'bg_id': r['bg_id'], 'poem_id': r['poem_id'], 'updated_at': r['updated_at']} if r else None
+
+
+def _daily_payload(u, query):
+    ds = today_str()
+    tmr = shift_day(ds, 1)
+    adm = is_admin_user(u)
+    with connect_fb() as c:
+        rows = c.execute('SELECT date, bg_id, poem_id, updated_at FROM daily_plan WHERE date>=? ORDER BY date ASC LIMIT 150', (ds,)).fetchall()
+    plan_map = {r['date']: {'bg_id': r['bg_id'], 'poem_id': r['poem_id'], 'updated_at': r['updated_at']} for r in rows}
+    bg_map = _daily_bg_map()
+    pmap = _poem_catalog()[1]
+    today_row = plan_map.get(ds)
+    tmr_row = plan_map.get(tmr)
+    tmr_bg = _resolve_bg_item(tmr, tmr_row)
+    out = {
+        'ok': True,
+        'date': ds,
+        'tomorrowDate': tmr,
+        'serverNow': now(),
+        'bg': _resolve_bg_item(ds, today_row),
+        'tomorrowBg': {k: tmr_bg[k] for k in ('id', 'name', 'group', 'tag', 'desc', 'source')},
+        'tomorrowBgSource': tmr_bg['source'],
+        'poemManaged': bool(today_row and today_row.get('poem_id')),
+        'catalog': _daily_bg_catalog(),
+        'isAdmin': adm,
+    }
+    if adm:
+        try:
+            ud = json.loads(u.get('data') or '{}')
+        except Exception:
+            ud = {}
+        if not isinstance(ud, dict):
+            ud = {}
+        for_s = _query_val(query, 'for', tmr).strip() or tmr
+        if not _valid_date_str(for_s) or for_s < ds:
+            raise HubError(400, '仅可查阅当日或未来日期的安排详情')
+        f_row = plan_map.get(for_s)
+        f_bg = _resolve_bg_item(for_s, f_row)
+        f_auto_bg = _auto_bg_only(for_s)
+        f_pid = (f_row or {}).get('poem_id') or ''
+        f_poem = pmap.get(f_pid)
+        f_auto_poem = pick_daily_poem_for(ud, u['id'], for_s)
+        plans_list = []
+        for r in rows:
+            if r['date'] < tmr:
+                continue
+            pr = plan_map[r['date']]
+            pb = _resolve_bg_item(r['date'], pr)
+            plans_list.append({
+                'date': r['date'],
+                'bgId': pr['bg_id'],
+                'poemId': pr['poem_id'],
+                'bgName': pb['name'],
+                'poemTitle': pmap[pr['poem_id']]['title'] if pr['poem_id'] in pmap else '',
+                'updatedAt': pr['updated_at'],
+            })
+        out['admin'] = {
+            'forDate': {
+                'date': for_s,
+                'bg': f_bg,
+                'autoBg': f_auto_bg,
+                'plan': {'bgId': f_row['bg_id'], 'poemId': f_row['poem_id']} if f_row else None,
+                'poem': f_poem,
+                'autoPoem': f_auto_poem,
+            },
+            'todayPlan': {'bgId': (today_row or {}).get('bg_id', ''), 'poemId': (today_row or {}).get('poem_id', '')},
+            'plans': plans_list[:60],
+        }
+    return out
+
+
+def _save_daily_plan(u, body):
+    require_admin(u)
+    if not isinstance(body, dict):
+        raise HubError(400, '请求格式有误')
+    ds = str(body.get('date') or '').strip()
+    if not _valid_date_str(ds):
+        raise HubError(400, '日期格式无效，请使用 YYYY-MM-DD')
+    t = today_str()
+    min_d, max_d = shift_day(t, 1), shift_day(t, DAILY_PLAN_MAX_DAYS)
+    if ds < min_d:
+        raise HubError(400, '按规则须提前一天预定：仅可设置明日或更晚日期的安排，当日内容不作更改')
+    if ds > max_d:
+        raise HubError(400, f'预定日期最远支持未来 {DAILY_PLAN_MAX_DAYS} 天')
+    bg_map, pmap = _daily_bg_map(), _poem_catalog()[1]
+    old = _get_plan_row(ds) or {'bg_id': '', 'poem_id': ''}
+    bg_id = old['bg_id'] if 'bgId' not in body else str(body.get('bgId') or '').strip()
+    poem_id = old['poem_id'] if 'poemId' not in body else str(body.get('poemId') or '').strip()
+    if bg_id and bg_id not in bg_map:
+        raise HubError(400, '所选天幕不在每日背景图鉴中')
+    if poem_id and poem_id not in pmap:
+        raise HubError(400, '所选小诗不在诗库中')
+    with connect_fb() as c:
+        if not bg_id and not poem_id:
+            c.execute('DELETE FROM daily_plan WHERE date=?', (ds,))
+        else:
+            c.execute(
+                'INSERT INTO daily_plan(date, bg_id, poem_id, updated_by, updated_at) VALUES(?,?,?,?,?) '
+                'ON CONFLICT(date) DO UPDATE SET bg_id=excluded.bg_id, poem_id=excluded.poem_id, updated_by=excluded.updated_by, updated_at=excluded.updated_at',
+                (ds, bg_id, poem_id, u['id'], now()),
+            )
+    if bg_id or poem_id:
+        msg = f'已保存 {ds[5:7]} 月 {ds[8:10]} 日的预定安排；未指定的项目仍将按系统默认执行。'
+    else:
+        msg = f'已清除 {ds[5:7]} 月 {ds[8:10]} 日的全部预定，当日天幕与小诗恢复系统自动安排。'
+    q = {'for': [ds]}
+    out = _daily_payload(u, q)
+    out['message'] = msg
+    return out
+
+
+REBIND_POEM_SQL = (
+    "UPDATE users SET data = json_set("
+    "json_patch(data, ?1), "
+    "'$.poemHistory', "
+    "CASE WHEN EXISTS (SELECT 1 FROM json_each(COALESCE(json_extract(data,'$.poemHistory'),'[]')) WHERE value=?2) "
+    "THEN COALESCE(json_extract(data,'$.poemHistory'),'[]') "
+    "ELSE json_insert(COALESCE(json_extract(data,'$.poemHistory'),'[]'),'$[#]',?2) END"
+    ") WHERE id=?3"
+)
+
+
+def _rebind_today_poem(u):
+    require_login(u)
+    ds = today_str()
+    row = _get_plan_row(ds)
+    pid = (row or {}).get('poem_id') or ''
+    pmap = _poem_catalog()[1]
+    if not pid or pid not in pmap:
+        return {'ok': True, 'changed': False, 'reason': 'system', 'date': ds}
+    c = sqlite3.connect(str(auth_db_path()), timeout=10, isolation_level=None)
+    try:
+        c.execute('PRAGMA busy_timeout=8000')
+        raw = c.execute('SELECT data FROM users WHERE id=?', (u['id'],)).fetchone()
+        if not raw:
+            return {'ok': True, 'changed': False, 'reason': 'no_user', 'date': ds}
+        try:
+            d = json.loads(raw[0] or '{}')
+        except Exception:
+            d = {}
+        ck = d.get('checkins') if isinstance(d.get('checkins'), dict) else {}
+        rec = ck.get(ds)
+        pd = d.get('poemDict') if isinstance(d.get('poemDict'), dict) else {}
+        if not isinstance(rec, dict):
+            return {'ok': True, 'changed': False, 'reason': 'not_checked_in', 'date': ds}
+        if pd.get(ds):
+            return {'ok': True, 'changed': False, 'reason': 'dict_done', 'date': ds, 'poemId': rec.get('poemId')}
+        if rec.get('poemId') == pid:
+            return {'ok': True, 'changed': False, 'reason': 'already', 'date': ds, 'poemId': pid}
+        patch = json.dumps({'checkins': {ds: {'poemId': pid}}}, ensure_ascii=False)
+        cur = c.execute(REBIND_POEM_SQL, (patch, pid, u['id']))
+        return {'ok': True, 'changed': bool(cur.rowcount), 'reason': 'rebound' if cur.rowcount else 'noop', 'date': ds, 'poemId': pid}
+    finally:
+        c.close()
+
+
+def _weather_bg_for_code(code):
+    if code == 0:
+        return 'balloon'
+    if code in (1, 2):
+        return 'wxdawn'
+    if code == 3:
+        return 'mist'
+    if code == 45:
+        return 'mist'
+    if code == 48:
+        return 'rime'
+    if code in (51, 53, 56, 61, 80):
+        return 'rain'
+    if code in (55, 57, 63, 65, 66, 67, 81, 82):
+        return 'storm' if code in (65, 82) else 'rain'
+    if code in (71, 73, 75, 77, 85, 86):
+        return 'snowpal'
+    if code in (95, 96, 99):
+        return 'storm'
+    return 'balloon'
+
+
+def _daily_weather(u, query):
+    require_login(u)
+    city = _query_val(query, 'city', '北京').strip() or '北京'
+    if city not in WEATHER_CITIES:
+        raise HubError(400, '暂不支持该城市，请选择预设城市查询实时气象')
+    cached_hit = _WEATHER_CACHE.get(city)
+    if cached_hit and now() - cached_hit[0] < 600000:
+        out = dict(cached_hit[1])
+        out['cached'] = True
+        return out
+    lat, lon = WEATHER_CITIES[city]
+    url = ('https://api.open-meteo.com/v1/forecast?latitude=' + f'{lat:.4f}&longitude={lon:.4f}'
+           '&current=temperature_2m,weather_code&timezone=Asia%2FShanghai')
+    data = None
+    for opener in (lambda: _HTTPS_DIRECT_OPENER.open(url, timeout=5.0), lambda: _HTTPS_ENV_OPENER.open(url, timeout=6.0)):
+        try:
+            with opener() as r:
+                data = json.loads(r.read().decode('utf-8'))
+            break
+        except Exception:
+            continue
+    if not isinstance(data, dict) or not isinstance(data.get('current'), dict):
+        raise HubError(503, '实时气象服务暂未连通，请稍后再试，或参考系统季节气象轮换')
+    cur = data['current']
+    try:
+        code = int(cur.get('weather_code', 0))
+        temp = round(float(cur.get('temperature_2m', 0)), 1)
+    except (TypeError, ValueError):
+        raise HubError(503, '实时气象数据格式异常，请稍后再试')
+    bg_id = _weather_bg_for_code(code)
+    bg = dict(_daily_bg_map()[bg_id])
+    out = {
+        'ok': True, 'city': city, 'temp': temp, 'code': code,
+        'weatherLabel': WMO_LABELS.get(code, '天气变化'),
+        'suggestedBgId': bg_id, 'bg': bg,
+        'observedAt': str(cur.get('time') or ''), 'cached': False,
+    }
+    _WEATHER_CACHE[city] = (now(), out)
+    return out
+
+
 def _fb_row_dict(r):
     return {
         'id': r['id'],
@@ -249,7 +726,8 @@ def _list_feedback_payload():
 
 def handle_api(method, path, query, body, cookie_header, native=True):
     is_hub = (
-        path in ('/api/hub/ping', '/api/hub/summary', '/api/hub/users')
+        path in ('/api/hub/ping', '/api/hub/summary', '/api/hub/users', '/api/hub/daily')
+        or path in ('/api/hub/daily/plan', '/api/hub/daily/rebind-poem', '/api/hub/daily/weather')
         or path in ('/api/feedback', '/api/feedback/read', '/api/feedback/mine')
     )
     if not is_hub:
@@ -272,6 +750,19 @@ def handle_api(method, path, query, body, cookie_header, native=True):
         if path == '/api/hub/users' and method == 'GET':
             require_admin(u)
             return 200, _list_users_payload()
+
+        if path == '/api/hub/daily' and method == 'GET':
+            require_login(u)
+            return 200, _daily_payload(u, query)
+
+        if path == '/api/hub/daily/plan' and method == 'POST':
+            return 200, _save_daily_plan(u, body)
+
+        if path == '/api/hub/daily/rebind-poem' and method == 'POST':
+            return 200, _rebind_today_poem(u)
+
+        if path == '/api/hub/daily/weather' and method == 'GET':
+            return 200, _daily_weather(u, query)
 
         if path == '/api/feedback' and method == 'GET':
             require_admin(u)
@@ -319,8 +810,8 @@ def handle_api(method, path, query, body, cookie_header, native=True):
     except HubError as e:
         return e.status, {'error': e.message}
     except Exception as e:
-        print('Hub API error:', path, type(e).__name__, flush=True)
-        return 500, {'error': '建议服务暂时繁忙，请稍后再试，或通过管理者邮箱投递'}
+        print('Hub API error:', path, type(e).__name__, str(e)[:200], flush=True)
+        return 500, {'error': '服务暂时繁忙，请稍后再试'}
 
 
 class HubHandler(BaseHTTPRequestHandler):
@@ -346,6 +837,8 @@ class HubHandler(BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', cors_origin)
             self.send_header('Access-Control-Allow-Credentials', 'true')
             self.send_header('Vary', 'Origin')
+        if self.close_connection:
+            self.send_header('Connection', 'close')
         self.end_headers()
         try:
             self.wfile.write(raw)
@@ -376,6 +869,7 @@ class HubHandler(BaseHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         cors_origin, ok = self._origin_allowed()
         if path != '/api/hub/ping' and not ok:
+            self.close_connection = True
             self._send_json(403, {'error': '请求来源不受信任'})
             return
         body = None
@@ -385,6 +879,7 @@ class HubHandler(BaseHTTPRequestHandler):
             except ValueError:
                 n = -1
             if n < 0 or n > 131072:
+                self.close_connection = True
                 self._send_json(413, {'error': '提交内容篇幅超出限制'}, cors_origin)
                 return
             try:
@@ -409,8 +904,11 @@ class HubHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         self._run('POST')
 
+    def log_request(self, code='-', size='-'):
+        print('Hub', self.command, urllib.parse.urlsplit(self.path).path, code, flush=True)
+
     def log_message(self, fmt, *args):
-        print('Hub', self.command, urllib.parse.urlsplit(self.path).path, flush=True)
+        pass
 
 
 class DualStackHTTPServer(ThreadingHTTPServer):

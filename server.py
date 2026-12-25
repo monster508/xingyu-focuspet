@@ -46,6 +46,28 @@ def pick_daily_poem(d,uid,day_str):
  h=hashlib.sha256(f'{uid}|{day_str}'.encode('utf-8')).digest()
  return pool[int.from_bytes(h[:4],'big')%len(pool)]
 
+_SPECIES_NAMES = None
+def species_names():
+ global _SPECIES_NAMES
+ if _SPECIES_NAMES is None:
+  try:
+   raw=(PUB/'species.js').read_text(encoding='utf-8')
+   arr,_=json.JSONDecoder().raw_decode(raw[raw.index('['):])
+   _SPECIES_NAMES={i:str(it.get('name') or '伙伴') for i,it in enumerate(arr) if isinstance(it,dict)}
+  except Exception:
+   _SPECIES_NAMES={}
+ return _SPECIES_NAMES
+
+def planned_daily_poem(day_str):
+ try:
+  import sys as _sys
+  if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
+  import feedback_hub
+  pid=feedback_hub.planned_poem_id_for_date(day_str)
+  return POEM_MAP.get(pid) if pid else None
+ except Exception:
+  return None
+
 def checkin_state(d,day_str):
  ck=d.get('checkins',{})
  history=[dict(date=k,poem=POEM_MAP.get(ck[k].get('poemId'))) for k in sorted(ck.keys(),reverse=True) if k<=day_str and ck[k].get('poemId') in POEM_MAP]
@@ -446,7 +468,11 @@ def action(c,u,b):
   q=p();require(q,'请先领养宠物')
   if a in ('touch','play','feed','train','bath','rest'):
    q.setdefault('careLog',[]);q.setdefault('hunger',80);q.setdefault('cleanliness',90);q.setdefault('rest',85)
-  if a=='rename': q['name']=str(b.get('name','')).strip()[:16] or q['name']
+  if a=='rename':
+   nm=''.join(ch for ch in str(b.get('name','')) if ord(ch)>=32 and ord(ch)!=127).strip()[:16]
+   require(nm,'昵称不能为空')
+   if int(q.get('type',0))==12:require(nm not in ('科小牛','奶牛麦麦'),'该品种保留专属名称（科小牛 / 奶牛麦麦），请另选昵称')
+   q['name']=nm
   elif a in ('feed','train'):
    k=integer(b.get('amount',1),1,100);key='food' if a=='feed' else 'energy';require(d[key]>=k,'食物不足，请继续学习' if a=='feed' else '能量不足，请继续学习');d[key]-=k
    if a=='feed':q['hunger']=min(100,q['hunger']+20*k)
@@ -575,7 +601,7 @@ def action(c,u,b):
    poem=POEM_MAP.get(ck[today_str].get('poemId')); gained=0
    msg='今天已经签过到啦，今日小诗请查收~'
   else:
-   poem=pick_daily_poem(d,u['id'],today_str); gained=CHECKIN_COINS
+   poem=planned_daily_poem(today_str) or pick_daily_poem(d,u['id'],today_str); gained=CHECKIN_COINS
    d['coins']+=gained
    ck[today_str]=dict(poemId=poem['id'],coins=gained,time=now())
    d['poemHistory']=(list(d.get('poemHistory',[]))+[poem['id']])[-500:]
@@ -982,11 +1008,11 @@ class Handler(BaseHTTPRequestHandler):
      with connect() as cc:authed=self.user(cc) is not None
     require(authed,'聊天凭证无效')
     return self.reply(pet_chat_llm(b))
-   if path in ('/api/hub/ping','/api/hub/summary','/api/hub/users','/api/feedback','/api/feedback/read','/api/feedback/mine'):
+   if path in ('/api/hub/ping','/api/hub/summary','/api/hub/users','/api/feedback','/api/feedback/read','/api/feedback/mine','/api/hub/daily','/api/hub/daily/plan','/api/hub/daily/rebind-poem','/api/hub/daily/weather'):
     import sys as _sys
     if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
     import feedback_hub
-    st,obj=feedback_hub.handle_api(method,path,{},b if method=='POST' else {},self.headers.get('Cookie',''),native=True)
+    st,obj=feedback_hub.handle_api(method,path,q,b if method=='POST' else {},self.headers.get('Cookie',''),native=True)
     if obj is not None:return self.reply(obj,st)
    with LOCK,connect() as c:
     u=self.user(c,admin)
@@ -1292,7 +1318,7 @@ class Handler(BaseHTTPRequestHandler):
      c.commit();return self.reply(dict(ok=True))
     if path in ('/api/home','/api/visit'):
      target=q.get('id',[''])[0] if method=='GET' else b.get('id');x=getuser(c,target);require(x and not x['disabled'] and relation(c,u['id'],target)=='friend','仅可拜访已互相确认的好友');d=data(x);require(d['public'],'好友暂未开放家园')
-     if path=='/api/home' and method=='GET':return self.reply(dict(user=public(x),pets=d['pets'],garden=garden_public(d),visits=d['visits'][-10:]))
+     if path=='/api/home' and method=='GET':return self.reply(dict(user=public(x),pets=[dict(p,name=species_names().get(p.get('type'),'伙伴')) for p in d['pets']],garden=garden_public(d),visits=d['visits'][-10:]))
      if path=='/api/visit' and method=='POST':
       kind=b.get('kind');require(kind in ('gift','water','steal'),'未知互动');require(not c.execute('SELECT 1 FROM gifts WHERE a=? AND b=? AND day=? AND kind=?',(u['id'],target,day(),kind)).fetchone(),'今天已经互动过了（UTC日界）')
       msg='已送出祝福';cropName=''
