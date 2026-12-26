@@ -2470,9 +2470,36 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         DispatchQueue.main.async { [weak self] in self?.pinChatToBottom() }
     }
 
+    func serverOrigin() -> String? {
+        guard let raw = ProcessInfo.processInfo.environment["FOCUSPET_SERVER_ORIGIN"]?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let trimmed = raw.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+        guard URL(string: trimmed)?.scheme != nil else { return nil }
+        return trimmed
+    }
+
     func chatServerBase() -> String {
+        if let origin = serverOrigin() { return origin }
         let port = ProcessInfo.processInfo.environment["FOCUSPET_SERVER_PORT"] ?? "8765"
         return "http://127.0.0.1:\(port)"
+    }
+
+    func sessionCookieHeader() -> String {
+        let env = ProcessInfo.processInfo.environment
+        let url: URL?
+        if let p = env["FOCUSPET_SESSION_COOKIE_FILE"], !p.isEmpty {
+            url = URL(fileURLWithPath: p)
+        } else {
+            url = stateFileURL?.deletingLastPathComponent().appendingPathComponent("pet-session-cookie")
+        }
+        guard let u = url, let raw = try? String(contentsOf: u, encoding: .utf8) else { return "" }
+        let v = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if v.isEmpty { return "" }
+        return v.contains("fp_session=") ? v : "fp_session=\(v)"
+    }
+
+    func applySessionCookie(_ req: inout URLRequest) {
+        let ck = sessionCookieHeader()
+        if !ck.isEmpty { req.setValue(ck, forHTTPHeaderField: "Cookie") }
     }
 
     func chatToken() -> String {
@@ -2503,6 +2530,7 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         req.httpMethod = "GET"
         let tok = chatToken()
         if !tok.isEmpty { req.setValue(tok, forHTTPHeaderField: "X-Chat-Token") }
+        applySessionCookie(&req)
         URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
             guard let data = data, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             DispatchQueue.main.async {
@@ -2548,6 +2576,7 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let tok = chatToken()
         if !tok.isEmpty { req.setValue(tok, forHTTPHeaderField: "X-Chat-Token") }
+        applySessionCookie(&req)
         let body: [String: Any] = ["message": t, "petName": petDisplayName(), "history": hist]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
@@ -2783,6 +2812,28 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     func postDesktopSwitch(_ body: [String: Any], completion: @escaping (Bool) -> Void) {
         let env = ProcessInfo.processInfo.environment
+        if let origin = serverOrigin() {
+            let payload = try? JSONSerialization.data(withJSONObject: body)
+            func postJSON(_ urlStr: String, _ timeout: TimeInterval, _ done: @escaping (Bool) -> Void) {
+                guard let url = URL(string: urlStr) else { DispatchQueue.main.async { done(false) }; return }
+                var req = URLRequest(url: url, timeoutInterval: timeout)
+                req.httpMethod = "POST"
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                applySessionCookie(&req)
+                req.httpBody = payload
+                URLSession.shared.dataTask(with: req) { data, resp, _ in
+                    let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                    var ok = code == 200
+                    if ok, let d = data, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let b = o["ok"] as? Bool { ok = b }
+                    DispatchQueue.main.async { done(ok) }
+                }.resume()
+            }
+            postJSON(origin + "/api/cloud-pet/switch", 8) { [weak self] ok in
+                if ok { completion(true) } else { postJSON(origin + "/api/desktop-pet", 8) { ok2 in completion(ok2) } }
+                _ = self
+            }
+            return
+        }
         let hubPort = env["FOCUSPET_HUB_PORT"] ?? "18765"
         let nativePort = env["FOCUSPET_SERVER_PORT"] ?? "8765"
         let payload = try? JSONSerialization.data(withJSONObject: body)
@@ -2834,6 +2885,12 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             self.switchingPet = false
             self.lastStateMod = nil
             self.syncFromFile(force: true)
+            if ok && self.serverOrigin() != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+                    self?.lastStateMod = nil
+                    self?.syncFromFile(force: true)
+                }
+            }
             if ok {
                 self.setTemporary(.touch, seconds: 2.4)
                 self.say("我是\(self.liveName)，请多关照~", seconds: 3)
@@ -2887,6 +2944,7 @@ final class PetController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     func webURL() -> URL? {
+        if let origin = serverOrigin() { return URL(string: origin + "/index.html") }
         let port = ProcessInfo.processInfo.environment["FOCUSPET_SERVER_PORT"] ?? "8765"
         return URL(string: "http://127.0.0.1:\(port)/index.html")
     }
@@ -3331,6 +3389,56 @@ print("DOUBLECLICK_TEST_OK url=\(expectedURL)")
 #else
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
+if ProcessInfo.processInfo.environment["FOCUSPET_CLOUD_TEST_ONCE"] == "1" {
+    let tc = PetController()
+    tc.window.orderOut(nil)
+    var failed: String? = nil
+    tc.lastStateMod = nil
+    tc.syncFromFile(force: true)
+    let env = ProcessInfo.processInfo.environment
+    if let wantType = env["FOCUSPET_CLOUD_TEST_EXPECT_TYPE"], Int(wantType) != tc.livePetType {
+        failed = "livePetType mismatch: got \(String(describing: tc.livePetType)) want \(wantType)"
+    }
+    if failed == nil, let wantId = env["FOCUSPET_CLOUD_TEST_EXPECT_ID"], tc.livePetId != wantId {
+        failed = "livePetId mismatch: got \(tc.livePetId) want \(wantId)"
+    }
+    if failed == nil {
+        let idle0 = URL(fileURLWithPath: tc.frameDir.path).appendingPathComponent("\(tc.livePetType ?? 0)_idle_0.png")
+        if NSImage(contentsOf: idle0) == nil { failed = "frame idle_0 not loadable at \(idle0.path)" }
+    }
+    if failed == nil, let origin = tc.serverOrigin() {
+        if let u = URL(string: origin + "/api/cloud-pet/state") {
+            var req = URLRequest(url: u, timeoutInterval: 6)
+            tc.applySessionCookie(&req)
+            let done = DispatchSemaphore(value: 0)
+            URLSession.shared.dataTask(with: req) { data, resp, _ in
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if code != 200 || data == nil { failed = "cookie auth state status \(code)" }
+                done.signal()
+            }.resume()
+            _ = done.wait(timeout: .now() + 8)
+        }
+        if failed == nil, let pid = env["FOCUSPET_CLOUD_TEST_SWITCH_PID"], !pid.isEmpty {
+            var swDone = false
+            var swOK = false
+            tc.postDesktopSwitch(["action": "switchBuddy", "petId": pid, "uid": tc.liveUid]) { ok in
+                swOK = ok
+                swDone = true
+            }
+            let deadline = Date().addingTimeInterval(20)
+            while !swDone && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            if !swDone || !swOK { failed = "cloud switch POST failed (done=\(swDone), ok=\(swOK))" }
+        }
+    }
+    if let f = failed {
+        print("CLOUD_ONCE_FAIL " + f)
+        exit(2)
+    }
+    print("CLOUD_ONCE_OK type=\(String(describing: tc.livePetType)) id=\(tc.livePetId) web=\(tc.webURL()?.absoluteString ?? "")")
+    exit(0)
+}
 let controller = PetController()
 app.run()
 #endif
