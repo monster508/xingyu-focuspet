@@ -178,6 +178,7 @@ def init(admin_password=None):
   c.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_fpid ON users(fpid)')
   c.execute('CREATE INDEX IF NOT EXISTS idx_users_wx ON users(wx_openid)')
   ensure_notice_tables(c)
+  ensure_manager_tables(c)
   if not c.execute("SELECT 1 FROM users WHERE role='admin'").fetchone():
    p=admin_password or os.environ.get('FOCUSPET_ADMIN_PASSWORD') or secrets.token_urlsafe(12)
    if len(p)<8: raise ValueError('管理员密码至少8位')
@@ -471,7 +472,7 @@ def sync_desktop_from_data(d,pet_id=None,uid=None):
  import feedback_hub as _fh_s
  return _fh_s.desktop_sync_from_data(d,pet_id=pet_id,uid=str(uid or (d.get("_uid") if isinstance(d,dict) else "") or ""))
 def action(c,u,b):
- d=data(u); farm_settle_growth(d); a=b.get('action'); v=b.get('value'); msg='已保存'; celebrate=False; bonus=0; farm_batch=None; is_mgr=u['id']=='65e3a747ff26a96eca9b'; p=lambda: next((p for p in d['pets'] if p['id']==v),None)
+ d=data(u); farm_settle_growth(d); a=b.get('action'); v=b.get('value'); msg='已保存'; celebrate=False; bonus=0; farm_batch=None; is_mgr=is_manager_uid(u['id'],c); p=lambda: next((p for p in d['pets'] if p['id']==v),None)
  if a=='start':
   require(not d['active'],'请先结束当前学习'); ch=b.get('choice',''); require(isinstance(ch,str)); mode=b.get('mode'); require(mode in ('up','down')); target=integer(b.get('minutes'),1,720)*60
   if ch.startswith('new:'):
@@ -1093,7 +1094,76 @@ def pet_chat_llm(b):
   print('LLM request failed:',type(e).__name__,flush=True)
   return dict(ok=False,configured=True,error='连接模型超时或失败')
 
-ADMIN_UID='65e3a747ff26a96eca9b'
+DEFAULT_ADMIN_UID='65e3a747ff26a96eca9b'
+_SUPER_CACHE={'t':0.0,'uid':None}
+_MANAGER_UIDS_CACHE={'t':0.0,'uids':set()}
+_MGR_TABLE_READY=False
+_MGR_GUARD=threading.RLock()
+
+def ensure_manager_tables(c=None):
+ global _MGR_TABLE_READY
+ if _MGR_TABLE_READY:return
+ q1="CREATE TABLE IF NOT EXISTS managers(uid TEXT PRIMARY KEY, added_by TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)"
+ q2="CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+ if c is not None:
+  c.execute(q1);c.execute(q2);_MGR_TABLE_READY=True;return
+ with _MGR_GUARD:
+  if _MGR_TABLE_READY:return
+  with connect() as cc:cc.execute(q1);cc.execute(q2);cc.commit()
+  _MGR_TABLE_READY=True
+
+def super_uid(c=None):
+ fixed=(os.environ.get('FOCUSPET_SUPER_UID') or str(CONFIG.get('super_manager_uid') or '')).strip()
+ if fixed:return fixed
+ t=time.time()
+ with _MGR_GUARD:
+  if _SUPER_CACHE['uid'] and t-_SUPER_CACHE['t']<2.0:return _SUPER_CACHE['uid']
+ def _q(cc):
+  ensure_manager_tables(cc)
+  r=cc.execute("SELECT value FROM app_meta WHERE key='super_uid'").fetchone()
+  return (str(r[0]).strip() if r and str(r[0]).strip() else DEFAULT_ADMIN_UID)
+ u=_q(c) if c is not None else None
+ if u is None:
+  with connect() as cc:u=_q(cc)
+ with _MGR_GUARD:
+  _SUPER_CACHE['uid']=u;_SUPER_CACHE['t']=t
+ return u
+
+SUPER_ADMIN_UID=super_uid()
+ADMIN_UID=SUPER_ADMIN_UID
+
+def is_super_uid(uid,c=None): return bool(uid) and str(uid)==super_uid(c)
+
+def manager_uid_set(c=None,fresh=False):
+ t=time.time()
+ with _MGR_GUARD:
+  if not fresh and _MANAGER_UIDS_CACHE['uids'] and t-_MANAGER_UIDS_CACHE['t']<2.0:return set(_MANAGER_UIDS_CACHE['uids'])
+ def _q(cc):
+  ensure_manager_tables(cc)
+  return {str(r[0]) for r in cc.execute('SELECT uid FROM managers').fetchall()}
+ s=_q(c) if c is not None else None
+ if s is None:
+  with connect() as cc:s=_q(cc)
+ with _MGR_GUARD:
+  _MANAGER_UIDS_CACHE['uids']=set(s);_MANAGER_UIDS_CACHE['t']=t
+ return set(s)
+
+def is_manager_uid(uid,c=None):
+ if not uid:return False
+ if is_super_uid(uid,c):return True
+ return str(uid) in manager_uid_set(c)
+
+def load_feedback_hub():
+ if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
+ import feedback_hub
+ feedback_hub.is_admin_user=lambda u: bool(u and is_manager_uid(u.get('id')))
+ feedback_hub.ADMIN_ACCOUNT_ID=super_uid()
+ return feedback_hub
+
+def manager_brief(x,c):
+ pu=public(x)
+ return dict(id=x['id'],name=x['name'],fpid=(x['fpid'] or ''),disabled=bool(x['disabled']),created=x['created'],lastSeen=(x['last_seen'] or 0),isSuper=is_super_uid(x['id'],c),isManager=is_manager_uid(x['id'],c),isDemo=str(x['login'] or '').startswith('demo:'),systemRole=x['role'],seconds=pu['seconds'],count=pu['count'],avatar=pu['avatar'],petType=pu['petType'])
+
 WEEK_REWARD_COINS=100
 NOTICE_KINDS=('update','adopt','reward','weekly')
 _NOTICE_TABLES_READY=False
@@ -1299,7 +1369,7 @@ def read_feedback_row(fb_id):
  return r,fbp
 
 def publish_notice_for_admin(c,u,b):
- require(u['id']==ADMIN_UID,'仅站长可发布系统更新提醒')
+ require(is_manager_uid(u['id'],c),'仅站长可发布系统更新提醒')
  title=notice_clean(b.get('title'),50) or '星屿伴读功能更新'
  content=notice_clean(b.get('content'),1200)
  require(content,'请填写本次更新或采纳的具体内容')
@@ -1391,26 +1461,36 @@ class Handler(BaseHTTPRequestHandler):
     require(authed,'聊天凭证无效')
     return self.reply(pet_chat_llm(b))
    if path in ('/api/hub/ping','/api/hub/summary','/api/hub/users','/api/feedback','/api/feedback/read','/api/feedback/mine','/api/hub/daily','/api/hub/daily/plan','/api/hub/daily/rebind-poem','/api/hub/daily/weather','/api/hub/desktop-pet','/api/hub/manager/shop','/api/hub/user-detail','/api/hub/profile','/api/hub/profile/prefs','/api/hub/shop/buy-equip','/api/hub/daily/poems','/api/hub/daily/poems/add','/api/hub/daily/checkin','/api/hub/daily/checkin-state','/api/hub/daily/dictation','/api/feedback/reply','/api/feedback/reply-read','/api/feedback/adopt-poem','/api/hub/visit/state'):
-    import sys as _sys
-    if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
-    import feedback_hub
+    feedback_hub=load_feedback_hub()
     st,obj=feedback_hub.handle_api(method,path,q,b if method=='POST' else {},self.headers.get('Cookie',''),native=True)
     if obj is not None:
      if path=='/api/feedback/adopt-poem' and method=='POST' and st==200 and isinstance(b,dict) and b.get('adopt') is not False:
       try:notify_poem_adopted(obj)
       except Exception as _ne:print('poem notice hook error:',type(_ne).__name__,flush=True)
+     if st==200 and isinstance(obj,dict):
+      if path=='/api/hub/summary':
+       with connect() as _hc:_su=self.user(_hc)
+       obj['isSuperManager']=bool(_su and is_super_uid(_su['id']))
+       obj['superManagerId']=super_uid()
+       obj['isManager']=bool(_su and is_manager_uid(_su['id']))
+      elif isinstance(obj.get('users'),list):
+       for _it in obj['users']:
+        if isinstance(_it,dict) and 'id' in _it:
+         _it['isManager']=is_manager_uid(_it['id'])
+         _it['isSuperManager']=is_super_uid(_it['id'])
+      elif isinstance(obj.get('user'),dict) and 'id' in obj['user']:
+       obj['user']['isManager']=is_manager_uid(obj['user']['id'])
+       obj['user']['isSuperManager']=is_super_uid(obj['user']['id'])
      return self.reply(obj,st)
    if path=='/api/desktop-pet' and method=='POST' and str(b.get('action') or '') in ('sync','switchBuddy'):
-    import sys as _sys_d
-    if str(ROOT) not in _sys_d.path:_sys_d.path.insert(0,str(ROOT))
-    import feedback_hub as _fh_d
+    _fh_d=load_feedback_hub()
     st_d,obj_d=_fh_d.handle_api('POST','/api/hub/desktop-pet',{},b,self.headers.get('Cookie',''),native=True)
     if obj_d is not None:return self.reply(obj_d,st_d)
    with LOCK,connect() as c:
     if method=='POST' and path!='/api/desktop-pet':user_store.begin_immediate(c)
     u=self.user(c,admin)
     if u and now()-(u['last_seen'] or 0)>15000:c.execute('UPDATE users SET last_seen=? WHERE id=?',(now(),u['id']))
-    if path=='/api/config' and method=='GET':return self.reply(dict(wechat=WXOK,wechatLocal=not WXOK))
+    if path=='/api/config' and method=='GET':return self.reply(dict(wechat=WXOK,wechatLocal=not WXOK,hubNative=True,superManagerId=super_uid()))
     if path=='/api/wechat/start' and method=='GET':
      require(WXOK,'微信登录尚未配置');state=secrets.token_urlsafe(24);c.execute('INSERT INTO oauth VALUES(?,?)',(state,now()+600000));c.commit();return self.redirect('https://open.weixin.qq.com/connect/qrconnect?'+urllib.parse.urlencode(dict(appid=WX['appid'],redirect_uri=WX['redirect_uri'],response_type='code',scope='snsapi_login',state=state))+'#wechat_redirect','fp_wx_state='+state+'; Path=/api/wechat/callback; Max-Age=600; HttpOnly; SameSite=Lax; Secure')
     if path=='/api/wechat/callback' and method=='GET':
@@ -1474,7 +1554,7 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/me' and method=='GET':
      ts=now();du=data(u)
      if farm_settle_growth(du,ts): save(c,u,du); c.commit()
-     return self.reply(dict(id=u['id'],fpid=(u['fpid'] or ''),wx=bool(u['wx_openid']),wxName=u['wx_name'] or '',name=u['name'],role=u['role'],data=du,serverNow=ts))
+     return self.reply(dict(id=u['id'],fpid=(u['fpid'] or ''),wx=bool(u['wx_openid']),wxName=u['wx_name'] or '',name=u['name'],role=u['role'],data=du,serverNow=ts,isManager=is_manager_uid(u['id'],c),isSuperManager=is_super_uid(u['id'],c),superManagerId=super_uid(c)))
     if path.startswith('/api/admin/'):
      if u['role']!='admin':return self.reply({'error':'需要管理员权限'},403)
      if path=='/api/admin/users' and method=='GET':
@@ -1490,6 +1570,72 @@ class Handler(BaseHTTPRequestHandler):
      if path=='/api/admin/password' and method=='POST':
       old=str(b.get('old',''));p=str(b.get('password',''));require(hmac.compare_digest(u['pw'],hashpw(old,u['salt'])) and 8<=len(p)<=128,'原密码错误或新密码不符合要求');s=secrets.token_hex(16);c.execute('UPDATE users SET salt=?,pw=? WHERE id=?',(s,hashpw(p,s),u['id']));c.commit();return self.reply(dict(ok=True))
     if u['role']!='user':return self.reply({'error':'请使用普通用户账号'},403)
+    if path=='/api/manager/me' and method=='GET':
+     return self.reply(dict(ok=True,isManager=is_manager_uid(u['id'],c),isSuperManager=is_super_uid(u['id'],c),superManagerId=super_uid(c)))
+    if path=='/api/manager/claim' and method=='POST':
+     if (os.environ.get('FOCUSPET_SUPER_UID') or str(CONFIG.get('super_manager_uid') or '')).strip():return self.reply({'error':'服务器已通过环境变量指定超级管理者'},403)
+     ensure_manager_tables(c)
+     if c.execute("SELECT 1 FROM app_meta WHERE key='super_uid'").fetchone():return self.reply({'error':'超级管理者已完成设置'},403)
+     expected=os.environ.get('FOCUSPET_MANAGER_CLAIM_CODE') or str(CONFIG.get('manager_claim_code') or '')
+     if not expected:return self.reply({'error':'服务器未开启认领密码，请在环境变量 FOCUSPET_MANAGER_CLAIM_CODE 中设置'},403)
+     code=str(b.get('code') or '')
+     if not code or not hmac.compare_digest(code,expected):return self.reply({'error':'认领密码不正确'},403)
+     require(not str(u['login'] or '').startswith('demo:'),'试玩账号不能设为超级管理者')
+     c.execute("INSERT OR REPLACE INTO app_meta(key,value) VALUES('super_uid',?)",(u['id'],));c.execute('DELETE FROM managers WHERE uid=?',(u['id'],));c.commit()
+     with _MGR_GUARD:_SUPER_CACHE['t']=0.0;_MANAGER_UIDS_CACHE['t']=0.0
+     return self.reply(dict(ok=True,isManager=True,isSuperManager=True,superManagerId=u['id']))
+    if path=='/api/manager/team' and method=='GET':
+     if not is_manager_uid(u['id'],c):return self.reply({'error':'仅管理者可查看管理员团队'},403)
+     ensure_manager_tables(c)
+     added={r['uid']:(r['created'] or 0) for r in c.execute('SELECT uid,created FROM managers').fetchall()}
+     ids=[super_uid(c)]+sorted([k for k in added if k!=super_uid(c)],key=lambda k:added.get(k) or 0)
+     items=[];seen=set()
+     for mid in ids:
+      if mid in seen:continue
+      seen.add(mid);x=getuser(c,mid)
+      if not x:continue
+      it=manager_brief(x,c);it['addedAt']=int(added.get(mid) or x['created']);items.append(it)
+     return self.reply(dict(ok=True,superId=super_uid(c),isSuper=is_super_uid(u['id'],c),managers=items,serverNow=now()))
+    if path=='/api/manager/lookup' and method=='POST':
+     if not is_super_uid(u['id'],c):return self.reply({'error':'仅超级管理者可查找并添加管理员'},403)
+     qs=str(b.get('query') or '').strip()[:40];require(qs,'请输入对方专属 ID、昵称或登录名')
+     clean_like=qs.replace('%','').replace('_','');like='%'+clean_like+'%'
+     rows=c.execute("SELECT * FROM users WHERE role='user' AND (fpid=? OR id=? OR lower(name)=lower(?) OR lower(login)=lower(?) OR name LIKE ? OR login LIKE ?) ORDER BY created DESC LIMIT 80",(qs,qs,qs.lower(),qs.lower(),like,like)).fetchall()
+     def _rank(x):
+      exact=x['fpid']==qs or x['id']==qs or (x['name'] or '').lower()==qs.lower() or (x['login'] or '').lower()==qs.lower()
+      return (0 if exact else 1, 0 if is_super_uid(x['id'],c) or not is_manager_uid(x['id'],c) else 1, 0 if not x['disabled'] else 1, -(x['created'] or 0))
+     rows=sorted(rows,key=_rank)[:12]
+     return self.reply(dict(ok=True,query=qs,candidates=[manager_brief(x,c) for x in rows]))
+    if path=='/api/manager/grant' and method=='POST':
+     if not is_super_uid(u['id'],c):return self.reply({'error':'仅超级管理者可添加管理员'},403)
+     tid=str(b.get('uid') or b.get('id') or '').strip();require(tid and len(tid)<=64,'缺少要添加的账号')
+     x=getuser(c,tid);require(x,'未找到该账号')
+     require(x['role']=='user','该账号为后台管理端账号，不能添加为主站管理员')
+     require(not str(x['login'] or '').startswith('demo:'),'试玩账号不能设为管理员')
+     require(not is_super_uid(x['id'],c),'该账号已是超级管理者')
+     require(not x['disabled'],'该账号当前已停用，请先恢复账号后再添加为管理员')
+     ensure_manager_tables(c);c.execute('INSERT OR IGNORE INTO managers(uid,added_by,created) VALUES(?,?,?)',(x['id'],u['id'],now()));c.commit()
+     manager_uid_set(c,fresh=True)
+     return self.reply(dict(ok=True,uid=x['id'],name=x['name'],isManager=True))
+    if path=='/api/manager/revoke' and method=='POST':
+     if not is_super_uid(u['id'],c):return self.reply({'error':'仅超级管理者可撤销管理员'},403)
+     tid=str(b.get('uid') or b.get('id') or '').strip();require(tid and len(tid)<=64,'缺少要撤销的账号')
+     x=getuser(c,tid);require(x,'未找到该账号')
+     require(not is_super_uid(x['id'],c),'超级管理者拥有最高权限，不能被撤销')
+     ensure_manager_tables(c);cur=c.execute('DELETE FROM managers WHERE uid=?',(x['id'],));c.commit()
+     manager_uid_set(c,fresh=True)
+     return self.reply(dict(ok=True,uid=x['id'],removed=bool(cur.rowcount),isManager=False))
+    if path=='/api/manager/user-toggle' and method=='POST':
+     if not is_manager_uid(u['id'],c):return self.reply({'error':'仅管理者可操作账号启停'},403)
+     tid=str(b.get('uid') or b.get('id') or '').strip();require(tid and len(tid)<=64,'缺少目标账号')
+     x=getuser(c,tid);require(x,'未找到该账号')
+     require(x['role']=='user','该账号不属于主站用户')
+     require(x['id']!=u['id'],'不能停用自己的账号')
+     if is_super_uid(x['id'],c):return self.reply({'error':'超级管理者账号不可被停用'},403)
+     if is_manager_uid(x['id'],c) and not is_super_uid(u['id'],c):return self.reply({'error':'仅超级管理者可停用或恢复其他管理员'},403)
+     nd=0 if x['disabled'] else 1
+     c.execute('UPDATE users SET disabled=? WHERE id=?',(nd,x['id']));c.execute('DELETE FROM sessions WHERE uid=?',(x['id'],));c.commit()
+     return self.reply(dict(ok=True,uid=x['id'],disabled=bool(nd)))
     if path=='/api/notices' and method=='GET':
      maybe_settle_week(c);ensure_notice_tables(c)
      if q.get('light',['0'])[0]=='1':return self.reply(notices_light_payload(c,u))
@@ -1509,7 +1655,7 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/notices/publish' and method=='POST':
      ensure_notice_tables(c);o=publish_notice_for_admin(c,u,b);return self.reply(o)
     if path=='/api/notices/poem-adopted' and method=='POST':
-     require(u['id']==ADMIN_UID,'仅站长可发布系统更新提醒')
+     require(is_manager_uid(u['id'],c),'仅站长可发布系统更新提醒')
      fid=str(b.get('id') or '').strip()[:80];require(fid,'缺少投稿编号')
      fbp=Path(os.environ.get('FOCUSPET_FEEDBACK_DB') or str(ROOT/'data'/'focuspet-feedback.sqlite3'))
      require(fbp.exists(),'反馈库暂不存在')

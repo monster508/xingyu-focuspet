@@ -16,15 +16,18 @@ let user=null,userFpid='',userWx=false,userName='',wxQuery='',wxMode='login',d=n
 let journalFilter='all',journalTag='',journalDayFilter='',journalMood='充实',journalTags=[],journalDraft='',journalDirty=false,journalHydrated=false,journalEditDay='',journalTodayDone=false,journalMeta=null,journalPosts=[],journalOffset=0,journalReqSeq=0,profileUid='',profileData=null,profileBack='journal',profileReqSeq=0;
 async function api(path,body){const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});const x=await r.json();if(!r.ok)throw Error(x.error||'请求失败');return x}
 
-/* 管理者身份与意见反馈模块：身份严格绑定账号内部 ID，服务端再次独立鉴权。 */
-const ADMIN_ACCOUNT_ID='65e3a747ff26a96eca9b',ADMIN_EMAIL_FALLBACK='bukao660bugaiming@qq.com';
+/* 管理者身份与意见反馈模块：身份由服务端统一判定并返回 isManager，服务端再次独立鉴权。 */
+let ADMIN_ACCOUNT_ID='65e3a747ff26a96eca9b',managerSuperId='65e3a747ff26a96eca9b',isManagerFlag=false,isSuperManagerFlag=false,hubNativePreferred=false;
+const ADMIN_EMAIL_FALLBACK='bukao660bugaiming@qq.com';
 let managerUnread=0,managerEmail=ADMIN_EMAIL_FALLBACK;
+let managerTeamCache=null,managerTeamLoading=false,managerTeamErr='',managerTeamSeq=0,mgTeamCandidates=null,mgTeamLookupErr='',mgTeamLookupLoading=false,mgTeamBusy=false,mgConfirmKey='',mgConfirmTimer=null;
 let mgTab='trial',mgTrial={outfit:'',head:'',background:'',bubble:''},mgTrialType=0,mgTrialInited=false,mgKind='all',mgArchived=true,mgQ='',mgCropOpen='',mgTrialNote='',mgBubbleTextIdx=0,mgEquipPetId='',mgShopBusy=false;
 let mgUserCache=null,mgUserStats=null,mgUserLoading=false,mgUserErr='',mgUserFilter='registered',mgUserSort='created',mgUserQ='',mgUserSeq=0;
 let mgFbCache=null,mgFbTotal=0,mgFbUnread=0,mgFbLoading=false,mgFbErr='',mgFbFilter='all',mgFbKind='all',mgFbSeq=0,mgReadBusy=false;
 let fbKind='idea',fbDraft={title:'',content:'',ref:'',poemAuthor:'',poemKind:'modern'},fbSubmitting=false,fbMineCache=null,fbMineLoading=false;
 const MG_QUICK_REPLIES=['感谢您的宝贵建议，我们已认真记录，会结合版本计划评估优化。','您反馈的问题已收到，我们正在核查处理，感谢耐心支持。','您的小诗已收到并进入审阅，感谢您的创作与分享。'];
-const isAdmin=()=>!!user&&user===ADMIN_ACCOUNT_ID;
+const isAdmin=()=>!!user&&(isManagerFlag||user===ADMIN_ACCOUNT_ID);
+const isSuperManager=()=>isAdmin()&&(isSuperManagerFlag||user===managerSuperId);
 const MBTI_CODES_16=['INTJ','INTP','ENTJ','ENTP','INFJ','INFP','ENFJ','ENFP','ISTJ','ISFJ','ESTJ','ESFJ','ISTP','ISFP','ESTP','ESFP'];
 const MBTI_FARMER_NAMES={INTJ:'建筑师',INTP:'逻辑学家',ENTJ:'指挥官',ENTP:'辩论家',INFJ:'提倡者',INFP:'调停者',ENFJ:'主人公',ENFP:'竞选者',ISTJ:'物流师',ISFJ:'守卫者',ESTJ:'总经理',ESFJ:'执政官',ISTP:'鉴赏家',ISFP:'探险家',ESTP:'企业家',ESFP:'表演者'};
 
@@ -579,7 +582,8 @@ async function applyUiBgValue(scope,val){
  }
 }
 
-const adminBadgeHtml=uid=>uid===ADMIN_ACCOUNT_ID?'<em class="mgr-title-badge" title="星屿伴读管理者">管理者</em>':'';
+const adminBadgeHtml=uid=>uid===(managerSuperId||ADMIN_ACCOUNT_ID)||(uid===user&&isManagerFlag)?'<em class="mgr-title-badge" title="星屿伴读管理者">管理者</em>':'';
+const mgrBadgeFor=u=>(u&&u.isManager)?'<em class="mgr-title-badge" title="星屿伴读管理者">管理者</em>':adminBadgeHtml(u&&u.id);
 const MG_KIND_LABEL={outfit:'服装',head:'头饰',background:'背景',seed:'种子',bubble:'气泡',accessory:'旧版配饰'};
 const FB_KIND_META={idea:{label:'功能构想',desc:'对功能玩法、界面布局与使用体验的建议'},model:{label:'新伙伴建模',desc:'期待加入的新伙伴形象、性格与设定构想'},ref:{label:'建模参考',desc:'提供可供建模参考的素材、风格与图稿链接'},poem:{label:'小诗投稿',desc:'呈递原创小诗，采用后收入全站共享诗库'}};
 const MG_BUBBLE_SAMPLES=['今天也一起专注学习吧！','把每一分钟，都变成看得见的成长。','这套气泡皮肤清爽耐看，陪伴每一次沉浸学习。'];
@@ -593,7 +597,7 @@ async function hubApi(path,body){
  const method=body===undefined?'GET':'POST',payload=body===undefined?undefined:JSON.stringify(body);
  const headers=body===undefined?{}:{'Content-Type':'application/json'};
  const parseRes=async r=>{let x=null;try{x=await r.json()}catch{}if(!r.ok){const err=Error(x&&x.error||'请求未能完成，请稍后再试');err.status=r.status;throw err}return x};
- if(window.FOCUSPET_FORCE_SAMEORIGIN!==true){
+ if(window.FOCUSPET_FORCE_SAMEORIGIN!==true&&!hubNativePreferred){
   let sr=null,netFail=false;
   try{sr=await fetch(hubSidecarBase()+'/api/'+path,{method,headers,body:payload,cache:'no-store',credentials:'include'})}catch{netFail=true}
   if(sr)return await parseRes(sr);
@@ -628,6 +632,7 @@ function mgFmtFocus(sec){
 }
 function mgResetState(){
  managerUnread=0;mgUserCache=null;mgUserStats=null;mgUserErr='';mgUserSeq++;mgFbCache=null;mgFbErr='';mgFbSeq++;
+ managerTeamCache=null;managerTeamErr='';managerTeamSeq++;mgTeamCandidates=null;mgTeamLookupErr='';mgConfirmKey='';clearTimeout(mgConfirmTimer);
  mgTrial={outfit:'',head:'',background:'',bubble:''};mgTrialInited=false;mgCropOpen='';mgTrialNote='';mgEquipPetId='';mgShopBusy=false;fbDraft={title:'',content:'',ref:'',poemAuthor:'',poemKind:'modern'};
  mgDailyReset();
  syncManagerUi();
@@ -635,19 +640,26 @@ function mgResetState(){
 function syncManagerUi(){
  const adm=isAdmin();
  if(!adm&&page==='manage')page='focus';
- const g=$('adminNavGroup');if(g)g.hidden=!adm;
+ const g=$('adminNavGroup');if(g){g.hidden=!adm;if(adm)g.style.removeProperty('display');else g.style.setProperty('display','none','important')}
  const hb=$('headerMgrBadge');if(hb)hb.hidden=!adm;
  const dot=$('manageUnreadDot');if(dot){dot.hidden=!adm||!managerUnread;dot.textContent=managerUnread>99?'99+':String(managerUnread)}
 }
 async function refreshManagerSummary(){
  if(!user||!d){fbReplyUnread=0;syncFbReplyDot();syncManagerUi();return}
+ const prevPage=page;
+ try{
+  const mr=await api('manager/me');
+  if(mr&&mr.superManagerId){managerSuperId=mr.superManagerId;ADMIN_ACCOUNT_ID=mr.superManagerId}
+  isManagerFlag=!!(mr&&mr.isManager);isSuperManagerFlag=!!(mr&&mr.isSuperManager);
+ }catch{}
  try{
   const r=await hubApiFresh('hub/summary');
   managerEmail=r.email||managerEmail||ADMIN_EMAIL_FALLBACK;
-  managerUnread=r.isAdmin?(r.unread||0):0;
+  managerUnread=isAdmin()&&r.isAdmin?(r.unread||0):0;
   fbReplyUnread=typeof r.replyUnread==='number'?r.replyUnread:0;
  }catch{}
  syncFbReplyDot();syncManagerUi();syncMgFbTabDot();
+ if(prevPage!==page)render();
  if(isAdmin()&&page==='manage'&&mgTab==='feedback')syncMgFbFilterBtns();
 }
 
@@ -892,14 +904,14 @@ function mgUsersDynamicHtml(){
  const rows=list.map(u=>{
   const stTag=u.disabled?'<span class="mg-status off">已停用</span>':u.isDemo?'<span class="mg-status demo">试玩账号</span>':u.systemRole!=='user'?'<span class="mg-status sys">系统账号</span>':'<span class="mg-status ok">正常</span>';
   return `<div class="mg-u-row" data-mg="openUser" data-uid="${esc(u.id)}" title="点击查看该账号的详细资料">
-   <div class="mg-u-person">${socialAvatarHtml({avatar:u.avatar,petType:u.petType},'mg-u-ava')}<div class="mg-u-pinfo"><div class="mg-u-name"><b>${esc(u.name)}</b>${adminBadgeHtml(u.id)}${u.id===user?'<span class="mg-me-tag">本人</span>':''}</div><div class="mg-u-fpid"><span>ID ${esc(u.fpid||'—')}</span>${u.fpid?`<button type="button" data-mg="copyFpid" data-id="${esc(u.fpid)}" title="复制专属 ID">复制</button>`:''}</div></div></div>
+   <div class="mg-u-person">${socialAvatarHtml({avatar:u.avatar,petType:u.petType},'mg-u-ava')}<div class="mg-u-pinfo"><div class="mg-u-name"><b>${esc(u.name)}</b>${mgrBadgeFor(u)}${u.id===user?'<span class="mg-me-tag">本人</span>':''}</div><div class="mg-u-fpid"><span>ID ${esc(u.fpid||'—')}</span>${u.fpid?`<button type="button" data-mg="copyFpid" data-id="${esc(u.fpid)}" title="复制专属 ID">复制</button>`:''}</div></div></div>
    <div class="mg-u-cell"><small class="mg-u-lab">注册时间</small><span>${mgFmtTs(u.created)}</span><em>${u.wx?'已绑定微信':'未绑定微信'}</em></div>
    <div class="mg-u-cell"><small class="mg-u-lab">最近活跃</small><span>${mgFmtAgo(u.lastSeen)}</span><em>${u.lastSeen?mgFmtTs(u.lastSeen):''}</em></div>
    <div class="mg-u-cell"><small class="mg-u-lab">累计专注</small><span>${mgFmtFocus(u.seconds)}</span><em>学习 ${u.count||0} 次 · ${u.pets||0} 位伙伴</em></div>
    <div class="mg-u-cell"><small class="mg-u-lab">账号状态</small>${stTag}<em class="mg-u-detail-hint">查看详情 →</em></div>
   </div>`;
  }).join('');
- return statsHtml+`<div class="mg-list-meta">当前显示 <b>${list.length}</b> 个账号 · 点击任意账号所在行可查看详细资料${mgUserLoading?'（正在同步最新数据…）':''}${mgUserErr?`（刷新提示：${esc(mgUserErr)}）`:''}</div><div class="panel mg-u-panel"><div class="mg-u-head"><span>用户与专属 ID</span><span>注册时间</span><span>最近活跃</span><span>累计专注</span><span>状态</span></div>${rows}</div>`;
+ return statsHtml+`<div class="mg-list-meta">当前显示 <b>${list.length}</b> 个账号 · 点击任意账号所在行可查看详细资料与账号操作${mgUserLoading?'（正在同步最新数据…）':''}${mgUserErr?`（刷新提示：${esc(mgUserErr)}）`:''}</div><div class="panel mg-u-panel"><div class="mg-u-head"><span>用户与专属 ID</span><span>注册时间</span><span>最近活跃</span><span>累计专注</span><span>状态</span></div>${rows}</div>`;
 }
 function mgUsersTabHtml(){
  const scopes=[['registered','注册用户'],['all','全部账号'],['demo','试玩账号'],['system','系统账号']];
@@ -934,6 +946,172 @@ async function loadManagerUsers(force=false){
  }
 }
 function renderMgUsersDynamic(){const el=$('mgUsersDynamic');if(el)el.innerHTML=mgUsersDynamicHtml()}
+
+/* ---------- 管理员团队：多管理员与超级管理者任免 ---------- */
+function renderMgTeamDynamic(){
+ const el=$('mgTeamDynamic');if(el)el.innerHTML=mgTeamDynamicHtml();
+ const lb=$('mgTeamLookupBox');if(lb)lb.innerHTML=mgTeamLookupHtml();
+}
+async function loadManagerTeam(force=false){
+ if(!isAdmin()||managerTeamLoading)return;
+ if(managerTeamCache&&!force){renderMgTeamDynamic();return}
+ managerTeamLoading=true;managerTeamErr='';const seq=++managerTeamSeq;
+ if(!managerTeamCache)renderMgTeamDynamic();
+ try{
+  const r=await api('manager/team');
+  if(seq!==managerTeamSeq||!isAdmin())return;
+  managerTeamCache=r;managerTeamErr='';
+  if(r.isSuper!==undefined)isSuperManagerFlag=!!r.isSuper;
+ }catch(e){
+  if(seq!==managerTeamSeq)return;
+  managerTeamErr=e.message||'管理员团队读取失败';
+ }finally{
+  if(seq===managerTeamSeq){managerTeamLoading=false;if(page==='manage'&&mgTab==='team')renderMgTeamDynamic()}
+ }
+}
+function mgTeamActionBtns(m){
+ if(!isSuperManager()||m.isSuper)return '';
+ return `<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="mg-soft-btn sm" data-mg="teamToggle" data-uid="${esc(m.id)}" data-toggle-next="${m.disabled?0:1}">${m.disabled?'恢复账号':'停用账号'}</button><button type="button" class="mg-soft-btn sm" data-mg="teamRevoke" data-uid="${esc(m.id)}">撤销管理员</button></div>`;
+}
+function mgTeamMemberRowHtml(m){
+ const stTag=m.disabled?'<span class="mg-status off">已停用</span>':'<span class="mg-status ok">正常</span>';
+ const badge=m.isSuper?'<em class="mgr-title-badge" title="最高权限管理者">超级管理者</em>':'<em class="mgr-title-badge" title="星屿伴读管理者">管理员</em>';
+ return `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:13px 16px;border-bottom:1px solid #e6eefb;background:#fff">
+  <div style="display:flex;align-items:center;gap:12px;min-width:220px">${socialAvatarHtml({avatar:m.avatar,petType:m.petType},'mg-u-ava')}<div>
+   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="color:#1f2b5c">${esc(m.name)}</b>${badge}${m.id===user?'<span class="mg-me-tag">本人</span>':''}</div>
+   <div style="font-size:12px;color:#5b6b8c;margin-top:4px">专属 ID ${esc(m.fpid||'—')} · ${m.isSuper?'拥有最高权限，可任免所有管理员':'最近活跃 '+mgFmtAgo(m.lastSeen)}</div>
+  </div></div>
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">${stTag}<button type="button" class="mg-soft-btn sm" data-mg="openUser" data-uid="${esc(m.id)}">查看详档</button>${mgTeamActionBtns(m)}</div>
+ </div>`;
+}
+function mgTeamLookupHtml(){
+ if(!isSuperManager())return '';
+ if(mgTeamLookupLoading)return '<p style="margin:10px 0 0;font-size:12.5px;color:#5b6b8c">正在查找匹配账号…</p>';
+ if(mgTeamLookupErr)return `<p style="margin:10px 0 0;font-size:12.5px;color:#1f2b5c">${esc(mgTeamLookupErr)}</p>`;
+ if(!mgTeamCandidates)return '';
+ if(!mgTeamCandidates.length)return '<p style="margin:10px 0 0;font-size:12.5px;color:#5b6b8c">没有找到匹配的账号，请核对专属 ID 或完整昵称后重试。</p>';
+ return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;margin-top:12px">${mgTeamCandidates.map(u=>{
+  const statusHtml=u.isSuper?'<span class="mg-status ok">超级管理者</span>':u.isManager?'<span class="mg-status ok">已是管理员</span>':u.disabled?'<span class="mg-status off">已停用</span>':'<span class="mg-status ok">普通用户</span>';
+  const btn=u.isSuper?'<span style="font-size:12px;color:#5b6b8c">拥有最高权限</span>':u.isManager?'<span style="font-size:12px;color:#2458a6">已拥有管理权限</span>':u.isDemo?'<span style="font-size:12px;color:#5b6b8c">试玩账号不可添加</span>':u.disabled?'<span style="font-size:12px;color:#5b6b8c">请先恢复账号</span>':`<button type="button" class="mg-blue-btn sm" data-mg="teamGrant" data-uid="${esc(u.id)}">添加为管理员</button>`;
+  return `<div style="border:1.5px solid #dbe9fb;border-radius:12px;padding:12px;background:#fff"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="color:#1f2b5c">${esc(u.name)}</b>${statusHtml}</div><div style="font-size:12px;color:#5b6b8c;margin:6px 0 10px">专属 ID ${esc(u.fpid||'—')} · 注册于 ${mgFmtTs(u.created).slice(0,10)}</div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${btn}<button type="button" class="mg-soft-btn sm" data-mg="openUser" data-uid="${esc(u.id)}">详档</button></div></div>`;
+ }).join('')}</div>`;
+}
+function mgTeamDynamicHtml(){
+ if(managerTeamLoading&&!managerTeamCache)return '<div class="panel mg-state-box">正在读取管理员团队…</div>';
+ if(managerTeamErr&&!managerTeamCache)return `<div class="panel mg-state-box"><p>${esc(managerTeamErr)}</p><button type="button" class="mg-blue-btn sm" data-mg="reloadTeam">重新读取</button></div>`;
+ const items=(managerTeamCache&&Array.isArray(managerTeamCache.managers))?managerTeamCache.managers:[];
+ const normalCnt=items.filter(x=>!x.isSuper).length;
+ return `<section class="panel" style="padding:0;overflow:hidden">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:13px 16px;border-bottom:1px solid #dbe9fb;background:#f0f7ff;flex-wrap:wrap;gap:8px">
+   <b style="color:#1f2b5c;font-size:13.5px">当前管理员名单（共 ${items.length} 位）</b>
+   <span style="font-size:12px;color:#5b6b8c">超级管理者 ${items.filter(x=>x.isSuper).length} 位 · 普通管理员 ${normalCnt} 位${managerTeamLoading?' · 正在同步…':''}</span>
+  </div>
+  ${items.length?items.map(mgTeamMemberRowHtml).join(''):'<div style="padding:20px;color:#5b6b8c">暂未读取到管理员名单。</div>'}
+ </section>`;
+}
+function mgTeamTabHtml(){
+ const sup=isSuperManager();
+ return `<section class="panel mg-toolbar-panel">
+  <div class="mg-toolbar-row" style="justify-content:space-between;align-items:flex-start">
+   <div>
+    <span class="eyebrow">${sup?'SUPER ADMIN · 最高权限':'MANAGER TEAM · 权限说明'}</span>
+    <h3 style="margin:6px 0 8px;color:#1f2b5c">管理员团队</h3>
+    <p style="margin:0;max-width:760px;font-size:13px;line-height:1.7;color:#5b6b8c">${sup?'你是本站的超级管理者，拥有最高权限。可在下方查找账号并添加为管理员，也可撤销其他管理员或停用、恢复其账号；普通管理员拥有管理中心权限，但不能添加、撤销或停用其他管理员。':'普通管理员可使用管理中心各项功能，包括商店试用、用户启停、天幕小诗预定、发布公告与意见反馈处理。添加、撤销管理员及停用管理员账号仅超级管理者可操作。'}</p>
+   </div>
+   <button type="button" class="mg-soft-btn sm" data-mg="reloadTeam">刷新团队</button>
+  </div>
+  ${sup?`<div class="mg-toolbar-row2" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+   <input id="mgTeamQ" class="mg-input" type="search" style="flex:1;min-width:220px" placeholder="输入对方专属 ID（8 位数字）、昵称或登录名查找" aria-label="查找要添加为管理员的账号">
+   <button type="button" class="mg-blue-btn" data-mg="teamLookup">查找账号</button>
+  </div><div id="mgTeamLookupBox">${mgTeamLookupHtml()}</div>`:''}
+ </section>
+ <div id="mgTeamDynamic">${mgTeamDynamicHtml()}</div>
+ <details style="margin-top:14px;padding:12px 16px;border-radius:12px;border:1.5px solid #dbe9fb;background:#fff;font-size:12.5px;color:#5b6b8c">
+  <summary style="cursor:pointer;font-weight:700;color:#1f2b5c">首次部署超级管理者认领（仅全新部署使用）</summary>
+  <p style="margin:10px 0 8px;line-height:1.7">全新服务器首次部署时，部署者在服务端环境变量 FOCUSPET_MANAGER_CLAIM_CODE 设置认领密码后，在这里输入该密码即可把当前登录账号设为超级管理者。已完成设置或已由环境变量指定时不可重复认领。</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="mgClaimCode" type="password" class="mg-input" style="flex:1;min-width:200px" placeholder="输入服务器认领密码" autocomplete="off"><button type="button" class="mg-soft-btn sm" data-mg="claimSuper">认领超级管理者</button></div>
+ </details>`;
+}
+function mgArmConfirm(btn,key,nextText){
+ if(!btn)return false;
+ if(mgConfirmKey===key){
+  mgConfirmKey='';clearTimeout(mgConfirmTimer);
+  if(btn.dataset.armOldText!==undefined){btn.textContent=btn.dataset.armOldText;btn.style.background=btn.dataset.armOldBg||'';btn.style.color=btn.dataset.armOldColor||'';delete btn.dataset.armOldText;delete btn.dataset.armOldBg;delete btn.dataset.armOldColor}
+  return true;
+ }
+ mgConfirmKey=key;
+ btn.dataset.armOldText=btn.textContent;btn.dataset.armOldBg=btn.style.background;btn.dataset.armOldColor=btn.style.color;
+ btn.textContent=nextText;btn.style.background='#232848';btn.style.color='#fff';
+ clearTimeout(mgConfirmTimer);
+ mgConfirmTimer=setTimeout(()=>{if(mgConfirmKey===key)mgConfirmKey='';try{if(btn.isConnected&&btn.dataset.armOldText!==undefined){btn.textContent=btn.dataset.armOldText;btn.style.background=btn.dataset.armOldBg||'';btn.style.color=btn.dataset.armOldColor||'';delete btn.dataset.armOldText;delete btn.dataset.armOldBg;delete btn.dataset.armOldColor}}catch{}},4500);
+ return false;
+}
+function mgAfterPermissionChange(uid){
+ loadManagerTeam(true);
+ if(mgUserCache)loadManagerUsers(true);
+ if(mgUdDlg?.open&&mgUdUid===uid)openManagerUserDetail(uid);
+}
+async function mgGrantUid(uid,btn){
+ if(!isSuperManager()||mgTeamBusy||!uid)return;
+ if(!mgArmConfirm(btn,'grant:'+uid,'确认授予管理权限？'))return;
+ mgTeamBusy=true;const qEl=$('mgTeamQ'),q=qEl?qEl.value.trim():'';
+ try{
+  await api('manager/grant',{uid});toast('已添加为管理员，对方即刻拥有管理权限');
+  if(q)await mgTeamLookup(q);
+ }catch(e){toast(e.message||'添加管理员未完成')}
+ finally{mgTeamBusy=false}
+ mgAfterPermissionChange(uid);
+}
+async function mgRevokeUid(uid,btn){
+ if(!isSuperManager()||mgTeamBusy||!uid)return;
+ if(!mgArmConfirm(btn,'revoke:'+uid,'确认撤销管理员？'))return;
+ mgTeamBusy=true;
+ try{await api('manager/revoke',{uid});toast('已撤销该账号的管理员身份')}
+ catch(e){toast(e.message||'撤销管理员未完成')}
+ finally{mgTeamBusy=false}
+ if($('mgTeamQ')&&$('mgTeamQ').value.trim())mgTeamLookup($('mgTeamQ').value.trim());
+ mgAfterPermissionChange(uid);
+}
+async function mgToggleUid(uid,btn){
+ if(!isAdmin()||mgTeamBusy||!uid)return;
+ const cur=(managerTeamCache?.managers||[]).find(x=>x.id===uid)||(mgUserCache||[]).find(x=>x.id===uid)||null;
+ const willDisable=btn&&btn.dataset&&btn.dataset.toggleNext!==undefined&&btn.dataset.toggleNext!==''?btn.dataset.toggleNext==='1':(cur?!cur.disabled:!/恢复/.test((btn&&btn.textContent)||''));
+ if(!mgArmConfirm(btn,'toggle:'+uid,willDisable?'确认停用该账号？':'确认恢复该账号？'))return;
+ mgTeamBusy=true;
+ try{
+  const r=await api('manager/user-toggle',{uid});
+  toast(r.disabled?'账号已停用，原登录状态已失效':'账号已恢复正常使用');
+ }catch(e){toast(e.message||'账号状态修改未完成')}
+ finally{mgTeamBusy=false}
+ mgAfterPermissionChange(uid);
+}
+async function mgTeamLookup(presetQ){
+ if(!isSuperManager()||mgTeamLookupLoading)return;
+ const qEl=$('mgTeamQ'),q=String(presetQ!==undefined?presetQ:(qEl?qEl.value:'')).trim();
+ if(!q){mgTeamLookupErr='请输入对方专属 ID、昵称或登录名';mgTeamCandidates=null;renderMgTeamDynamic();return}
+ mgTeamLookupLoading=true;mgTeamLookupErr='';renderMgTeamDynamic();
+ try{
+  const r=await api('manager/lookup',{query:q});
+  mgTeamCandidates=Array.isArray(r.candidates)?r.candidates:[];mgTeamLookupErr='';
+ }catch(e){
+  mgTeamCandidates=null;mgTeamLookupErr=e.message||'查找未完成，请稍后重试';
+ }finally{
+  mgTeamLookupLoading=false;renderMgTeamDynamic();
+ }
+}
+async function mgClaimSuper(){
+ const inp=$('mgClaimCode'),code=inp?inp.value:'';
+ if(!code){toast('请输入服务器认领密码');return}
+ try{
+  const r=await api('manager/claim',{code});
+  if(r.superManagerId){managerSuperId=r.superManagerId;ADMIN_ACCOUNT_ID=r.superManagerId}
+  isManagerFlag=true;isSuperManagerFlag=true;if(inp)inp.value='';
+  toast('超级管理者设置成功，你的账号已拥有最高权限');
+  syncManagerUi();render();await loadManagerTeam(true);loadManagerUsers(true);
+ }catch(e){toast(e.message||'认领未完成')}
+}
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target&&e.target.id==='mgTeamQ'){e.preventDefault();mgTeamLookup()}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target&&e.target.id==='mgClaimCode'){e.preventDefault();mgClaimSuper()}});
 function syncMgUserFilterBtns(){document.querySelectorAll('#mgUserScopeBtns [data-scope]').forEach(b=>b.classList.toggle('on',b.dataset.scope===mgUserFilter))}
 
 /* ---------- 管理者中心：意见反馈信箱 ---------- */
@@ -1048,7 +1226,7 @@ async function mgMarkRead(body){
 function managerPage(){
  if(!isAdmin())return '';
  if(!mgTrialInited){mgTrialInited=true;const t0=d?.pets?.[0]?.type;mgTrialType=approved.includes(t0)?t0:0}
- const tabs=[['trial','商店自由衣橱','shop'],['users','注册用户名录','friends'],['daily','天幕与小诗','star'],['feedback','意见反馈信箱','bubble']];
+ const tabs=[['trial','商店自由衣橱','shop'],['users','注册用户名录','friends'],['team','管理员团队','gear'],['daily','天幕与小诗','star'],['feedback','意见反馈信箱','bubble']];
  return `<div class="mg-wrap">
   <section class="panel mg-hero">
    <div class="mg-hero-l">
@@ -1059,12 +1237,13 @@ function managerPage(){
    <div class="mg-hero-r"><button type="button" class="mg-soft-btn" data-fb="open">打开意见反馈窗口</button></div>
   </section>
   <div class="mg-tabs" role="tablist">${tabs.map(([k,lab,ic])=>`<button type="button" role="tab" aria-selected="${mgTab===k}" class="mg-tab ${mgTab===k?'on':''}" data-mg="tab" data-tab="${k}">${FocusPet3D.iconImg(ic,'px')}<span>${lab}</span>${k==='feedback'&&managerUnread?`<b class="mg-tab-dot">${managerUnread>99?'99+':managerUnread}</b>`:''}</button>`).join('')}</div>
-  ${mgTab==='trial'?mgTrialTabHtml():mgTab==='users'?mgUsersTabHtml():mgTab==='daily'?mgDailyTabHtml():mgFeedbackTabHtml()}
+  ${mgTab==='trial'?mgTrialTabHtml():mgTab==='users'?mgUsersTabHtml():mgTab==='team'?mgTeamTabHtml():mgTab==='daily'?mgDailyTabHtml():mgFeedbackTabHtml()}
  </div>`;
 }
 function mountManagerPage(){
  if(!isAdmin())return;
  if(mgTab==='users'&&!mgUserCache&&!mgUserLoading)loadManagerUsers();
+ if(mgTab==='team'&&!managerTeamCache&&!managerTeamLoading)loadManagerTeam();
  if(mgTab==='feedback'&&!mgFbCache&&!mgFbLoading)loadManagerFeedback();
  if(mgTab==='daily'){if(!mgDailyData&&!mgDailyLoading)loadMgDaily();if(!mgPoemsCache)loadMgPoems()}
 }
@@ -1072,6 +1251,7 @@ function mountManagerPage(){
 /* ---------- 全体用户：意见反馈弹窗 ---------- */
 
 async function hubApiFresh(path,body){
+ if(hubNativePreferred)return hubApi(path,body);
  const method=body===undefined?'GET':'POST',payload=body===undefined?undefined:JSON.stringify(body);
  let timedOut=false;
  try{
@@ -1342,6 +1522,12 @@ document.addEventListener('click',e=>{
  if(a==='reloadUsers'){loadManagerUsers(true);return}
  if(a==='copyFpid'){copyPlainText(mg.dataset.id,'专属 ID 已复制：'+mg.dataset.id);return}
  if(a==='openUser'){openManagerUserDetail(mg.dataset.uid);return}
+ if(a==='reloadTeam'){loadManagerTeam(true);return}
+ if(a==='teamLookup'){mgTeamLookup();return}
+ if(a==='teamGrant'){mgGrantUid(mg.dataset.uid,mg);return}
+ if(a==='teamRevoke'){mgRevokeUid(mg.dataset.uid,mg);return}
+ if(a==='teamToggle'){mgToggleUid(mg.dataset.uid,mg);return}
+ if(a==='claimSuper'){mgClaimSuper();return}
  if(a==='useItem'){managerUseCardItem(mg.dataset.id);return}
  if(a==='applyTrialToPet'){managerApplyTrialToPet();return}
  if(a==='fbFilter'){mgFbFilter=mg.dataset.f;syncMgFbFilterBtns();renderMgFbDynamic();return}
@@ -1464,7 +1650,7 @@ function renderErrorCardHtml(){
 function renderErrorState(){try{const c=$('content');if(c)c.innerHTML=renderErrorCardHtml()}catch(e){console.error('renderErrorState',e)}}
 function focusFallbackHtml(){return `<div class="dashboard6">${renderErrorCardHtml()}</div>`}
 
-async function loadMe(){const x=await api('me');if(x.role==='admin'){await api('logout',{});$('app').hidden=true;$('auth').hidden=false;$('authError').textContent='管理端与用户端已分开，请在这里登录普通用户账号。';return}if(user!==x.id)resetAccountScope();setRegister(false);user=x.id;userFpid=x.fpid||'';userWx=!!x.wx;userName=x.name;shopPreview='';shopOwned=false;trial={};shopPet='';shopCategory='服装';mgResetState();d=x.data;sanitizeClientData();serverOffset=x.serverNow-Date.now();safeRun('hydrateHub',()=>hydrateDailyHub());safeRun('dayBg',()=>applyDailyPageBg());
+async function loadMe(){const x=await api('me');if(x.role==='admin'){isManagerFlag=false;isSuperManagerFlag=false;await api('logout',{});$('app').hidden=true;$('auth').hidden=false;$('authError').textContent='管理端与用户端已分开，请在这里登录普通用户账号。';return}if(user!==x.id)resetAccountScope();setRegister(false);user=x.id;isManagerFlag=!!x.isManager;isSuperManagerFlag=!!x.isSuperManager;if(x.superManagerId){managerSuperId=x.superManagerId;ADMIN_ACCOUNT_ID=x.superManagerId}userFpid=x.fpid||'';userWx=!!x.wx;userName=x.name;shopPreview='';shopOwned=false;trial={};shopPet='';shopCategory='服装';mgResetState();d=x.data;sanitizeClientData();serverOffset=x.serverNow-Date.now();safeRun('hydrateHub',()=>hydrateDailyHub());safeRun('dayBg',()=>applyDailyPageBg());
  refreshManagerSummary();rebindTried=new Set();$('auth').hidden=true;$('app').hidden=false;$('greeting').textContent=`你好，${x.name}！`;$('avatar').textContent=(x.name&&x.name[0])||'萌';updateDateLabel();{const sp=new URLSearchParams(location.search),qp=sp.get('page');if(qp==='profile'&&sp.get('uid')){profileUid=sp.get('uid');page='profile'}else page=['tasks','journal','farm','shop','room','dex','stats'].includes(qp)?qp:'focus'}choice=d.active?.choice||safePets()[0]?.id||'new:0';safeRun('loadMe:mgrSummary',()=>refreshManagerSummary());safeRun('loadMe:initWeather',()=>initWeatherForUser());try{render()}catch(e){window.__renderCatchErrors=(window.__renderCatchErrors||0)+1;console.error('loadMe render',e);renderErrorState()}safeRun('loadMe:tick',()=>tick());safeRun('loadMe:dailyHub',()=>loadDailyHub());safeRun('loadMe:intro',()=>scheduleIntroAutoShow())}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9), dateKey=(t=Date.now())=>{const a=new Date(t);return `${a.getFullYear()}-${a.getMonth()+1}-${a.getDate()}`}, duration=s=>`${Math.floor(s/60)} 分 ${Math.floor(s%60)} 秒`, total=()=>validRecords().reduce((a,r)=>a+(Number(r.seconds)||0),0), today=()=>validRecords().filter(r=>dateKey(r.end)===dateKey()).reduce((a,r)=>a+(Number(r.seconds)||0),0), unlocked=i=>!species[i].legacy&&total()>=species[i].min*60&&validRecords().length>=species[i].n;
 const stage=s=>thresholds.reduce((a,v,i)=>s>=v?i:a,0),  clock=s=>{s=Math.max(0,Math.floor(s));return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(x=>String(x).padStart(2,'0')).slice(s>=3600?0:1).join(':')};
@@ -1490,8 +1676,8 @@ $('demo').onclick=()=>run(async()=>{await api('demo',{});await loadMe()});
 let wxOfficial=false;
 $('wechat').onclick=async()=>{try{const c=await api('config');if(c.wechat){location.href='/api/wechat/start';return}}catch{}openWxSetupModal()};
 function updateWxLoginHint(){const el=$('wxLoginHint');if(!el)return;el.textContent=wxOfficial?'已接入微信开放平台官方扫码':''}
-api('config').then(c=>{wxOfficial=!!c.wechat;updateWxLoginHint()}).catch(()=>{updateWxLoginHint()});
-$('logout').onclick=()=>run(async()=>{try{await api('logout',{})}catch{}resetAccountScope();setRegister(false);user=null;d=null;dailyHub=null;fbReplyUnread=0;applyDailyPageBg();applyBubbleDensity();if(typeof syncFbReplyDot==='function')syncFbReplyDot();$('app').hidden=true;$('auth').hidden=false;$('password').value='';$('confirmPass').value=''});
+api('config').then(c=>{wxOfficial=!!c.wechat;hubNativePreferred=!!c.hubNative;if(c.superManagerId)managerSuperId=c.superManagerId;updateWxLoginHint()}).catch(()=>{updateWxLoginHint()});
+$('logout').onclick=()=>run(async()=>{try{await api('logout',{})}catch{}resetAccountScope();setRegister(false);user=null;isManagerFlag=false;isSuperManagerFlag=false;managerTeamCache=null;mgTeamCandidates=null;d=null;dailyHub=null;fbReplyUnread=0;applyDailyPageBg();applyBubbleDensity();if(typeof syncFbReplyDot==='function')syncFbReplyDot();$('app').hidden=true;$('auth').hidden=false;$('password').value='';$('confirmPass').value=''});
 function elapsed(a=d.active){return a?Math.max(0,Math.floor(a.elapsed+(a.started?(Date.now()+serverOffset-a.started)/1000:0))):0}
 function selected(){const c=String(d.active?.choice||choice||'new:0'),pets=safePets();const pet=pets.find(p=>p.id===c);if(pet)return pet;const idx=Number(c.split(':')[1])||0;const sp=species[idx]||species[0]||{name:'学习伙伴'};return{type:idx,seconds:0,name:sp.name}}
 function header(){
@@ -6733,6 +6919,9 @@ function ensureMgUserDialog(){
    if(a==='close')mgUdDlg.close();
    else if(a==='retry'&&mgUdUid)openManagerUserDetail(mgUdUid,true);
    else if(a==='copyFpid'&&b.dataset.fpid)copyPlainText(b.dataset.fpid,'专属 ID 已复制：'+b.dataset.fpid);
+   else if(a==='grantUser'&&mgUdUid)mgGrantUid(mgUdUid,b);
+   else if(a==='revokeUser'&&mgUdUid)mgRevokeUid(mgUdUid,b);
+   else if(a==='toggleUser'&&mgUdUid)mgToggleUid(mgUdUid,b);
    return;
   }
   if(e.target===mgUdDlg){const r=mgUdDlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)mgUdDlg.close()}
@@ -6761,7 +6950,7 @@ function renderManagerUserDetail(dlg,r){
  const itemName=id=>{const z=shopItems.find(x=>x.id===id);return z?z.name:(id==='default'?'初始背景':id)};
  const chips=list=>list.map(x=>`<span class="mg-ud-chip">${esc(x)}</span>`).join('');
  const tagArea=profileTagAreaHtml(pi,false)||'<span class="mg-ud-no-tag">该账号尚未设置公开身份标签</span>';
- const statusKind=u.isManager?'管理者本人':(u.isDemo?'试玩体验账号':'注册用户');
+ const statusKind=u.isSuperManager?'超级管理者':(u.isManager?'管理员':(u.isDemo?'试玩体验账号':'注册用户'));
  const invHtml=inv.length?(inv.length<=24
   ?`<div class="mg-ud-chips">${chips(inv.map(itemName))}</div>`
   :`<details class="mg-ud-details"><summary>展开查阅全部衣橱库存（共 ${inv.length} 件）</summary><div class="mg-ud-chips">${chips(inv.map(itemName))}</div></details>`):'<p class="mg-ud-empty">该账号衣橱库存中暂无已购单品。</p>';
@@ -6783,7 +6972,7 @@ function renderManagerUserDetail(dlg,r){
   <div class="mg-ud-hero">
    ${socialAvatarHtml({avatar:u.avatar,petType:u.petType},'mg-ud-ava')}
    <div class="mg-ud-hero-main">
-    <div class="mg-ud-name-row"><h4>${esc(u.name)}</h4>${adminBadgeHtml(u.id)}<span class="mg-ud-pill ${u.disabled?'off':''}">${esc(statusKind)} · ${u.disabled?'已停用':'状态正常'}</span></div>
+    <div class="mg-ud-name-row"><h4>${esc(u.name)}</h4>${mgrBadgeFor(u)}<span class="mg-ud-pill ${u.disabled?'off':''}">${esc(statusKind)} · ${u.disabled?'已停用':'状态正常'}</span></div>
     <div class="mg-ud-tags">${tagArea}</div>
     <p class="mg-ud-bio">${u.bio?esc(u.bio):'该账号暂未填写个性签名。'}</p>
     <div class="mg-ud-id-row"><span>专属 ID：<b>${esc(u.fpid||'—')}</b></span>${u.fpid?`<button type="button" class="mg-soft-btn sm" data-mgud="copyFpid" data-fpid="${esc(u.fpid)}">复制 ID</button>`:''}</div>
@@ -6816,7 +7005,17 @@ function renderManagerUserDetail(dlg,r){
    <div class="mg-ud-seeds">${seeds.length?chips(seeds):'<span class="mg-ud-no-tag">种子袋中暂无种子存货</span>'}</div>
   </section>
   <section class="mg-ud-sec"><h5>意见反馈记录（最近 ${Math.min(30,fbs.length)} 条）</h5><div class="mg-ud-fbs">${fbHtml}</div></section>
-  <div class="mg-ud-foot"><button type="button" class="mg-blue-btn" data-mgud="close">关闭窗口</button></div>
+  <div class="mg-ud-foot" style="gap:8px;flex-wrap:wrap"><button type="button" class="mg-blue-btn" data-mgud="close">关闭窗口</button>${(()=>{
+   const btns=[],isTargetSuper=!!u.isSuperManager||u.id===managerSuperId;
+   if(isAdmin()&&u.systemRole==='user'&&!u.isDemo&&!isTargetSuper){
+    if(isSuperManager()){
+     if(u.isManager)btns.push('<button type="button" class="mg-soft-btn" data-mgud="revokeUser">撤销管理员</button>');
+     else if(!u.disabled)btns.push('<button type="button" class="mg-soft-btn" data-mgud="grantUser">设为管理员</button>');
+    }
+    if(u.id!==user&&(!u.isManager||isSuperManager()))btns.push(`<button type="button" class="${u.disabled?'mg-blue-btn':'mg-soft-btn'}" data-mgud="toggleUser" data-toggle-next="${u.disabled?0:1}">${u.disabled?'恢复账号使用':'停用该账号'}</button>`);
+   }
+   return btns.join('');
+  })()}</div>
  </div>`;
 }
 
