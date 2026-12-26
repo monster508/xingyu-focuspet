@@ -2546,9 +2546,191 @@ function tasks(){
  <div class="plan-toolbar"><div class="plan-date-caption"><span class="pdc-ic">${pxArtSvg('clock')}</span><div><small>当前打卡日期</small><b>${esc(dateLabel)}</b></div></div><div class="plan-toolbar-actions"><button type="button" class="primary" data-action="planAddItem">＋ 新增安排</button>${plans.length?`<label>切换规划<select id="planSelect">${plans.map(p=>`<option value="${esc(p.id)}" ${p.id===plan?.id?'selected':''}>${esc(p.title)}（${p.items.length}项）</option>`).join('')}</select></label>${plan?`<button type="button" class="link" data-action="planDelete" data-value="${esc(plan.id)}">删除这份规划</button>`:''}`:''}</div></div>
  ${plan?planBoardHtml(plan):`<div class="panel plan-empty plan-empty-v2"><div class="plan-empty-icon">${pxArtSvg('task')}</div><h3>当前还没有启用的规划</h3><p>可从上方 8 套模版中挑选一套「一键使用」，也可以导入自己的文件，或直接新建第一份安排。</p><div class="actions plan-empty-btns"><button type="button" class="primary" data-action="planAddItem">＋ 从零新增第一项安排</button><button type="button" class="outline" data-action="planUseTemplate" data-value="exam-sprint">试试「期末冲刺规划」</button></div></div>`}`;
 }
+/* T43_UI_THEME_START */
+const UI_THEME_STORE_KEY='fpUiThemeColor';
+const UI_THEME_DEFAULT='#3f7fd9';
+const UI_THEME_RAINBOW='conic-gradient(from 0deg,#e05252,#e69a2e,#d9c53a,#46ad64,#3d95dd,#8458d6,#c84fa8,#e05252)';
+const UI_THEME_PRESETS=[
+  {hex:'#3f7fd9',name:'经典蓝白'},
+  {hex:'#2b5fb3',name:'深海蓝'},
+  {hex:'#1d8fc4',name:'晴空蓝'},
+  {hex:'#1c9a8c',name:'松石青'},
+  {hex:'#2e9e66',name:'翡翠绿'},
+  {hex:'#528b38',name:'森野绿'},
+  {hex:'#c79618',name:'琥珀黄'},
+  {hex:'#d9742b',name:'暖橙'},
+  {hex:'#d4564b',name:'珊瑚红'},
+  {hex:'#c93b62',name:'莓果红'},
+  {hex:'#d1659c',name:'樱花粉'},
+  {hex:'#a64ab5',name:'紫藤'},
+  {hex:'#8452d6',name:'葡萄紫'},
+  {hex:'#6a63d8',name:'靛青紫'},
+  {hex:'#5d718f',name:'岩石灰蓝'}
+];
+const UI_THEME_VAR_NAMES=['--ut-accent','--ut-deep','--ut-on-accent','--ut-ink','--ut-ice','--ut-ice2','--ut-ice3','--ut-soft','--ut-line','--ut-line-strong','--ut-shadow'];
+let uiThemeOrigMetaColor=null;
+function normUiThemeHex(v){
+  let s=String(v==null?'':v).trim().toLowerCase();
+  if(!s)return null;
+  if(s.charAt(0)!=='#')s='#'+s;
+  if(/^#[0-9a-f]{3}$/.test(s))s='#'+s[1]+s[1]+s[2]+s[2]+s[3]+s[3];
+  return /^#[0-9a-f]{6}$/.test(s)?s:null;
+}
+function uiThemeRgb(hex){return [parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];}
+function uiThemeHexStr(rgb){return '#'+rgb.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');}
+function uiThemeMixW(hex,t){const c=uiThemeRgb(hex);return uiThemeHexStr([c[0]+(255-c[0])*t,c[1]+(255-c[1])*t,c[2]+(255-c[2])*t]);}
+function uiThemeMixK(hex,t){const c=uiThemeRgb(hex);return uiThemeHexStr([c[0]*(1-t),c[1]*(1-t),c[2]*(1-t)]);}
+function uiThemeLum(hex){
+  const f=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};
+  const c=uiThemeRgb(hex);
+  return 0.2126*f(c[0])+0.7152*f(c[1])+0.0722*f(c[2]);
+}
+function uiThemeContrast(a,b){
+  const la=uiThemeLum(a),lb=uiThemeLum(b);
+  return (Math.max(la,lb)+0.05)/(Math.min(la,lb)+0.05);
+}
+function uiThemePalette(hex){
+  const onAccent=uiThemeContrast(hex,'#ffffff')>=uiThemeContrast(hex,'#1f2b5c')?'#ffffff':'#1f2b5c';
+  const deep=onAccent==='#ffffff'?uiThemeMixK(hex,0.16):uiThemeMixW(hex,0.14);
+  let ink=hex;
+  for(let i=0;i<50&&uiThemeLum(ink)>0.14;i++)ink=uiThemeMixK(ink,0.08);
+  const c=uiThemeRgb(hex);
+  return {
+    '--ut-accent':hex,'--ut-deep':deep,'--ut-on-accent':onAccent,'--ut-ink':ink,
+    '--ut-ice':uiThemeMixW(hex,0.92),'--ut-ice2':uiThemeMixW(hex,0.88),'--ut-ice3':uiThemeMixW(hex,0.82),
+    '--ut-soft':uiThemeMixW(hex,0.74),'--ut-line':uiThemeMixW(hex,0.62),'--ut-line-strong':uiThemeMixW(hex,0.35),
+    '--ut-shadow':`rgba(${c[0]},${c[1]},${c[2]},0.2)`
+  };
+}
+function uiThemeCurrentHex(){
+  let raw='';
+  try{raw=localStorage.getItem(UI_THEME_STORE_KEY)||'';}catch(e){}
+  return normUiThemeHex(raw)||UI_THEME_DEFAULT;
+}
+function uiThemeLabelFor(hex){
+  if(hex===UI_THEME_DEFAULT)return '经典蓝白（默认）';
+  const p=UI_THEME_PRESETS.find(x=>x.hex===hex);
+  return p?p.name:'自定义颜色';
+}
+function applyUiThemeColor(hex){
+  const norm=normUiThemeHex(hex)||UI_THEME_DEFAULT;
+  const root=document.documentElement;
+  for(const k of UI_THEME_VAR_NAMES)root.style.removeProperty(k);
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(meta){
+    if(uiThemeOrigMetaColor===null)uiThemeOrigMetaColor=meta.getAttribute('content')||'#eef6ff';
+    if(norm===UI_THEME_DEFAULT)meta.setAttribute('content',uiThemeOrigMetaColor);
+  }
+  if(norm===UI_THEME_DEFAULT){
+    root.removeAttribute('data-ui-theme');
+  }else{
+    const p=uiThemePalette(norm);
+    for(const k of Object.keys(p))root.style.setProperty(k,p[k]);
+    root.setAttribute('data-ui-theme',norm);
+    if(meta)meta.setAttribute('content',p['--ut-ice']);
+  }
+  return norm;
+}
+function syncUiThemePickerDom(){
+  const card=document.querySelector('.set-theme-card');
+  const cur=uiThemeCurrentHex();
+  const isCustom=!UI_THEME_PRESETS.some(p=>p.hex===cur);
+  if(card){
+    card.querySelectorAll('[data-ui-theme-pick]').forEach(btn=>{
+      const on=(btn.getAttribute('data-ui-theme-pick')||'').toLowerCase()===cur;
+      btn.classList.toggle('on',on);
+      btn.setAttribute('aria-pressed',on?'true':'false');
+    });
+    const wrap=document.getElementById('uiThemeCustomWrap');
+    if(wrap){wrap.classList.toggle('on',isCustom);wrap.setAttribute('data-custom-active',isCustom?'1':'0');}
+    const fill=document.getElementById('uiThemeCustomFill');
+    if(fill)fill.style.background=isCustom?cur:UI_THEME_RAINBOW;
+    const sw=document.getElementById('uiThemeCurSwatch');
+    if(sw)sw.style.background=cur;
+    const lbl=document.getElementById('uiThemeCurLabel');
+    if(lbl)lbl.textContent='当前：'+uiThemeLabelFor(cur);
+  }
+  const ci=document.getElementById('uiThemeCustomColor');
+  if(ci&&ci.value.toLowerCase()!==cur)ci.value=cur;
+  const hi=document.getElementById('uiThemeHexInput');
+  if(hi){
+    if(document.activeElement!==hi)hi.value=cur;
+    hi.removeAttribute('aria-invalid');
+  }
+}
+function setUiThemeColor(hex,hintText){
+  const norm=normUiThemeHex(hex);
+  if(!norm)return false;
+  try{localStorage.setItem(UI_THEME_STORE_KEY,norm);}catch(e){}
+  applyUiThemeColor(norm);
+  syncUiThemePickerDom();
+  const hint=document.getElementById('uiThemeHint');
+  if(hint&&hintText)hint.textContent=hintText;
+  return true;
+}
+function applyUiThemeHexInput(){
+  const hi=document.getElementById('uiThemeHexInput');
+  if(!hi)return;
+  const norm=normUiThemeHex(hi.value);
+  if(!norm){
+    hi.setAttribute('aria-invalid','true');
+    const hint=document.getElementById('uiThemeHint');
+    if(hint)hint.textContent='色值格式不正确，请输入 6 位十六进制颜色（如 #3f7fd9），支持 3 位简写';
+    return;
+  }
+  setUiThemeColor(norm,'已应用自定义色值并保存在本机浏览器');
+}
+function uiThemeCardHtml(){
+  const cur=uiThemeCurrentHex();
+  const isCustom=!UI_THEME_PRESETS.some(p=>p.hex===cur);
+  const presetsHtml=UI_THEME_PRESETS.map(p=>{
+    const on=p.hex===cur;
+    const bot=uiThemeMixW(p.hex,0.70);
+    return `<button type="button" class="ut-swatch${on?' on':''}" data-ui-theme-pick="${p.hex}" aria-pressed="${on?'true':'false'}" aria-label="主题色 ${p.name}" title="${p.name} ${p.hex}" style="--sw-top:${p.hex};--sw-bot:${bot}"><span class="ut-swatch-tick" aria-hidden="true">✓</span></button>`;
+  }).join('');
+  return `<div class="panel set-card set-theme-card">
+    <div class="set-head ut-head"><span class="set-badge ut-head-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c3.8 4.8 6 7.9 6 10.8a6 6 0 0 1-12 0c0-2.9 2.2-6 6-10.8z"/><path d="M9 14.5a3 3 0 0 0 3 3"/></svg></span><div><h3>主题颜色</h3><small>像 Edge 外观颜色一样，为全站界面选一款主题色</small></div><button type="button" class="outline ut-reset-btn" data-ui-theme-reset="1">还原默认值</button></div>
+    <p class="set-desc ut-desc">点击圆色板或打开自定义取色，侧栏、主按钮、选中标签、进度条与焦点高亮会立即同步换色。颜色保存在本机浏览器，刷新后依然生效。</p>
+    <div class="ut-swatch-row" role="group" aria-label="预设主题色与自定义颜色">${presetsHtml}<div class="ut-custom-wrap"><div class="ut-swatch ut-swatch-custom${isCustom?' on':''}" id="uiThemeCustomWrap" role="group" aria-label="自定义主题颜色" title="自定义颜色"><span class="ut-custom-fill" id="uiThemeCustomFill" style="background:${isCustom?cur:UI_THEME_RAINBOW}"></span><span class="ut-custom-pipette" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1f2b5c" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7l4 4M11.5 8.5l-6 6L4.5 19l4.5-1 6-6M15 5l2-2 4 4-2 2"/></svg></span><input type="color" id="uiThemeCustomColor" value="${cur}" aria-label="打开系统取色器选择自定义颜色"></div><span class="ut-custom-cap">自定义</span></div></div>
+    <div class="ut-custom-bar"><span class="ut-cur-swatch" id="uiThemeCurSwatch" style="background:${cur}"></span><input type="text" id="uiThemeHexInput" class="ut-hex-input" value="${cur}" maxlength="7" spellcheck="false" autocomplete="off" aria-label="十六进制颜色值"><button type="button" class="primary ut-apply-hex" data-ui-theme-hex-apply="1">应用色值</button><span class="ut-cur-label" id="uiThemeCurLabel">当前：${uiThemeLabelFor(cur)}</span></div>
+    <div class="ut-hint" id="uiThemeHint">保存在本机浏览器，刷新后依然生效</div>
+    <div class="ut-preview" aria-label="主题效果预览">
+      <div class="ut-pv-caption">外观预览 · 与全站实时同步</div>
+      <div class="ut-pv-win">
+        <div class="ut-pv-tabs"><span class="ut-pv-tab on"><i></i>星屿伴读</span><span class="ut-pv-tab">学习农场</span><b class="ut-pv-plus">+</b></div>
+        <div class="ut-pv-bar"><span class="ut-pv-arrows">‹ ›</span><span class="ut-pv-url">星屿伴读 · 主题配色预览</span><span class="ut-pv-dots">•••</span></div>
+        <div class="ut-pv-body"><div class="ut-pv-side"><div class="ut-pv-navit on"></div><div class="ut-pv-navit"></div><div class="ut-pv-navit"></div><div class="ut-pv-navit"></div></div><div class="ut-pv-main"><div class="ut-pv-title-row"><b>今日学习概览</b><span class="ut-pv-badge">主题色</span></div><div class="ut-pv-track"><i></i></div><div class="ut-pv-btns"><span class="ut-pv-p">主要按钮</span><span class="ut-pv-s">次要按钮</span><span class="ut-pv-tag">选中标签</span></div></div></div>
+      </div>
+    </div>
+  </div>`;
+}
+if(!window.__uiThemeBound){
+  window.__uiThemeBound=true;
+  document.addEventListener('click',e=>{
+    const el=e.target&&e.target.closest?e.target:null;
+    if(!el)return;
+    const pick=el.closest('[data-ui-theme-pick]');
+    if(pick){setUiThemeColor(pick.getAttribute('data-ui-theme-pick'),'已应用主题色并保存在本机浏览器');return;}
+    if(el.closest('[data-ui-theme-reset]')){setUiThemeColor(UI_THEME_DEFAULT,'已还原默认蓝白主题');return;}
+    if(el.closest('[data-ui-theme-hex-apply]')){applyUiThemeHexInput();return;}
+  });
+  document.addEventListener('input',e=>{
+    const t=e.target;
+    if(t&&t.id==='uiThemeCustomColor'&&t.value)setUiThemeColor(t.value,'已应用自定义颜色并保存在本机浏览器');
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Enter'&&e.target&&e.target.id==='uiThemeHexInput'){e.preventDefault();applyUiThemeHexInput();}
+  });
+  window.addEventListener('storage',e=>{
+    if(e.key===UI_THEME_STORE_KEY||e.key===null){applyUiThemeColor(uiThemeCurrentHex());syncUiThemePickerDom();}
+  });
+}
+applyUiThemeColor(uiThemeCurrentHex());
+/* T43_UI_THEME_END */
+
 function settings(){
  const todayMin=Math.floor(today()/60),goalPct=Math.max(0,Math.min(100,Math.round(todayMin/Math.max(1,d.goal)*100))),bgOn=dailyPageBgOn(),bgId=dailyPageBgSceneId(),bOff=bubbleDensityMode()==='off';
- return `<div class="settings-page"><section class="settings-hero"><div class="sh-main"><span class="eyebrow">MY COZY HOME · 家园管理</span><h2>设置与数据</h2><p>你的家园，由你掌管。调整学习节奏、隐私与背景偏好，萌宠陪你按舒服的节奏进步。</p><div class="sh-tags"><span>0 广告</span><span>无充值</span><span>自动云端保存</span></div></div><div class="sh-goal"><div class="sh-goal-head"><span>今日目标进度</span><b>${todayMin} / ${d.goal} 分钟</b></div><div class="sh-bar"><i style="width:${goalPct}%"></i></div><small>${goalPct>=100?'今日目标已达成，继续保持节奏':('已完成 '+goalPct+'%，再专注 '+Math.max(0,d.goal-todayMin)+' 分钟即可达成')}</small></div></section><div class="settings-grid">
+ return `<div class="settings-page"><section class="settings-hero"><div class="sh-main"><span class="eyebrow">MY COZY HOME · 家园管理</span><h2>设置与数据</h2><p>你的家园，由你掌管。调整学习节奏、隐私与背景偏好，萌宠陪你按舒服的节奏进步。</p><div class="sh-tags"><span>0 广告</span><span>无充值</span><span>自动云端保存</span></div></div><div class="sh-goal"><div class="sh-goal-head"><span>今日目标进度</span><b>${todayMin} / ${d.goal} 分钟</b></div><div class="sh-bar"><i style="width:${goalPct}%"></i></div><small>${goalPct>=100?'今日目标已达成，继续保持节奏':('已完成 '+goalPct+'%，再专注 '+Math.max(0,d.goal-todayMin)+' 分钟即可达成')}</small></div></section><div class="settings-grid">${uiThemeCardHtml()}
 <div class="panel set-card set-goal"><div class="set-head"><span class="set-badge sb-mint">${FocusPet3D.iconImg('clock')}</span><div><h3>每日目标</h3><small>设定舒服的学习节奏</small></div></div><p class="set-desc">每天累计专注达到目标，学习每 15 分钟还会掉落农场种子。</p><div class="goal-row"><label class="goal-input" for="goal"><input id="goal" type="number" min="1" max="1440" value="${d.goal}"><span>分钟</span></label><button class="primary goal-btn" data-action="goal">保存目标</button></div><div class="goal-presets"><span>快捷填入：</span><button type="button" onclick="document.getElementById('goal').value=30">30 分</button><button type="button" onclick="document.getElementById('goal').value=60">60 分</button><button type="button" onclick="document.getElementById('goal').value=90">90 分</button><button type="button" onclick="document.getElementById('goal').value=120">120 分</button></div></div>
 <div class="panel set-card set-privacy"><div class="set-head"><span class="set-badge sb-lav">${FocusPet3D.iconImg('lock')}</span><div><h3>隐私与社交</h3><small>决定谁可以看到你</small></div><em class="set-state ${d.public?'on':'off'}">${d.public?'公开中':'私密中'}</em></div><p class="set-desc">关闭后，其他用户的排行和搜索不再展示你，好友也不能拜访。管理员仍可查看学习进度。</p><label class="privacy-switch" for="visibility"><span><b>公开排行及好友拜访</b><small>${d.public?'好友现在可以来你的农场浇水互动':'仅自己与管理员可见学习数据'}</small></span><span class="sw-track"><input id="visibility" type="checkbox" ${d.public?'checked':''}><i></i></span></label></div>
 <div class="panel set-card set-daily-bg"><div class="set-head"><span class="set-badge sb-sky">${FocusPet3D.iconImg('chart')}</span><div><h3>界面与舞台背景</h3><small>界面像素背景与伙伴舞台来源</small></div><em class="set-state ${bgOn?'on':'off'}">${bgOn?'已开启':'已关闭'}</em></div><div class="set-dpb-preview"><canvas class="set-bg-live-canvas" data-live-scene="${esc(bgId)}" aria-hidden="true"></canvas><span>本页背景 · ${esc(bgOn?uiBgSceneLabel(uiBgRawValue('settings')):'经典浅色')}</span></div><p class="set-desc">界面背景可在商店「背景」页按全部界面或单个页面应用；伙伴舞台可选择展示已装备背景或今日天幕。</p><div class="set-dpb-actions"><button type="button" class="${bgOn?'outline':'primary'}" data-action="dailyPageBgToggle">${bgOn?'关闭本页像素背景':'开启本页像素背景'}</button></div><div class="set-dpb-actions set-bg-quick-row"><button type="button" class="outline" data-action="uiBgQuick" data-value="daily">全部跟随今日天幕</button><button type="button" class="outline" data-action="uiBgQuick" data-value="off">全部关闭界面背景</button><button type="button" class="outline" data-page="shop">去商店按页挑选</button></div><div class="ds-mode-seg set-stage-mode-seg" role="group" aria-label="伙伴舞台背景来源"><button type="button" class="${stageBgMode()==='daily'?'on':''}" data-daily="mode" data-mode="daily">舞台：每日天幕</button><button type="button" class="${stageBgMode()==='shop'?'on':''}" data-daily="mode" data-mode="shop">舞台：我的背景</button></div></div>
