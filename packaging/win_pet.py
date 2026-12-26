@@ -581,9 +581,9 @@ class DesktopCatWindow:
             self.frame_idx = 0
         imgs = self.photos.get(pose) or self.photos.get("idle") or []
         if imgs:
+            self.label.configure(image=imgs[self.frame_idx % len(imgs)], bg=self.bg)
+            self.label.image = imgs[self.frame_idx % len(imgs)]
             self.frame_idx = (self.frame_idx + 1) % len(imgs)
-            self.label.configure(image=imgs[self.frame_idx], bg=self.bg)
-            self.label.image = imgs[self.frame_idx]
             self.root.geometry(f"{self.size}x{self.size}")
         else:
             self.label.configure(text="伙伴", fg=COLOR_NAVY, font=("Microsoft YaHei UI", 14))

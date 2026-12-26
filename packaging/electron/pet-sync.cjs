@@ -196,9 +196,19 @@ async function syncCloudPetOnce({ origin, cookieToken, cacheDir, concurrency = 4
     downloaded += 1;
   });
 
-  atomicWriteFileSync(path.join(cacheDir, 'pet-session-cookie'), Buffer.from(ck, 'utf8'), 0o600);
+  const ckPath = path.join(cacheDir, 'pet-session-cookie');
+  let prevCk = null;
+  try { prevCk = fs.readFileSync(ckPath, 'utf8'); } catch {}
+  if (prevCk !== ck) {
+    atomicWriteFileSync(ckPath, Buffer.from(ck, 'utf8'), 0o600);
+  }
   const localState = Object.assign({}, st, { frameDir: localDir });
-  atomicWriteJsonSync(path.join(cacheDir, 'desktop-pet-live.json'), localState, 0o600);
+  const stPath = path.join(cacheDir, 'desktop-pet-live.json');
+  const nextJson = JSON.stringify(localState);
+  const prevJson = readJsonSafe(stPath, null);
+  if (prevJson === null || JSON.stringify(prevJson) !== nextJson) {
+    atomicWriteJsonSync(stPath, localState, 0o600);
+  }
   return { uid: st.uid || '', lookKey: st.lookKey || '', frameDir: localDir, downloaded, cached, state: localState };
 }
 
