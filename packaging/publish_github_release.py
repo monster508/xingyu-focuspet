@@ -373,7 +373,7 @@ def build_readme(tag, repo_html_url, issues_url, release_html_url, dl_rows, sha_
 
 打开软件后，它会自动在本机 `127.0.0.1` 的随机端口启动内置后端并直接进入星屿伴读界面，**不会弹出填写服务器地址的页面**。
 
-1. 在登录页点 **「立即注册」**，用「用户名 + 密码」注册账号：
+1. 在登录页点 **「立即注册」**，填写用户名、密码与确认密码，再点 **「注册并进入」**：
    - 用户名：2 至 24 个字符，不能包含冒号 `:`；
    - 密码：6 至 128 位，必须同时包含字母和数字。
 2. **这台电脑上第一个用「用户名 + 密码」注册的普通账号，会自动成为这台电脑的超级管理者**：顶栏显示「管理者」徽章，左侧边栏出现「管理中心」，可以使用管理功能。
@@ -385,7 +385,7 @@ def build_readme(tag, repo_html_url, issues_url, release_html_url, dl_rows, sha_
 ## 5. 数据保存位置与跨设备说明（请认真阅读）
 
 - **数据存在哪里**：你的账号、密码哈希、专注记录、宠物、农场、背包、设置等全部保存在**你自己电脑的用户数据目录**里（Electron `userData` 下的 `data` 文件夹；通常为 macOS 的 `~/Library/Application Support/星屿伴读/data`、Windows 的 `%APPDATA%\\星屿伴读\\data`，具体以本机实际目录为准）。
-- **更新 / 覆盖安装不丢档**：安装新版本时正常覆盖安装即可，数据目录不会被安装包覆盖。但不要手动删除上述应用数据目录，也不要在卸载软件时勾选或手动清除「用户数据 / 应用数据」（如系统或清理工具询问）。重要数据建议定期用软件「设置」页里的个人备份功能导出留存。
+- **更新 / 覆盖安装不丢档**：安装新版本时正常覆盖安装即可，数据目录不会被安装包覆盖。但不要手动删除上述应用数据目录，也不要在卸载软件时勾选或手动清除「用户数据 / 应用数据」（如系统或清理工具询问）。重要数据建议定期用软件「设置」页「数据导出」卡片里的「导出个人数据」按钮导出留存。
 - **不跨电脑互通（单机版限制）**：每台电脑都有自己独立的数据库。你在 A 电脑注册的账号和养大的宠物，**不会自动出现在 B 电脑上**；同一台电脑上第二个注册的账号也看不到第一个账号的宠物与记录（各自独立存档）。局域网其他设备也不能直接连你的本机服务（后端只监听本机 `127.0.0.1`）。
 - **桌面悬浮伙伴**：登录账号后，软件会同步像素伙伴帧动画并启动桌面悬浮伙伴（macOS 为 `FocusPetCat`，Windows 为 `FocusPetCat.exe`），退出主程序时会一并清理它自己拉起的进程。
 
@@ -404,12 +404,12 @@ def build_readme(tag, repo_html_url, issues_url, release_html_url, dl_rows, sha_
    - **智谱 GLM**
    - **Kimi**（月之暗面）
    - **OpenAI 兼容接口**（任何提供 OpenAI 兼容 `/chat/completions` 的服务，填它的 Base URL、模型名和 Key）
-   - **本机 Ollama（免 API Key）**：选择 `Ollama` 后会自动填入 `http://127.0.0.1:11434/v1` 并提示免 Key。需要你先在电脑上安装并启动 Ollama，并用 `ollama pull` 拉取好对应模型。
+   - **本机 Ollama（免 Key）**：选择「本机 Ollama（免 Key）」后会自动填入 `http://127.0.0.1:11434/v1`、默认模型 `qwen2.5:3b` 并提示免 Key。需要你先在电脑上安装并启动 Ollama，并用 `ollama pull` 拉取好对应模型（默认模型对应命令 `ollama pull qwen2.5:3b`）。
 3. 粘贴你自己的 API Key，点 **「保存设置」**。保存成功后卡片状态变为「已配置」。需要换 Key 时直接重新填写保存；不需要时点「清除已保存的 Key」即可从本机文件中移除。
 
 ### Key 的安全与费用说明
 
-- Key **只保存在你自己电脑的用户数据目录**下的 `local-ai.json` 文件中（macOS 下文件权限设为 `0600` 仅本人可读），**不会打进安装包**，也不会出现在页面里（界面不回显完整 Key）。
+- Key **只保存在你自己电脑的用户数据目录**下的 `local-ai.json` 文件中（通常为 macOS 的 `~/Library/Application Support/星屿伴读/local-ai.json`、Windows 的 `%APPDATA%\\星屿伴读\\local-ai.json`；macOS 下文件权限设为 `0600` 仅本人可读），**不会打进安装包**，也不会出现在页面里（界面不回显完整 Key）。
 - 聊天请求由你电脑上的本机后端直接发往你选择的模型服务商接口，**不会经过作者的服务器，也不会上传到任何中转平台**。
 - 调用云端模型会产生该服务商向你收取的 API 费用，具体费率与免费额度以对应平台官网说明为准；选本机 Ollama 则不产生云端 API 费用（只消耗你自己电脑的算力）。
 - 修改 Key 或切换服务商后**立即生效，不用重启软件**，重启电脑后也会保留。
@@ -439,7 +439,7 @@ def build_readme(tag, repo_html_url, issues_url, release_html_url, dl_rows, sha_
 A：这是单机本地版，后端跑在每台电脑自己的机器里，数据库也在各自电脑上，所以账号与存档天然互相独立。同一段对话或同一只宠物想跨电脑同步，需要未来的云端版支持。
 
 **Q：以后作者买了服务器出云端版，我现在玩的数据怎么办？**
-A：本地版与云端版的界面和核心玩法保持一致，软件里预留了「连接云端服务器」入口（系统托盘菜单）。未来如推出云端版，可在不删除本地数据目录的前提下连接云端；本地存档与云端存档的迁移方案会在届时说明。
+A：本地版与云端版的界面和核心玩法保持一致，软件里预留了「连接云端服务器…」入口（系统托盘菜单）。未来如推出云端版，可在不删除本地数据目录的前提下连接云端；本地存档与云端存档的迁移方案会在届时说明。
 
 **Q：换主题颜色后界面颜色变了，正常吗？**
 A：正常。设置页支持自定义主题色，会同步染到卡片外框、按钮、徽章等外框区域；卡片内部保持白色，方便阅读。新装的 AI 对话卡片与弹窗也遵循同一规则。
@@ -561,9 +561,7 @@ def upload_asset(gh, upload_base, release_id, repo_path, local_path, asset_name=
     return {'name': asset_name, 'size': got_size, 'url': dl_url, 'id': obj.get('id')}
 
 
-def verify_anonymous_download(url, expected_size, expect_mz=False, expect_png=False):
-    """Same check using NoRedirect opener so redirect hops are explicit and auth-free."""
-    opener = make_opener(None)
+def _anon_download_once(opener, url, expected_size, expect_mz, expect_png, allow_http=False):
     cur = url
     for _ in range(8):
         req = urllib.request.Request(cur, method='GET', headers={'User-Agent': 'xingyu-public-download-check'})
@@ -573,7 +571,7 @@ def verify_anonymous_download(url, expected_size, expect_mz=False, expect_png=Fa
             if e.code in (301, 302, 303, 307, 308) and e.headers.get('Location'):
                 nxt = urllib.parse.urljoin(cur, e.headers['Location'])
                 e.close()
-                assert urllib.parse.urlparse(nxt).scheme == 'https'
+                assert urllib.parse.urlparse(nxt).scheme in (('https', 'http') if allow_http else ('https',))
                 cur = nxt
                 continue
             code = e.code
@@ -592,6 +590,26 @@ def verify_anonymous_download(url, expected_size, expect_mz=False, expect_png=Fa
                 assert head[:8] == b'\x89PNG\r\n\x1a\n', 'Downloaded .png lacks PNG magic'
         return
     raise RuntimeError('Too many redirects on anonymous download for %s' % url)
+
+
+def verify_anonymous_download(url, expected_size, expect_mz=False, expect_png=False, fallback_proxy='http://127.0.0.1:7897', _opener_factory=None):
+    """Check anonymous download with explicit redirect hops and zero auth headers; retry via fallback proxy on network errors."""
+    factory = _opener_factory or make_opener
+    direct_opener = factory(None)
+    try:
+        _anon_download_once(direct_opener, url, expected_size, expect_mz, expect_png)
+        return 'direct'
+    except RuntimeError:
+        raise
+    except AssertionError:
+        raise
+    except Exception as e:
+        if not fallback_proxy:
+            raise
+        log('  [route] anonymous download direct check hit %s; retrying via fallback proxy (still no auth headers)' % type(e).__name__)
+    proxy_opener = factory(fallback_proxy)
+    _anon_download_once(proxy_opener, url, expected_size, expect_mz, expect_png)
+    return 'proxy'
 
 
 def parse_screenshot_arg(s):
@@ -753,12 +771,12 @@ def main():
         log('Verifying login-free anonymous download (no Authorization header sent, first 64 bytes only)...')
         for label, p, _ in files:
             nm = Path(p).name
-            verify_anonymous_download(uploaded[nm]['url'], uploaded[nm]['size'], expect_mz=nm.endswith('.exe'))
+            verify_anonymous_download(uploaded[nm]['url'], uploaded[nm]['size'], expect_mz=nm.endswith('.exe'), fallback_proxy=args.fallback_proxy)
             log('  anonymous download OK: %s' % nm)
-        verify_anonymous_download(sha_info['url'], sha_info['size'])
+        verify_anonymous_download(sha_info['url'], sha_info['size'], fallback_proxy=args.fallback_proxy)
         log('  anonymous download OK: SHA256SUMS.txt')
         for _, name in shots:
-            verify_anonymous_download(shot_urls[name], uploaded[name]['size'], expect_png=True)
+            verify_anonymous_download(shot_urls[name], uploaded[name]['size'], expect_png=True, fallback_proxy=args.fallback_proxy)
             log('  anonymous download OK: %s' % name)
 
         log('ALL_PUBLISH_CHECKS_OK')
