@@ -1,0 +1,2 @@
+# 星屿伴读后端的运行只依赖 Python 3.10+ 标准库，无第三方包依赖。
+# 保留此文件是为了方便 Render、Railway、Hugging Face Spaces 等平台自动识别 Python 项目。
