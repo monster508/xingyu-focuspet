@@ -6,6 +6,10 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 ROOT=Path(__file__).resolve().parent; PUB=ROOT/'public'
 import sys as _sys
+for _st in (getattr(_sys,'stdout',None),getattr(_sys,'stderr',None)):
+ if _st is not None and hasattr(_st,'reconfigure'):
+  try:_st.reconfigure(encoding='utf-8',errors='replace')
+  except Exception:pass
 if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
 import user_store
 mimetypes.add_type('model/gltf-binary','.glb')

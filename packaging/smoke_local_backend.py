@@ -114,6 +114,15 @@ def build_env(sandbox, port_file):
     return env
 
 
+def dump_backend_log(log_path):
+    try:
+        text = Path(log_path).read_text(encoding='utf-8', errors='replace')
+    except Exception as e:
+        print('Could not read backend log: %s' % e, flush=True)
+        return
+    print('=== BACKEND LOG TAIL BEGIN ===\n%s\n=== BACKEND LOG TAIL END ===' % text[-12000:], flush=True)
+
+
 def spawn_backend(bin_path, sandbox, port_file, log_fh):
     try:
         if port_file.exists():
@@ -124,11 +133,14 @@ def spawn_backend(bin_path, sandbox, port_file, log_fh):
     kwargs = dict(cwd=str(sandbox), env=env, stdin=subprocess.DEVNULL, stdout=log_fh, stderr=subprocess.STDOUT)
     if os.name == 'posix':
         kwargs['start_new_session'] = True
+    log_path = Path(log_fh.name) if getattr(log_fh, 'name', None) and not isinstance(log_fh, int) else sandbox / 'backend.log'
     proc = subprocess.Popen([str(bin_path), '--host', '127.0.0.1', '--port', '0', '--no-browser'], **kwargs)
     deadline = time.time() + 60
     origin = ''
     while time.time() < deadline:
         if proc.poll() is not None:
+            log_fh.flush()
+            dump_backend_log(log_path)
             raise RuntimeError('backend exited early with code %s' % proc.returncode)
         if port_file.is_file():
             txt = port_file.read_text(encoding='utf-8').strip()
@@ -139,6 +151,8 @@ def spawn_backend(bin_path, sandbox, port_file, log_fh):
                     break
         time.sleep(0.2)
     if not origin:
+        log_fh.flush()
+        dump_backend_log(log_path)
         raise RuntimeError('backend did not become ready within 60s')
     return proc, origin
 
