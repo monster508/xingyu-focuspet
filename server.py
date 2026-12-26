@@ -110,18 +110,18 @@ def checkin_state(d,day_str):
  dt=pd.get(day_str) if isinstance(pd.get(day_str),dict) else None
  return dict(date=day_str,rewardCoins=CHECKIN_COINS,checked=day_str in ck,todayPoem=(pm.get(ck[day_str].get('poemId')) if day_str in ck and isinstance(ck[day_str],dict) else None),streak=checkin_streak(ck),total=len(ck),history=history[:365],dictToday=dt,dictCount=len(pd),dictCoins=sum(int(x.get('coins',0)) for x in pd.values() if isinstance(x,dict)))
 CROPS={
- 'clover':dict(name='幸运草',seeds=0,minutes=15,coins=3,sell=4),
- 'carrot':dict(name='胡萝卜',seeds=1,minutes=20,coins=5,sell=8),
- 'sunflower':dict(name='向日葵',seeds=1,minutes=30,coins=8,sell=11),
- 'blueberry':dict(name='蓝莓',seeds=2,minutes=40,coins=9,sell=15),
- 'tomato':dict(name='番茄',seeds=2,minutes=45,coins=12,sell=17),
- 'corn':dict(name='甜玉米',seeds=2,minutes=50,coins=13,sell=19),
- 'strawberry':dict(name='草莓',seeds=2,minutes=60,coins=16,sell=25),
- 'peach':dict(name='水蜜桃',seeds=3,minutes=75,coins=20,sell=31),
- 'grape':dict(name='紫葡萄',seeds=3,minutes=90,coins=23,sell=36),
- 'watermelon':dict(name='大西瓜',seeds=4,minutes=105,coins=28,sell=43),
- 'pumpkin':dict(name='金南瓜',seeds=3,minutes=120,coins=34,sell=52),
- 'dragonfruit':dict(name='火龙果',seeds=4,minutes=150,coins=40,sell=62),
+ 'clover':dict(name='幸运草',seeds=0,minutes=15,coins=3,sell=1),
+ 'carrot':dict(name='胡萝卜',seeds=1,minutes=20,coins=5,sell=11),
+ 'sunflower':dict(name='向日葵',seeds=1,minutes=30,coins=8,sell=15),
+ 'blueberry':dict(name='蓝莓',seeds=2,minutes=40,coins=9,sell=20),
+ 'tomato':dict(name='番茄',seeds=2,minutes=45,coins=12,sell=25),
+ 'corn':dict(name='甜玉米',seeds=2,minutes=50,coins=13,sell=28),
+ 'strawberry':dict(name='草莓',seeds=2,minutes=60,coins=16,sell=36),
+ 'peach':dict(name='水蜜桃',seeds=3,minutes=75,coins=20,sell=45),
+ 'grape':dict(name='紫葡萄',seeds=3,minutes=90,coins=23,sell=56),
+ 'watermelon':dict(name='大西瓜',seeds=4,minutes=105,coins=28,sell=66),
+ 'pumpkin':dict(name='金南瓜',seeds=3,minutes=120,coins=34,sell=76),
+ 'dragonfruit':dict(name='火龙果',seeds=4,minutes=150,coins=40,sell=90),
 }
 FARM_MAX_PLOTS=24
 
@@ -144,6 +144,24 @@ def norm_farmer(v):
   out[slot]=val if val in own and FARMER_CATALOG[val]['slot']==slot else dft
  return out
 def farm_plot_cost(n): return 50+max(0,n-3)*25
+def seed_bag_price(crop):
+ z=SHOP.get('seed_'+str(crop))
+ if z and isinstance(z.get('price'),int):return z['price']
+ return max(1,CROPS.get(crop,CROPS['clover'])['sell']*2)
+def crop_clear_refund(crop):
+ crop=str(crop or 'clover')
+ z=CROPS.get(crop,CROPS['clover'])
+ if int(z.get('seeds',0) or 0)<=0:return 0
+ sp=seed_bag_price(crop)
+ return max(0,min(sp-1,int(sp*0.3)))
+ZODIAC_NAMES_12=('白羊座','金牛座','双子座','巨蟹座','狮子座','处女座','天秤座','天蝎座','射手座','摩羯座','水瓶座','双鱼座')
+MBTI_TYPES_16=('INTJ','INTP','ENTJ','ENTP','INFJ','INFP','ENFJ','ENFP','ISTJ','ISFJ','ESTJ','ESFJ','ISTP','ISFP','ESTP','ESFP')
+def profile_social_tags(d):
+ pi=d.get('profileInfo') if isinstance(d.get('profileInfo'),dict) else {}
+ z=pi.get('zodiac') if isinstance(pi.get('zodiac'),str) else ''
+ m=pi.get('mbti') if isinstance(pi.get('mbti'),str) else ''
+ m=m.strip().upper()
+ return (z if z in ZODIAC_NAMES_12 else '', m if m in MBTI_TYPES_16 else '')
 def fresh(): return dict(pets=[],records=[],tasks=[],plans=[],activePlan='',planChecks={},planRewards={},coins=0,energy=0,food=0,seeds=0,seedBag={},inventory=[],bubbleStyle='',rewardCarry=0,rewardMinutes=0,goal=60,active=None,garden=[None,None,None],barn={},public=True,visits=[],farmer=default_farmer())
 def hashpw(p,s): return hashlib.pbkdf2_hmac('sha256',p.encode(),bytes.fromhex(s),240000).hex()
 def connect():
@@ -159,6 +177,7 @@ def init(admin_password=None):
    c.execute('UPDATE users SET fpid=? WHERE id=?',(new_fpid(c),r['id']))
   c.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_fpid ON users(fpid)')
   c.execute('CREATE INDEX IF NOT EXISTS idx_users_wx ON users(wx_openid)')
+  ensure_notice_tables(c)
   if not c.execute("SELECT 1 FROM users WHERE role='admin'").fetchone():
    p=admin_password or os.environ.get('FOCUSPET_ADMIN_PASSWORD') or secrets.token_urlsafe(12)
    if len(p)<8: raise ValueError('管理员密码至少8位')
@@ -208,7 +227,7 @@ def data(u):
 
 def save(c,u,d): c.execute('UPDATE users SET data=? WHERE id=?',(json.dumps(d,ensure_ascii=False),u['id']))
 def public(u):
- d=data(u); return dict(id=u['id'],fpid=(u['fpid'] or ''),name=u['name'],seconds=sum(r['seconds'] for r in d['records']),count=len(d['records']),pets=len(d['pets']),goal=d['goal'],joined=u['created'],disabled=bool(u['disabled']),visible=d['public'],avatar=avatar_value(d),petType=default_pet_type(d))
+ d=data(u); zodiac,mbti=profile_social_tags(d); return dict(id=u['id'],fpid=(u['fpid'] or ''),name=u['name'],seconds=sum(r['seconds'] for r in d['records']),count=len(d['records']),pets=len(d['pets']),goal=d['goal'],joined=u['created'],disabled=bool(u['disabled']),visible=d['public'],avatar=avatar_value(d),petType=default_pet_type(d),zodiac=zodiac,mbti=mbti)
 def inspect_data(d):
  issues=[]
  if not 3<=len(d['garden'])<=FARM_MAX_PLOTS:issues.append('农田数量异常')
@@ -254,6 +273,26 @@ def finish(d):
  p['seconds']+=s; p['mood']=min(100,p['mood']+3);e0,f0=d['energy'],d['food'];m=reward(d,s);d['records'].append(dict(id=ident(),seconds=s,subject=a['subject'],pet=p['name'],end=now()))
  gain=max(1,s//900);d['seeds']=d.get('seeds',0)+gain
  return f'已保存 {s//60} 分 {s%60} 秒，获得 {m} 金币、{d["energy"]-e0} 点能量、{d["food"]-f0} 份食物和 {gain} 粒种子，喂食或注入能量可升级！'
+def farm_is_studying(d):
+ a=d.get('active') if isinstance(d,dict) else None
+ return bool(isinstance(a,dict) and a.get('started'))
+
+def farm_settle_growth(d,t=None):
+ t=int(now() if t is None else t)
+ last=d.get('farmGrowAt')
+ if not isinstance(last,int) or isinstance(last,bool) or last<=0 or last>t+3600000:
+  d['farmGrowAt']=t; return True
+ last=int(last)
+ if t<=last:return False
+ idle_ms=0 if farm_is_studying(d) else (t-last)
+ d['farmGrowAt']=t
+ if idle_ms>0:
+  for g in d.get('garden') or []:
+   if isinstance(g,dict) and int(g.get('readyAt') or 0)>last:
+    g['plantedAt']=int(g.get('plantedAt') or 0)+idle_ms
+    g['readyAt']=int(g.get('readyAt') or 0)+idle_ms
+ return True
+
 def garden_public(d): return [None if x is None else dict(**x,ready=now()>=x['readyAt']) for x in d['garden']]
 PLAN_RANGE=re.compile(r'(\d{1,2})\s*[:：]\s*(\d{2})\s*(?:[-–—~～]+|至|到)\s*(\d{1,2})\s*[:：]\s*(\d{2})')
 PLAN_CN_RANGE=re.compile(r'(上午|中午|下午|晚上|凌晨)?\s*(\d{1,2})\s*点(?:\s*(\d{1,2})\s*分)?\s*(?:[-–—~～]+|至|到)\s*(上午|中午|下午|晚上|凌晨)?\s*(\d{1,2})\s*点(?:\s*(\d{1,2})\s*分)?')
@@ -432,7 +471,7 @@ def sync_desktop_from_data(d,pet_id=None,uid=None):
  import feedback_hub as _fh_s
  return _fh_s.desktop_sync_from_data(d,pet_id=pet_id,uid=str(uid or (d.get("_uid") if isinstance(d,dict) else "") or ""))
 def action(c,u,b):
- d=data(u); a=b.get('action'); v=b.get('value'); msg='已保存'; celebrate=False; bonus=0; is_mgr=u['id']=='65e3a747ff26a96eca9b'; p=lambda: next((p for p in d['pets'] if p['id']==v),None)
+ d=data(u); farm_settle_growth(d); a=b.get('action'); v=b.get('value'); msg='已保存'; celebrate=False; bonus=0; farm_batch=None; is_mgr=u['id']=='65e3a747ff26a96eca9b'; p=lambda: next((p for p in d['pets'] if p['id']==v),None)
  if a=='start':
   require(not d['active'],'请先结束当前学习'); ch=b.get('choice',''); require(isinstance(ch,str)); mode=b.get('mode'); require(mode in ('up','down')); target=integer(b.get('minutes'),1,720)*60
   if ch.startswith('new:'):
@@ -570,7 +609,7 @@ def action(c,u,b):
   if bag.get(crop,0)>0:bag[crop]-=1
   else:
    d['seeds']=d.get('seeds',0);require(d['seeds']>=z['seeds'],'种子不足，可学习获得或去商店购买');d['seeds']-=z['seeds']
-  d['garden'][i]=dict(crop=crop,plantedAt=now(),readyAt=now()+z['minutes']*60000,watered=False,stolen=0);msg=f"已种下{z['name']}，{z['minutes']}分钟后成熟"
+  d['garden'][i]=dict(crop=crop,plantedAt=now(),readyAt=now()+z['minutes']*60000,watered=False,stolen=0);msg=f"已种下{z['name']}，专注学习累计 {z['minutes']} 分钟成熟（未学习时暂停生长）"
  elif a=='buyFarmer':
   item=str(b.get('item') or v or '');z=FARMER_CATALOG.get(item);require(z,'装扮不存在')
   fd=d['farmer'];require(item not in fd['owned'],'这件装扮已经拥有啦')
@@ -601,6 +640,58 @@ def action(c,u,b):
   amt=b.get('amount','all');qty=have if amt=='all' else min(have,integer(amt,1,999))
   price=z.get('sell',max(1,(z['coins']+1)//2));gain=price*qty
   d['barn'][crop]=have-qty;d['coins']+=gain;msg=f"卖出{z['name']}×{qty}，获得{gain}金币，可以去商店买衣服啦"
+ elif a=='harvestAll':
+  counts={};total=0;plots=0
+  for i,g in enumerate(d['garden']):
+   if not g or now()<int(g.get('readyAt') or 0):continue
+   crop=g.get('crop','clover') if g.get('crop') in CROPS else 'clover'
+   qty=max(1,2-int(g.get('stolen') or 0))
+   d['barn'][crop]=d['barn'].get(crop,0)+qty;d['garden'][i]=None
+   counts[crop]=counts.get(crop,0)+qty;total+=qty;plots+=1
+  detail='、'.join(f"{CROPS[k]['name']}×{n}" for k,n in counts.items())
+  msg=(f'一键收获完成：收获 {plots} 块地的 {total} 份作物（{detail}），已全部放入仓库' if total else '当前还没有已成熟的作物可以收获')
+  farm_batch=dict(kind='harvestAll',plots=plots,total=total,counts=counts)
+ elif a=='sellAll':
+  gain=0;cnt=0
+  for ck,cz in CROPS.items():
+   have=int(d['barn'].get(ck,0) or 0)
+   if have>0:d['barn'][ck]=0;gain+=int(cz['sell'])*have;cnt+=have
+  require(cnt>0,'仓库里还没有可出售的作物')
+  d['coins']=int(d.get('coins',0))+gain
+  msg=f'仓库全部售出：共卖出 {cnt} 份作物，获得 {gain} 金币'
+  farm_batch=dict(kind='sellAll',count=cnt,gain=gain)
+ elif a=='plantAll':
+  bag=d.setdefault('seedBag',{});general=max(0,int(d.get('seeds') or 0));ts=now()
+  growing={}
+  for g in d['garden']:
+   if g and g.get('crop') in CROPS:growing[g['crop']]=growing.get(g['crop'],0)+1
+  planted={};usedBag=0;usedGeneral=0
+  for i in [i for i,g in enumerate(d['garden']) if g is None]:
+   availBag=[k for k,n in bag.items() if k in CROPS and isinstance(n,int) and not isinstance(n,bool) and n>0]
+   availGen=[k for k,z in CROPS.items() if z['seeds']>0 and general>=z['seeds']]
+   pick=None;useBag=False
+   if availBag:
+    pick=min(availBag,key=lambda k:(planted.get(k,0),growing.get(k,0),-bag[k],CROPS[k]['minutes'],k));useBag=True
+   elif availGen:
+    pick=min(availGen,key=lambda k:(planted.get(k,0),growing.get(k,0),CROPS[k]['minutes'],k))
+   if pick is None:break
+   z=CROPS[pick]
+   if useBag:bag[pick]-=1;usedBag+=1
+   else:general-=z['seeds'];usedGeneral+=z['seeds']
+   d['garden'][i]=dict(crop=pick,plantedAt=ts,readyAt=ts+z['minutes']*60000,watered=False,stolen=0)
+   planted[pick]=planted.get(pick,0)+1;growing[pick]=growing.get(pick,0)+1
+  d['seeds']=general
+  leftEmpty=sum(1 for g in d['garden'] if g is None);totalP=sum(planted.values())
+  detail='、'.join(f"{CROPS[k]['name']}×{n}" for k,n in sorted(planted.items(),key=lambda kv:(-kv[1],CROPS[kv[0]]['minutes'])))
+  msg=(f'一键播种完成：在 {totalP} 块空地种下 {detail}，使用专属种子袋 {usedBag} 袋、通用种子 {usedGeneral} 粒'+(f'；剩余 {leftEmpty} 块空地因已有种子不足暂未播' if leftEmpty else '，所有空地已播满')) if totalP else '暂无用于一键播种的已有种子（不自动消耗金币购买），可先在商店购买种子袋或通过专注获得通用种子'
+  farm_batch=dict(kind='plantAll',planted=planted,totalPlanted=totalP,usedBag=usedBag,usedGeneral=usedGeneral,leftEmpty=leftEmpty)
+ elif a=='clearCrop':
+  i=integer(v,0,len(d['garden'])-1);g=d['garden'][i];require(g,'这块地还没有种作物')
+  crop=g.get('crop','clover') if g.get('crop') in CROPS else 'clover';z=CROPS[crop]
+  refund=crop_clear_refund(crop)
+  d['coins']=int(d.get('coins',0))+refund;d['garden'][i]=None
+  msg=(f'已铲除{z["name"]}，返还 {refund} 金币（低于种子袋购入价 {seed_bag_price(crop)} 金币）' if refund>0 else f'已铲除{z["name"]}（免费作物铲除不返还金币，避免空手套金币）')
+  farm_batch=dict(kind='clearCrop',plot=i,crop=crop,refund=refund)
  elif a=='checkin':
   today_str=local_day(); ck=d['checkins']; already=today_str in ck; pm=all_poem_map_lib()
   if already:
@@ -725,6 +816,7 @@ def action(c,u,b):
   except Exception:pass
  result=dict(data=d,message=msg,serverNow=now())
  if a=='checkin': result['checkin']=ck_res
+ if farm_batch is not None: result['farmBatch']=farm_batch
  if celebrate:result['celebrate']=True
  if bonus:result['bonus']=bonus
  return result
@@ -1001,6 +1093,249 @@ def pet_chat_llm(b):
   print('LLM request failed:',type(e).__name__,flush=True)
   return dict(ok=False,configured=True,error='连接模型超时或失败')
 
+ADMIN_UID='65e3a747ff26a96eca9b'
+WEEK_REWARD_COINS=100
+NOTICE_KINDS=('update','adopt','reward','weekly')
+_NOTICE_TABLES_READY=False
+
+def ensure_notice_tables(c):
+ global _NOTICE_TABLES_READY
+ if _NOTICE_TABLES_READY:return
+ c.execute("CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY, uid TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'update', title TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)")
+ c.execute("CREATE TABLE IF NOT EXISTS notice_reads(nid TEXT NOT NULL, uid TEXT NOT NULL, read_at INTEGER NOT NULL, PRIMARY KEY(nid, uid))")
+ c.execute("CREATE TABLE IF NOT EXISTS weekly_settlements(week_key TEXT PRIMARY KEY, winner_uid TEXT NOT NULL DEFAULT '', winner_seconds INTEGER NOT NULL DEFAULT 0, coins INTEGER NOT NULL DEFAULT 100, summary_json TEXT NOT NULL DEFAULT '{}', created INTEGER NOT NULL)")
+ c.execute("CREATE INDEX IF NOT EXISTS idx_notices_uid_created ON notices(uid, created DESC)")
+ c.execute("CREATE INDEX IF NOT EXISTS idx_notice_reads_uid ON notice_reads(uid)")
+ c.execute("CREATE TABLE IF NOT EXISTS poem_notice_sent(k TEXT PRIMARY KEY, created INTEGER NOT NULL)")
+ _NOTICE_TABLES_READY=True
+
+def notice_clean(v,limit):
+ s=str(v or '').replace('\r\n','\n').replace('\r','\n')
+ s=''.join(ch for ch in s if ch in '\n\t' or ord(ch)>=32)
+ return s.strip()[:limit]
+
+def add_notice(c,uid,kind,title,body):
+ kind=kind if kind in NOTICE_KINDS else 'update'
+ title=notice_clean(title,60) or '系统提醒'
+ body=notice_clean(body,2000) or title
+ for _ in range(8):
+  nid=ident()
+  if not c.execute('SELECT 1 FROM notices WHERE id=?',(nid,)).fetchone():
+   c.execute('INSERT INTO notices(id,uid,kind,title,body,created) VALUES(?,?,?,?,?,?)',(nid,str(uid or ''),kind,title,body,now()))
+   return nid
+ raise ValueError('提醒编号生成失败')
+
+def notice_visible_clause(u):
+ since=max(int(u['created'] or 0),now()-90*86400000)
+ return "(n.uid=? OR (n.uid='' AND n.created>=?))",(u['id'],since)
+
+def notice_unread_count(c,u):
+ clause,params=notice_visible_clause(u)
+ return int(c.execute(f'SELECT COUNT(*) FROM notices n WHERE {clause} AND NOT EXISTS(SELECT 1 FROM notice_reads r WHERE r.nid=n.id AND r.uid=?)',(*params,u['id'])).fetchone()[0])
+
+def notices_payload(c,u,limit=60):
+ ensure_notice_tables(c)
+ clause,params=notice_visible_clause(u)
+ rows=c.execute(f'SELECT n.id,n.kind,n.title,n.body,n.created,r.read_at AS read_at FROM notices n LEFT JOIN notice_reads r ON r.nid=n.id AND r.uid=? WHERE {clause} ORDER BY n.created DESC,n.id DESC LIMIT ?',(u['id'],*params,int(limit))).fetchall()
+ out=[dict(id=r['id'],kind=r['kind'],title=r['title'],body=r['body'],created=r['created'],read=r['read_at'] is not None) for r in rows]
+ return dict(ok=True,unread=notice_unread_count(c,u),rows=out,isAdmin=(u['id']==ADMIN_UID),rewardCoins=WEEK_REWARD_COINS)
+
+def notices_light_payload(c,u):
+ ensure_notice_tables(c)
+ unread=notice_unread_count(c,u)
+ latest=None
+ if unread>0:
+  clause,params=notice_visible_clause(u)
+  r=c.execute(f"SELECT n.id,n.kind,n.title,n.body,n.created FROM notices n WHERE {clause} AND NOT EXISTS(SELECT 1 FROM notice_reads r WHERE r.nid=n.id AND r.uid=?) ORDER BY n.created DESC,n.id DESC LIMIT 1",(*params,u['id'])).fetchone()
+  if r:latest=dict(id=r['id'],kind=r['kind'],title=r['title'],body=str(r['body'] or '')[:120],created=r['created'])
+ return dict(ok=True,unread=unread,latest=latest,isAdmin=(u['id']==ADMIN_UID),rewardCoins=WEEK_REWARD_COINS)
+
+def week_bounds_back(weeks_back=1):
+ import datetime as _dt
+ base=_dt.date.fromisoformat(local_day())
+ this_mon=base-_dt.timedelta(days=base.weekday())
+ mon=this_mon-_dt.timedelta(days=7*weeks_back)
+ sun=mon+_dt.timedelta(days=6)
+ ms0=lambda dt:int(time.mktime((dt.year,dt.month,dt.day,0,0,0,0,0,-1))*1000)
+ return dict(key=mon.isoformat(),start=ms0(mon),end=ms0(this_mon),label=f'{mon.month}月{mon.day}日–{sun.month}月{sun.day}日',range=f'{mon.isoformat()} 至 {sun.isoformat()}')
+
+def fmt_hm(sec):
+ sec=max(0,int(sec));h=sec//3600;m=(sec%3600)//60
+ return f'{h} 小时 {m} 分钟' if h else f'{m} 分钟'
+
+def sum_user_seconds_in(d,s,e):
+ tot=0
+ for r in d.get('records',[]):
+  if not isinstance(r,dict):continue
+  try:re_=int(r.get('end') or 0)
+  except Exception:continue
+  if s<=re_<e:
+   try:tot+=max(0,int(r.get('seconds') or 0))
+   except Exception:pass
+ return tot
+
+def _settle_week_on_conn(mc):
+ ensure_notice_tables(mc)
+ wk=week_bounds_back(1)
+ if mc.execute('SELECT week_key FROM weekly_settlements WHERE week_key=?',(wk['key'],)).fetchone():
+  return False
+ user_store.begin_immediate(mc)
+ if mc.execute('SELECT week_key FROM weekly_settlements WHERE week_key=?',(wk['key'],)).fetchone():
+  return False
+ stats=[]
+ for x in mc.execute("SELECT * FROM users WHERE role='user' AND disabled=0"):
+  d=data(x);sec=sum_user_seconds_in(d,wk['start'],wk['end'])
+  stats.append(dict(uid=x['id'],name=x['name'],sec=sec,public=bool(d.get('public',True))))
+ stats.sort(key=lambda z:(-z['sec'],z['name'],z['uid']))
+ learners=[z for z in stats if z['sec']>0]
+ tot_sec=sum(z['sec'] for z in learners)
+ winner=learners[0] if learners else None
+ winner_uid=winner['uid'] if winner else ''
+ winner_sec=winner['sec'] if winner else 0
+ top_public=[]
+ for z in [z for z in stats if z['sec']>0 and z['public']][:3]:
+  top_public.append(dict(name=z['name'],seconds=z['sec']))
+ ts=now()
+ if winner:
+  wrow=mc.execute('SELECT data FROM users WHERE id=?',(winner_uid,)).fetchone()
+  if wrow:
+   wd=json.loads(wrow['data']);wd['coins']=int(wd.get('coins',0) or 0)+WEEK_REWARD_COINS
+   mc.execute('UPDATE users SET data=? WHERE id=?',(json.dumps(wd,ensure_ascii=False),winner_uid))
+  add_notice(mc,winner_uid,'reward',f'每周学习之星 · 金币 +{WEEK_REWARD_COINS}',
+   f'恭喜你在上周（{wk["label"]}）学习排名中位列第 1，累计专注 {fmt_hm(winner_sec)}！\n每周学习排名专属奖励 {WEEK_REWARD_COINS} 金币已直接发放到你的账户，可在商店选购装扮或用于农场经营。')
+ lines=[f'上周（{wk["label"]}）全站共有 {len(learners)} 位伙伴完成专注学习，累计投入专注 {fmt_hm(tot_sec)}。']
+ if winner:
+  wname=winner['name'] if winner['public'] else '一位开启隐私保护的伙伴'
+  lines.append(f'上周学习冠军：{wname}，专注时长 {fmt_hm(winner_sec)}，额外奖励 {WEEK_REWARD_COINS} 金币已自动入账到其账户。')
+  if top_public:
+   lines.append('公开伙伴专注前三：'+'；'.join(f'{i+1}. {z["name"]}（{fmt_hm(z["seconds"])}）' for i,z in enumerate(top_public)))
+ else:
+  lines.append('上周暂无有效专注时长记录，本周开始新的专注旅程吧。')
+ lines.append('开启隐私保护的伙伴昵称不作公开公示，其专注数据与奖励照常计算。每周一自动结算上一自然周排名，周专注时长最长者可额外获得 100 金币奖励。')
+ summary=dict(weekKey=wk['key'],label=wk['label'],range=wk['range'],participants=len(learners),totalSeconds=tot_sec,winnerName=(winner['name'] if winner and winner['public'] else ''),winnerSeconds=winner_sec,coins=WEEK_REWARD_COINS,topPublic=top_public)
+ mc.execute('INSERT INTO weekly_settlements(week_key,winner_uid,winner_seconds,coins,summary_json,created) VALUES(?,?,?,?,?,?)',
+  (wk['key'],winner_uid,winner_sec,WEEK_REWARD_COINS,json.dumps(summary,ensure_ascii=False),ts))
+ add_notice(mc,'','weekly',('每周学习总结 · 上周冠军揭晓' if winner else '每周学习总结 · 上周回顾'),'\n'.join(lines))
+ mc.commit();return True
+
+def maybe_settle_week(c=None):
+ # Must reuse the request's connection when already inside dispatch's with LOCK + connect() block,
+ # otherwise BEGIN IMMEDIATE on a second connection self-deadlocks against the outer write tx.
+ if c is not None:
+  return _settle_week_on_conn(c)
+ with LOCK:
+  with connect() as mc:
+   return _settle_week_on_conn(mc)
+
+def weekly_summary_payload(c,u):
+ ensure_notice_tables(c)
+ maybe_settle_week(c)
+ wk=week_bounds_back(1);cur=week_bounds_back(0);cur_end=now()
+ hist=[]
+ for r in c.execute('SELECT summary_json FROM weekly_settlements ORDER BY week_key DESC LIMIT 3'):
+  try:
+   obj=json.loads(r['summary_json'] or '{}')
+   if isinstance(obj,dict) and obj.get('weekKey'):hist.append(obj)
+  except Exception:pass
+ stats=[]
+ for x in c.execute("SELECT * FROM users WHERE role='user' AND disabled=0"):
+  d=data(x);sec=sum_user_seconds_in(d,cur['start'],cur_end)
+  if sec>0:stats.append(dict(uid=x['id'],name=x['name'],sec=sec,public=bool(d.get('public',True))))
+ stats.sort(key=lambda z:(-z['sec'],z['name'],z['uid']))
+ my_sec=sum_user_seconds_in(data(u),cur['start'],cur_end)
+ my_rank=next((i+1 for i,z in enumerate(stats) if z['uid']==u['id']),None) if my_sec>0 else None
+ top=[dict(name=z['name'],seconds=z['sec'],isMe=(z['uid']==u['id'])) for z in [z for z in stats if z['public']][:3]]
+ last=hist[0] if hist and hist[0].get('weekKey')==wk['key'] else None
+ return dict(ok=True,rewardCoins=WEEK_REWARD_COINS,lastWeek=last,history=hist,
+  thisWeek=dict(label=cur['label'],startKey=cur['key'],top=top,learners=len(stats),mySeconds=my_sec,myRank=my_rank))
+
+def notify_poem_adopted(obj):
+ if not isinstance(obj,dict) or not obj.get('ok'):return
+ if '未重复入库' in str(obj.get('message') or ''):return
+ item=obj.get('item') if isinstance(obj.get('item'),dict) else {}
+ poem=obj.get('poem') if isinstance(obj.get('poem'),dict) else {}
+ if item.get('poemStatus') and item.get('poemStatus')!='adopted':return
+ uid=str(item.get('uid') or '')
+ title=notice_clean(poem.get('title') or item.get('title') or '共创小诗',50) or '共创小诗'
+ author=notice_clean(item.get('poemAuthor') or poem.get('author') or item.get('name') or '诗友',30) or '诗友'
+ send_poem_adopt_notices_guard(str(item.get('id') or ''),str(poem.get('id') or ''),title,author,uid)
+
+def send_poem_adopt_notices(c,fid,poem_id,title,author,uid):
+ c.execute("CREATE TABLE IF NOT EXISTS poem_notice_sent(k TEXT PRIMARY KEY, created INTEGER NOT NULL)")
+ fid=str(fid or '').strip()
+ if not fid:return False
+ title=notice_clean(title,42) or '共创小诗'
+ author=notice_clean(author,30) or '诗友'
+ uid=str(uid or '').strip()
+ ts=now();sent=False
+ cur=c.execute('INSERT OR IGNORE INTO poem_notice_sent(k,created) VALUES(?,?)',('b:f:'+fid,ts))
+ if cur.rowcount:
+  add_notice(c,'','update',f'诗库更新 · 新收录作品《{title}》',
+   f'伙伴诗作投稿有新收录：{author} 的《{title}》已被采用并收入全站共享诗库（诗友共创分类）。\n所有伙伴均可在「学习」页每日签到窗口的「诗库」页签中浏览共读。')
+  sent=True
+ cur=c.execute('INSERT OR IGNORE INTO poem_notice_sent(k,created) VALUES(?,?)',('u:'+fid,ts))
+ if cur.rowcount and uid:
+  add_notice(c,uid,'adopt','你的诗已被采用并收入诗库',
+   f'恭喜！你投稿的小诗《{title}》已被采用，正式收入全站共享诗库「诗友共创」分类。\n感谢你的创作与分享，让更多伙伴在每日诗签与诗库中读到它。')
+  sent=True
+ return sent
+
+def send_poem_adopt_notices_guard(fid,poem_id,title,author,uid):
+ try:
+  with LOCK,connect() as nc:
+   ensure_notice_tables(nc);user_store.begin_immediate(nc)
+   send_poem_adopt_notices(nc,fid,poem_id,title,author,uid)
+   nc.commit()
+ except Exception as _e:
+  print('poem notice write error:',type(_e).__name__,flush=True)
+
+def read_feedback_row(fb_id):
+ fbp=Path(os.environ.get('FOCUSPET_FEEDBACK_DB') or str(ROOT/'data'/'focuspet-feedback.sqlite3'))
+ if not fbp.exists():return None,None
+ uri='file:'+urllib.parse.quote(str(fbp))+'?mode=ro'
+ fc=sqlite3.connect(uri,uri=True,timeout=10);fc.row_factory=sqlite3.Row
+ try:r=fc.execute('SELECT id,uid,name,title,reply FROM feedback WHERE id=?',(str(fb_id),)).fetchone()
+ finally:fc.close()
+ return r,fbp
+
+def publish_notice_for_admin(c,u,b):
+ require(u['id']==ADMIN_UID,'仅站长可发布系统更新提醒')
+ title=notice_clean(b.get('title'),50) or '星屿伴读功能更新'
+ content=notice_clean(b.get('content'),1200)
+ require(content,'请填写本次更新或采纳的具体内容')
+ fb_id=str(b.get('feedbackId') or '').strip()[:80]
+ rc=b.get('rewardCoins',0)
+ if not isinstance(rc,int) or isinstance(rc,bool):rc=0
+ rc=max(0,min(10000,rc))
+ orig_title='';author_uid='';author_ok=False;fbp=None
+ if fb_id:
+  frow,fbp=read_feedback_row(fb_id)
+  require(frow is not None and str(frow['uid'] or ''),'未找到关联的意见记录')
+  orig_title=notice_clean(frow['title'] or '伙伴建议',60) or '伙伴建议'
+  author_uid=str(frow['uid'])
+ body=content+(f'\n\n本次更新采纳了伙伴建议：《{orig_title}》' if fb_id else '')
+ nid=add_notice(c,'','update',title,body)
+ rewarded=0
+ if fb_id:
+  arow=getuser(c,author_uid)
+  if arow and arow['role']=='user' and not arow['disabled']:
+   author_ok=True
+   add_notice(c,author_uid,'adopt','你的意见已被采纳并更新',
+    f'你提出的建议《{orig_title}》已被采纳并落实到本次更新中，感谢你的反馈与共创！\n\n本次更新内容：\n{content}')
+   if rc>0:
+    ad=data(arow);ad['coins']=int(ad.get('coins',0) or 0)+rc;save(c,arow,ad);rewarded=rc
+    add_notice(c,author_uid,'reward',f'建议采纳奖励 · 金币 +{rc}',
+     f'感谢你提出的建议《{orig_title}》，该建议已被采纳上线。\n特奖励你 {rc} 金币，现已发放至你的账户余额，请查收。')
+ c.commit()
+ if fb_id and fbp and author_ok:
+  try:
+   fc=sqlite3.connect(str(fbp),timeout=15)
+   rt=('感谢你的建议！该建议已被采纳并落实到本次更新：'+content[:400]+(f'（另附采纳奖励 {rewarded} 金币已发放至你的账户）' if rewarded>0 else ''))[:1000]
+   fc.execute("UPDATE feedback SET reply=?, reply_at=?, reply_read=0, is_read=1 WHERE id=? AND (reply IS NULL OR reply='')",(rt,now(),fb_id))
+   fc.commit();fc.close()
+  except Exception:pass
+ return dict(ok=True,message='系统更新提醒已发布，全体用户均可在提醒中心查看',noticeId=nid,unread=notice_unread_count(c,u),rewarded=rewarded)
+
 class Handler(BaseHTTPRequestHandler):
  def reply(self,o,status=200,cookie=None):
   raw=json.dumps(o,ensure_ascii=False).encode();self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Length',str(len(raw))); 
@@ -1060,7 +1395,11 @@ class Handler(BaseHTTPRequestHandler):
     if str(ROOT) not in _sys.path:_sys.path.insert(0,str(ROOT))
     import feedback_hub
     st,obj=feedback_hub.handle_api(method,path,q,b if method=='POST' else {},self.headers.get('Cookie',''),native=True)
-    if obj is not None:return self.reply(obj,st)
+    if obj is not None:
+     if path=='/api/feedback/adopt-poem' and method=='POST' and st==200 and isinstance(b,dict) and b.get('adopt') is not False:
+      try:notify_poem_adopted(obj)
+      except Exception as _ne:print('poem notice hook error:',type(_ne).__name__,flush=True)
+     return self.reply(obj,st)
    if path=='/api/desktop-pet' and method=='POST' and str(b.get('action') or '') in ('sync','switchBuddy'):
     import sys as _sys_d
     if str(ROOT) not in _sys_d.path:_sys_d.path.insert(0,str(ROOT))
@@ -1132,7 +1471,10 @@ class Handler(BaseHTTPRequestHandler):
     if not u:return self.reply({'error':'请先登录'},401)
     if path=='/api/ping' and method=='POST':c.execute('UPDATE users SET last_seen=? WHERE id=?',(now(),u['id']));c.commit();return self.reply(dict(ok=True))
     if path=='/api/logout' and method=='POST':c.execute('DELETE FROM sessions WHERE token=?',(hashlib.sha256(self.token(admin).encode()).hexdigest(),));c.commit();return self.reply({'ok':True},cookie=self.cookie('',delete=True,admin=admin))
-    if path=='/api/me' and method=='GET':return self.reply(dict(id=u['id'],fpid=(u['fpid'] or ''),wx=bool(u['wx_openid']),wxName=u['wx_name'] or '',name=u['name'],role=u['role'],data=data(u),serverNow=now()))
+    if path=='/api/me' and method=='GET':
+     ts=now();du=data(u)
+     if farm_settle_growth(du,ts): save(c,u,du); c.commit()
+     return self.reply(dict(id=u['id'],fpid=(u['fpid'] or ''),wx=bool(u['wx_openid']),wxName=u['wx_name'] or '',name=u['name'],role=u['role'],data=du,serverNow=ts))
     if path.startswith('/api/admin/'):
      if u['role']!='admin':return self.reply({'error':'需要管理员权限'},403)
      if path=='/api/admin/users' and method=='GET':
@@ -1148,6 +1490,37 @@ class Handler(BaseHTTPRequestHandler):
      if path=='/api/admin/password' and method=='POST':
       old=str(b.get('old',''));p=str(b.get('password',''));require(hmac.compare_digest(u['pw'],hashpw(old,u['salt'])) and 8<=len(p)<=128,'原密码错误或新密码不符合要求');s=secrets.token_hex(16);c.execute('UPDATE users SET salt=?,pw=? WHERE id=?',(s,hashpw(p,s),u['id']));c.commit();return self.reply(dict(ok=True))
     if u['role']!='user':return self.reply({'error':'请使用普通用户账号'},403)
+    if path=='/api/notices' and method=='GET':
+     maybe_settle_week(c);ensure_notice_tables(c)
+     if q.get('light',['0'])[0]=='1':return self.reply(notices_light_payload(c,u))
+     return self.reply(notices_payload(c,u))
+    if path=='/api/notices/weekly' and method=='GET':
+     return self.reply(weekly_summary_payload(c,u))
+    if path=='/api/notices/read' and method=='POST':
+     ensure_notice_tables(c);ts=now()
+     if b.get('all'):
+      clause,params=notice_visible_clause(u)
+      c.execute(f'INSERT OR IGNORE INTO notice_reads(nid,uid,read_at) SELECT n.id,?,? FROM notices n WHERE {clause}',(u['id'],ts,*params))
+     else:
+      nid=str(b.get('id') or '');require(nid,'缺少提醒编号')
+      r=c.execute("SELECT id FROM notices n WHERE n.id=? AND (n.uid=? OR (n.uid='' AND n.created>=?))",(nid,u['id'],max(int(u['created'] or 0),now()-90*86400000))).fetchone()
+      if r:c.execute('INSERT OR IGNORE INTO notice_reads(nid,uid,read_at) VALUES(?,?,?)',(nid,u['id'],ts))
+     c.commit();return self.reply(dict(ok=True,unread=notice_unread_count(c,u)))
+    if path=='/api/notices/publish' and method=='POST':
+     ensure_notice_tables(c);o=publish_notice_for_admin(c,u,b);return self.reply(o)
+    if path=='/api/notices/poem-adopted' and method=='POST':
+     require(u['id']==ADMIN_UID,'仅站长可发布系统更新提醒')
+     fid=str(b.get('id') or '').strip()[:80];require(fid,'缺少投稿编号')
+     fbp=Path(os.environ.get('FOCUSPET_FEEDBACK_DB') or str(ROOT/'data'/'focuspet-feedback.sqlite3'))
+     require(fbp.exists(),'反馈库暂不存在')
+     fc=sqlite3.connect('file:'+urllib.parse.quote(str(fbp))+'?mode=ro',uri=True,timeout=10);fc.row_factory=sqlite3.Row
+     try:r=fc.execute('SELECT id,uid,name,title,kind,poem_author,poem_status,poem_id FROM feedback WHERE id=?',(fid,)).fetchone()
+     finally:fc.close()
+     require(r is not None and r['kind']=='poem' and (r['poem_status'] or '')=='adopted','该投稿尚未被采用')
+     ensure_notice_tables(c)
+     sent=send_poem_adopt_notices(c,r['id'],r['poem_id'] or '',r['title'],r['poem_author'] or r['name'],r['uid'])
+     c.commit()
+     return self.reply(dict(ok=True,sent=sent))
     if path=='/api/checkin' and method=='GET':
      with LOCK:
       du=data(u); return self.reply(dict(ok=True,**checkin_state(du,local_day())))
@@ -1207,11 +1580,11 @@ class Handler(BaseHTTPRequestHandler):
       if q0:
        if not (q0 in x['name'].lower() or q0 in str(x['fpid'] or '') or rel!='none'):continue
       else:
-       if not (wx or rel!='none'):continue
+       if not (d['public'] or rel!='none'):continue
       if rel=='none' and not d['public']:continue
       today_sec=sum(int(r.get('seconds',0)) for r in d['records'] if r.get('end',0)>=t0)
-      status='focus' if act else ('online' if online else 'offline')
-      rows.append(dict(id=x['id'],name=x['name'],fpid=x['fpid'] or '',wx=wx,wxName=x['wx_name'] or x['name'],relation=rel,online=online,active=bool(act),subject=str(act.get('subject') or '专注中') if act else '',status=status,todayMin=today_sec//60,pets=len(d['pets']),lastSeen=ls,avatar=avatar_value(d),petType=default_pet_type(d)))
+      status='focus' if act else ('online' if online else 'offline');zt,mt=profile_social_tags(d)
+      rows.append(dict(id=x['id'],name=x['name'],fpid=x['fpid'] or '',wx=wx,wxName=x['wx_name'] or x['name'],relation=rel,online=online,active=bool(act),subject=str(act.get('subject') or '专注中') if act else '',status=status,todayMin=today_sec//60,pets=len(d['pets']),lastSeen=ls,avatar=avatar_value(d),petType=default_pet_type(d),zodiac=zt,mbti=mt))
      order={'focus':0,'online':1,'offline':2}
      rows.sort(key=lambda r:(order[r['status']],0 if r['relation']=='friend' else 1,-r['lastSeen']))
      return self.reply(dict(rows=rows[:80],myFpid=u['fpid'] or '',now=now_ms))
@@ -1230,9 +1603,12 @@ class Handler(BaseHTTPRequestHandler):
      c.commit();return self.reply(dict(ok=True))
     if path in ('/api/home','/api/visit'):
      target=q.get('id',[''])[0] if method=='GET' else b.get('id');x=getuser(c,target);require(x and not x['disabled'] and relation(c,u['id'],target)=='friend','仅可拜访已互相确认的好友');d=data(x);require(d['public'],'好友暂未开放家园')
-     if path=='/api/home' and method=='GET':return self.reply(dict(user=public(x),pets=[dict(p,name=species_names().get(p.get('type'),'伙伴')) for p in d['pets']],garden=garden_public(d),visits=d['visits'][-10:]))
+     if path=='/api/home' and method=='GET':
+      if farm_settle_growth(d): save(c,x,d); c.commit()
+      return self.reply(dict(user=public(x),pets=[dict(p,name=species_names().get(p.get('type'),'伙伴')) for p in d['pets']],garden=garden_public(d),visits=d['visits'][-10:]))
      if path=='/api/visit' and method=='POST':
       kind=b.get('kind');require(kind in ('gift','water','steal'),'未知互动');require(not c.execute('SELECT 1 FROM gifts WHERE a=? AND b=? AND day=? AND kind=?',(u['id'],target,day(),kind)).fetchone(),'今天已经互动过了')
+      farm_settle_growth(d)
       msg='已送出祝福';cropName=''
       if kind=='gift':
        p=next((p for p in d['pets'] if p['id']==b.get('pet')),None);require(p,'好友还没有此宠物');p['mood']=min(100,p['mood']+5)

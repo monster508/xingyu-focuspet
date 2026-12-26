@@ -581,7 +581,7 @@ async function applyUiBgValue(scope,val){
 
 const adminBadgeHtml=uid=>uid===ADMIN_ACCOUNT_ID?'<em class="mgr-title-badge" title="星屿伴读管理者">管理者</em>':'';
 const MG_KIND_LABEL={outfit:'服装',head:'头饰',background:'背景',seed:'种子',bubble:'气泡',accessory:'旧版配饰'};
-const FB_KIND_META={idea:{label:'功能构想',desc:'对功能玩法、界面布局与使用体验的建议'},model:{label:'新伙伴建模',desc:'期待加入的新伙伴形象、性格与设定构想'},ref:{label:'建模参考',desc:'提供可供建模参考的素材、风格与图稿链接'},poem:{label:'小诗投稿',desc:'呈递原创小诗，经管理者采用后收入全站共享诗库'}};
+const FB_KIND_META={idea:{label:'功能构想',desc:'对功能玩法、界面布局与使用体验的建议'},model:{label:'新伙伴建模',desc:'期待加入的新伙伴形象、性格与设定构想'},ref:{label:'建模参考',desc:'提供可供建模参考的素材、风格与图稿链接'},poem:{label:'小诗投稿',desc:'呈递原创小诗，采用后收入全站共享诗库'}};
 const MG_BUBBLE_SAMPLES=['今天也一起专注学习吧！','把每一分钟，都变成看得见的成长。','这套气泡皮肤清爽耐看，陪伴每一次沉浸学习。'];
 
 function hubSidecarBase(){
@@ -975,6 +975,7 @@ function mgFbDynamicHtml(){
     <div class="mg-quick-replies">${MG_QUICK_REPLIES.map((q,qi)=>`<button type="button" class="mg-soft-btn sm mg-quick-reply" data-mg="fbQuickReply" data-id="${esc(f.id)}" data-idx="${qi}" title="${esc(q)}" ${busy?'disabled':''}>快捷短语 ${qi+1}</button>`).join('')}</div>
     <div class="mg-reply-btns">
      <button type="button" class="mg-blue-btn sm" data-mg="sendReply" data-id="${esc(f.id)}" ${busy?'disabled':''}>${busy?'处理中…':(f.reply?'更新回复':'发送回复')}</button>
+     ${f.kind!=='poem'?`<button type="button" class="mg-blue-btn sm" data-mg="adoptNotice" data-id="${esc(f.id)}">采纳并发布更新</button>`:''}
      ${(f.reply||'').trim()?`<button type="button" class="mg-soft-btn sm mg-clear-reply-btn" data-mg="clearReply" data-id="${esc(f.id)}" ${busy?'disabled':''}>清除回复</button>`:''}
      <button type="button" class="mg-soft-btn sm" data-mg="toggleRead" data-id="${esc(f.id)}" data-read="${f.read?1:0}" ${mgReadBusy?'disabled':''}>${f.read?'标为未读':'标为已读'}</button>
     </div>
@@ -999,6 +1000,7 @@ function mgFeedbackTabHtml(){
    </div>
    <div class="mg-fb-actions">
     <button type="button" class="mg-soft-btn sm" data-mg="readAll" ${mgReadBusy?'disabled':''}>全部标为已读</button>
+    <button type="button" class="mg-blue-btn sm" data-mg="publishNotice">发布更新提醒</button>
     <button type="button" class="mg-soft-btn sm" data-mg="reloadFeedback">刷新信箱</button>
    </div>
   </div>
@@ -1157,6 +1159,7 @@ async function mgAdoptPoem(id,adopt){
  document.querySelectorAll('[data-mg="adoptPoem"][data-id="'+id+'"],[data-mg="rejectPoem"][data-id="'+id+'"]').forEach(b=>{b.disabled=true});
  try{
   const r=await hubApiFresh('feedback/adopt-poem',{id,adopt:adopt!==false});
+  if(adopt!==false){try{await api('notices/poem-adopted',{id})}catch(_){}}
   if(r&&r.item){const idx=(mgFbCache||[]).findIndex(x=>x.id===id);if(idx>=0)mgFbCache[idx]=r.item}
   if(r&&r.stats)mgFbStats=r.stats;
   if(r&&typeof r.unread==='number'){mgFbUnread=r.unread;managerUnread=r.unread}
@@ -1288,7 +1291,7 @@ async function submitFeedbackForm(){
   fbDraft={title:'',content:'',ref:'',poemAuthor:'',poemKind:poemKind};
   $('fbTitle').value='';$('fbContent').value='';$('fbRef').value='';if($('fbPoemAuthor'))$('fbPoemAuthor').value='';
   $('fbCharCount').textContent='0 / 2000';
-  msg.className='fb-msg ok';msg.textContent=(r.message||(isPoem?'小诗已呈递，请留意管理者的审阅回复。':'建议已呈递管理者，感谢您的宝贵意见。'))+' 您可在下方近期呈递记录中查看进度与回复。';
+  msg.className='fb-msg ok';msg.textContent=(r.message||(isPoem?'小诗已呈递，请留意审阅回复。':'建议已呈递，感谢您的宝贵意见。'))+' 您可在下方近期呈递记录中查看进度与回复。';
   $('fbMineDetails').open=true;loadFbMine(true);
   setTimeout(()=>{$('fbMineDetails')?.scrollIntoView({block:'nearest',behavior:'smooth'})},60);
   refreshManagerSummary();
@@ -1309,7 +1312,7 @@ document.addEventListener('click',e=>{
   const act=fb.dataset.fb;
   if(act==='open'){$('introDialog')?.open&&$('introDialog').close();openFeedbackDialog()}
   else if(act==='close'){$('feedbackDialog')?.close()}
-  else if(act==='copyEmail'){const em=managerEmail||ADMIN_EMAIL_FALLBACK;copyPlainText(em,'管理者邮箱已复制：'+em)}
+  else if(act==='copyEmail'){const em=managerEmail||ADMIN_EMAIL_FALLBACK;copyPlainText(em,'邮箱已复制：'+em)}
   else if(act==='kind'){fbKind=fb.dataset.kind;syncFbKindCards()}
   else if(act==='refreshMine'){loadFbMine(true)}
   else if(act==='goManage'){if(!isAdmin())return;document.querySelectorAll('dialog[open]').forEach(d=>d.close());mgTab='feedback';page='manage';render();window.scrollTo(0,0);loadManagerFeedback(true)}
@@ -1351,6 +1354,8 @@ document.addEventListener('click',e=>{
  if(a==='fbQuickReply'){const idx=Number(mg.dataset.idx)||0,q=MG_QUICK_REPLIES[idx]||MG_QUICK_REPLIES[0],ta=$('mgReply_'+mg.dataset.id);if(ta){ta.value=q;mgReplyDrafts[mg.dataset.id]=q;ta.focus()}return}
  if(a==='adoptPoem'){mgAdoptPoem(mg.dataset.id,true);return}
  if(a==='rejectPoem'){mgAdoptPoem(mg.dataset.id,false);return}
+ if(a==='publishNotice'){openNoticePublishDialog({});return}
+ if(a==='adoptNotice'){const f=(mgFbCache||[]).find(x=>x.id===mg.dataset.id);openNoticePublishDialog({feedbackId:mg.dataset.id,title:f&&f.title?'采纳更新 · '+String(f.title).slice(0,40):'',content:f?('根据伙伴的'+((FB_KIND_META[f.kind]||{}).label||'建议')+'《'+String(f.title||'').slice(0,40)+'》，我们完成了以下改进：\n1. '):''});return}
 });
 document.addEventListener('input',e=>{
  const id=e.target.id;
@@ -1623,26 +1628,6 @@ function openWxSetupModal(){
   </div></div>`);
  $('wxCopyCfg').onclick=async()=>{try{await navigator.clipboard.writeText(WX_CFG_TPL)}catch{const ta=document.createElement('textarea');ta.value=WX_CFG_TPL;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}toast('已复制 config.json 配置模板')};
 }
-async function openWxBindModal(){
- if(wxOfficial){toast('已接入官方微信扫码：用微信扫码登录即自动关联微信身份，无需本地绑定');return}
- let layer=null;
- layer=mountWxLayer(`<div class="wx-setup-card" role="dialog" aria-modal="true" aria-label="绑定微信标识">
-  <div class="wx-setup-head"><h3>绑定本地微信标识</h3><button type="button" class="wx-setup-close" data-wx-close aria-label="关闭">×</button></div>
-  <div class="wx-body wx-setup-body">
-   <p class="wx-setup-note" style="margin:0 0 12px">当前未配置微信官方 AppID，此操作不会连接腾讯服务器，只是给本账号绑定一个本机标识，用于站内「微信好友在用」状态展示。填昵称即可，不会画假二维码让你扫。</p>
-   <label class="auth-field">微信昵称<input id="wxBindNick" maxlength="24" placeholder="输入昵称"></label>
-   <div id="wxBindErr" class="error"></div>
-   <div class="wx-setup-actions"><button type="button" class="primary" id="wxBindGo">确认绑定</button></div>
-  </div></div>`);
- $('wxBindNick').value=userName||localStorage.getItem('fpWxNick')||'';
- $('wxBindGo').onclick=async()=>{const btn=$('wxBindGo');btn.disabled=true;$('wxBindErr').textContent='';try{
-  let wxKey=localStorage.getItem('fpWxKey');if(!wxKey||wxKey.length<8){wxKey=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('fpWxKey',wxKey)}
-  const nickname=$('wxBindNick').value.trim();if(nickname)localStorage.setItem('fpWxNick',nickname);
-  const t=await api('wechat/ticket',{});
-  const res=await api('wechat/confirm',{ticket:t.ticket,wxKey,nickname,bind:true});
-  closeWxLayer();toast(res.message||'绑定成功');userWx=true;render();
- }catch(e){$('wxBindErr').textContent=e.message;btn.disabled=false}};
-}
 function wxStatusHtml(r){
  if(r.active)return `<span class="wx-badge focus">● 专注中 · ${esc(r.subject)}</span>`;
  if(r.online)return `<span class="wx-badge online">● 在线中</span>`;
@@ -1668,15 +1653,15 @@ async function loadWxSocial(){
    const stLabel=r.status==='focus'?'专注中':r.status==='online'?'在线中':'休息中';
    const relTag=r.relation==='friend'?'<span class="fr-rel-tag">已是好友</span>':r.relation==='sent'?'<span class="fr-rel-tag sent">申请已发</span>':r.relation==='received'?'<span class="fr-rel-tag req">待你通过</span>':'';
    return `<div class="fr-wx-card st-${esc(r.status)}">
-    <div class="fr-wx-card-top"><span class="fr-st-badge ${esc(r.status)}"><i></i>${stLabel}</span>${r.wx?'<span class="fr-wx-tag">微信伙伴</span>':''}</div>
+    <div class="fr-wx-card-top"><span class="fr-st-badge ${esc(r.status)}"><i></i>${stLabel}</span></div>
     <div class="fr-card-main">
      <div class="fr-ava-wrap">${socialAvatarHtml(r)}</div>
-     <div class="fr-info"><b class="fr-name">${esc(r.name)}${adminBadgeHtml(r.id)}</b><div class="fr-id-row"><span class="id-chip">ID ${esc(r.fpid)}</span>${relTag}</div></div>
+     <div class="fr-info"><b class="fr-name">${esc(r.name)}${adminBadgeHtml(r.id)}</b><div class="fr-id-row"><span class="id-chip">ID ${esc(r.fpid)}</span>${relTag}</div>${socialTagsHtml(r,'t46-left')}</div>
     </div>
     <div class="fr-wx-statusline">${wxStatusHtml(r)}</div>
     <div class="fr-mini-stats"><span><b>${r.todayMin}</b> 分钟<small>今日专注</small></span><i></i><span><b>${r.pets}</b> 只<small>萌宠伙伴</small></span></div>
     ${wxActionHtml(r)}
-   </div>`}).join('')+`</div>`:`<div class="fr-empty"><img src="${FocusPet3D.portrait(0)}" alt=""><b>${wxQuery?'没有找到匹配的伙伴':'这里还很安静，去发现伙伴吧'}</b><p>${wxQuery?'没有找到匹配「'+esc(wxQuery)+'」的微信伙伴或好友，试试 8 位专属 ID':'点上方「绑定我的微信」，或搜索昵称添加第一位好友，互相串门加油。'}</p></div>`;
+   </div>`}).join('')+`</div>`:`<div class="fr-empty"><img src="${FocusPet3D.portrait(0)}" alt=""><b>${wxQuery?'没有找到匹配的伙伴':'这里还很安静，去发现伙伴吧'}</b><p>${wxQuery?'没有找到匹配「'+esc(wxQuery)+'」的伙伴或好友，试试昵称或 8 位专属 ID':'上方搜索昵称或专属 ID 即可添加伙伴，互相串门加油。'}</p></div>`;
  }catch(e){if(el.isConnected)el.textContent=e.message}
 }
 function showProfile(){
@@ -1691,7 +1676,7 @@ function showProfile(){
   <section class="pass-idcard">
    <span class="pass-stamp" aria-hidden="true">FOCUS<br>PET</span>
    <div class="pass-ava-col"><span class="avatar profile-avatar has-img"><img class="${isCustomAv(av)?'custom':''}" src="${avatarImgSrc(av)}" alt="我的头像"></span><button type="button" class="pass-ava-mini" data-action="avatarUploadBtn" title="上传本地图片更换头像">点击换头像</button></div>
-   <div class="pass-idinfo"><small class="pass-kicker">XINGYU RESIDENT · 星屿认证居民</small><h3>${esc(userName)}${adminBadgeHtml(user)}</h3><p class="pass-bio" title="${esc(bioTxt)}">${esc(bioTxt)}</p><div class="pass-idline"><span class="pass-idnum">ID ${esc(userFpid)}</span><button type="button" class="pass-chip-btn" data-action="copyFpid">复制</button><button type="button" class="pass-chip-btn ${userWx?'wx-ok':''}" data-action="bindWx">${userWx?'已绑微信 · 重绑':'绑定微信'}</button></div></div>
+   <div class="pass-idinfo"><small class="pass-kicker">XINGYU RESIDENT · 星屿认证居民</small><h3>${esc(userName)}${adminBadgeHtml(user)}</h3><p class="pass-bio" title="${esc(bioTxt)}">${esc(bioTxt)}</p><div class="pass-idline"><span class="pass-idnum">ID ${esc(userFpid)}</span><button type="button" class="pass-chip-btn" data-action="copyFpid">复制</button><button type="button" class="pass-chip-btn" data-action="profileEditOpen">编辑资料</button></div></div>
   </section>
   <div class="pass-stats"><div><b>${mins}<em>分钟</em></b><small>累计专注时长</small></div><div><b>${d.records.length}<em>次</em></b><small>完成专注次数</small></div><div><b>${d.pets.length}<em>只</em></b><small>我的学习伙伴</small></div></div>
   <section class="pass-avatar-box">
@@ -2703,7 +2688,7 @@ function uiThemeCardHtml(){
     return `<button type="button" class="ut-swatch${on?' on':''}" data-ui-theme-pick="${p.hex}" aria-pressed="${on?'true':'false'}" aria-label="主题色 ${p.name}" title="${p.name} ${p.hex}" style="--sw-top:${p.hex};--sw-bot:${bot}"><span class="ut-swatch-tick" aria-hidden="true">✓</span></button>`;
   }).join('');
   return `<div class="panel set-card set-theme-card">
-    <div class="set-head ut-head"><span class="set-badge ut-head-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c3.8 4.8 6 7.9 6 10.8a6 6 0 0 1-12 0c0-2.9 2.2-6 6-10.8z"/><path d="M9 14.5a3 3 0 0 0 3 3"/></svg></span><div><h3>主题颜色</h3><small>像 Edge 外观颜色一样，为全站界面选一款主题色</small></div><button type="button" class="outline ut-reset-btn" data-ui-theme-reset="1">还原默认值</button></div>
+    <div class="set-head ut-head"><span class="set-badge ut-head-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c3.8 4.8 6 7.9 6 10.8a6 6 0 0 1-12 0c0-2.9 2.2-6 6-10.8z"/><path d="M9 14.5a3 3 0 0 0 3 3"/></svg></span><div><h3>主题颜色</h3><small>为全站界面外框选一款喜欢的主题色</small></div><button type="button" class="outline ut-reset-btn" data-ui-theme-reset="1">还原默认值</button></div>
     <p class="set-desc ut-desc">点击圆色板或打开自定义取色，卡片外框与内框、横幅底色、侧栏、按钮、徽章、头像外环与进度条会立即同步换色。颜色保存在本机浏览器，刷新后依然生效。</p>
     <div class="ut-swatch-row" role="group" aria-label="预设主题色与自定义颜色">${presetsHtml}<div class="ut-custom-wrap"><div class="ut-swatch ut-swatch-custom${isCustom?' on':''}" id="uiThemeCustomWrap" role="group" aria-label="自定义主题颜色" title="自定义颜色"><span class="ut-custom-fill" id="uiThemeCustomFill" style="background:${isCustom?cur:UI_THEME_RAINBOW}"></span><span class="ut-custom-pipette" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1f2b5c" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7l4 4M11.5 8.5l-6 6L4.5 19l4.5-1 6-6M15 5l2-2 4 4-2 2"/></svg></span><input type="color" id="uiThemeCustomColor" value="${cur}" aria-label="打开系统取色器选择自定义颜色"></div><span class="ut-custom-cap">自定义</span></div></div>
     <div class="ut-custom-bar"><span class="ut-cur-swatch" id="uiThemeCurSwatch" style="background:${cur}"></span><input type="text" id="uiThemeHexInput" class="ut-hex-input" value="${cur}" maxlength="7" spellcheck="false" autocomplete="off" aria-label="十六进制颜色值"><button type="button" class="primary ut-apply-hex" data-ui-theme-hex-apply="1">应用色值</button><span class="ut-cur-label" id="uiThemeCurLabel">当前：${uiThemeLabelFor(cur)}</span></div>
@@ -2746,19 +2731,19 @@ function settings(){
  const todayMin=Math.floor(today()/60),goalPct=Math.max(0,Math.min(100,Math.round(todayMin/Math.max(1,d.goal)*100))),bgOn=dailyPageBgOn(),bgId=dailyPageBgSceneId(),bOff=bubbleDensityMode()==='off';
  return `<div class="settings-page"><section class="settings-hero"><div class="sh-main"><span class="eyebrow">MY COZY HOME · 家园管理</span><h2>设置与数据</h2><p>你的家园，由你掌管。调整学习节奏、隐私与背景偏好，萌宠陪你按舒服的节奏进步。</p><div class="sh-tags"><span>0 广告</span><span>无充值</span><span>自动云端保存</span></div></div><div class="sh-goal"><div class="sh-goal-head"><span>今日目标进度</span><b>${todayMin} / ${d.goal} 分钟</b></div><div class="sh-bar"><i style="width:${goalPct}%"></i></div><small>${goalPct>=100?'今日目标已达成，继续保持节奏':('已完成 '+goalPct+'%，再专注 '+Math.max(0,d.goal-todayMin)+' 分钟即可达成')}</small></div></section><div class="settings-grid">${uiThemeCardHtml()}
 <div class="panel set-card set-goal"><div class="set-head"><span class="set-badge sb-mint">${FocusPet3D.iconImg('clock')}</span><div><h3>每日目标</h3><small>设定舒服的学习节奏</small></div></div><p class="set-desc">每天累计专注达到目标，学习每 15 分钟还会掉落农场种子。</p><div class="goal-row"><label class="goal-input" for="goal"><input id="goal" type="number" min="1" max="1440" value="${d.goal}"><span>分钟</span></label><button class="primary goal-btn" data-action="goal">保存目标</button></div><div class="goal-presets"><span>快捷填入：</span><button type="button" onclick="document.getElementById('goal').value=30">30 分</button><button type="button" onclick="document.getElementById('goal').value=60">60 分</button><button type="button" onclick="document.getElementById('goal').value=90">90 分</button><button type="button" onclick="document.getElementById('goal').value=120">120 分</button></div></div>
-<div class="panel set-card set-privacy"><div class="set-head"><span class="set-badge sb-lav">${FocusPet3D.iconImg('lock')}</span><div><h3>隐私与社交</h3><small>决定谁可以看到你</small></div><em class="set-state ${d.public?'on':'off'}">${d.public?'公开中':'私密中'}</em></div><p class="set-desc">关闭后，其他用户的排行和搜索不再展示你，好友也不能拜访。管理员仍可查看学习进度。</p><label class="privacy-switch" for="visibility"><span><b>公开排行及好友拜访</b><small>${d.public?'好友现在可以来你的农场浇水互动':'仅自己与管理员可见学习数据'}</small></span><span class="sw-track"><input id="visibility" type="checkbox" ${d.public?'checked':''}><i></i></span></label></div>
+<div class="panel set-card set-privacy"><div class="set-head"><span class="set-badge sb-lav">${FocusPet3D.iconImg('lock')}</span><div><h3>隐私与社交</h3><small>决定谁可以看到你</small></div><em class="set-state ${d.public?'on':'off'}">${d.public?'公开中':'私密中'}</em></div><p class="set-desc">关闭后，其他伙伴的排行、搜索与伙伴广场不再展示你，他人也不能进入你的家园拜访。</p><label class="privacy-switch" for="visibility"><span><b>公开排行及好友拜访</b><small>${d.public?'好友现在可以来你的农场浇水互动':'他人无法查看你的排行与家园数据'}</small></span><span class="sw-track"><input id="visibility" type="checkbox" ${d.public?'checked':''}><i></i></span></label></div>
 <div class="panel set-card set-daily-bg"><div class="set-head"><span class="set-badge sb-sky">${FocusPet3D.iconImg('chart')}</span><div><h3>界面与舞台背景</h3><small>界面像素背景与伙伴舞台来源</small></div><em class="set-state ${bgOn?'on':'off'}">${bgOn?'已开启':'已关闭'}</em></div><div class="set-dpb-preview"><canvas class="set-bg-live-canvas" data-live-scene="${esc(bgId)}" aria-hidden="true"></canvas><span>本页背景 · ${esc(bgOn?uiBgSceneLabel(uiBgRawValue('settings')):'经典浅色')}</span></div><p class="set-desc">界面背景可在商店「背景」页按全部界面或单个页面应用；伙伴舞台可选择展示已装备背景或今日天幕。</p><div class="set-dpb-actions"><button type="button" class="${bgOn?'outline':'primary'}" data-action="dailyPageBgToggle">${bgOn?'关闭本页像素背景':'开启本页像素背景'}</button></div><div class="set-dpb-actions set-bg-quick-row"><button type="button" class="outline" data-action="uiBgQuick" data-value="daily">全部跟随今日天幕</button><button type="button" class="outline" data-action="uiBgQuick" data-value="off">全部关闭界面背景</button><button type="button" class="outline" data-page="shop">去商店按页挑选</button></div><div class="ds-mode-seg set-stage-mode-seg" role="group" aria-label="伙伴舞台背景来源"><button type="button" class="${stageBgMode()==='daily'?'on':''}" data-daily="mode" data-mode="daily">舞台：每日天幕</button><button type="button" class="${stageBgMode()==='shop'?'on':''}" data-daily="mode" data-mode="shop">舞台：我的背景</button></div></div>
 <div class="panel set-card set-bubble"><div class="set-head"><span class="set-badge sb-mint">${FocusPet3D.iconImg('bubble')}</span><div><h3>飘屏气泡设置</h3><small>控制悬浮气泡开关、密度与飘过范围</small></div><em class="set-state ${bOff?'off':'on'}">${bOff?'已关闭':'开启中'}</em></div><p class="set-desc">可一键关闭悬浮气泡生成，或调整飘屏密度与范围；设置会自动保存到账号，刷新后依然生效。</p>${bubbleDensityPickerHtml('settings')}<div class="bub-range-wrap ${bOff?'is-off':''}">${bubbleRangePickerHtml('settings')}</div><div class="set-bubble-actions"><button type="button" class="outline" data-action="bubbleStudio">${FocusPet3D.iconImg('bubble','px')} 打开气泡衣橱换皮肤</button></div></div>
 <div class="panel set-card set-backup"><div class="set-head"><span class="set-badge sb-peach">${FocusPet3D.iconImg('chart')}</span><div><h3>数据导出</h3><small>把学习成果带在身边</small></div></div><p class="set-desc">数据保存在服务器的 SQLite 数据库，会自动记录。个人备份仅用于留存，不可直接导入排行榜。</p><div class="export-list"><button type="button" class="export-btn" data-action="backup"><span class="ex-ic">JSON</span><span class="ex-txt"><b>导出个人数据</b><small>完整个人备份文件 · 留存纪念</small></span><span class="ex-arrow">↓</span></button><button type="button" class="export-btn" data-action="csv"><span class="ex-ic">CSV</span><span class="ex-txt"><b>学习记录 CSV</b><small>可用 Excel / 表格软件打开</small></span><span class="ex-arrow">↓</span></button></div></div>
-<div class="panel set-card set-about"><div class="set-head"><img src="logo.png?v=072" alt="" class="about-logo"><div><h3>星屿伴读 · 萌宠小岛</h3><small>V0.15 像素版 · ${wxOfficial?'已接入微信官方扫码登录':'微信官方扫码未配置'}</small></div></div><p class="set-desc">学习、养成、农场与好友拜访，把每一次专注变成陪伴萌宠的快乐时光。</p><div class="about-id"><span>我的专属 ID</span><b>${esc(userFpid||'—')}</b><em>${userWx?'已绑微信':'支持微信登录'}</em></div><div class="about-actions"><button type="button" class="soft" data-action="copyFpid">复制 ID</button><button type="button" class="outline" data-action="bindWx">${userWx?'微信已绑定':'绑定微信'}</button><a class="outline studio-link" href="/models-demo.html" target="_blank" rel="noopener">试衣间 ↗</a></div><div class="about-actions set-fb-row"><button type="button" class="soft fb-open-btn" data-fb="open"><span>意见反馈</span><b class="fb-reply-dot" ${fbReplyUnread?'':'hidden'}>${fbReplyUnread>99?'99+':fbReplyUnread}</b></button>${isAdmin()?'<button type="button" class="soft" data-page="manage">管理者中心</button>':''}</div></div>
+<div class="panel set-card set-about"><div class="set-head"><img src="logo.png?v=073" alt="" class="about-logo"><div><h3>星屿伴读</h3><small>V0.15 像素版 · 专注学习 · 萌宠养成</small></div></div><p class="set-desc">学习、养成、农场与好友拜访，把每一次专注变成陪伴萌宠的快乐时光。</p><div class="about-id"><span>我的专属 ID</span><b>${esc(userFpid||'—')}</b><em>专属居民</em></div><div class="about-actions"><button type="button" class="soft" data-action="copyFpid">复制 ID</button><a class="outline studio-link" href="/models-demo.html" target="_blank" rel="noopener">试衣间 ↗</a></div><div class="about-actions set-fb-row"><button type="button" class="soft fb-open-btn" data-fb="open"><span>意见反馈</span><b class="fb-reply-dot" ${fbReplyUnread?'':'hidden'}>${fbReplyUnread>99?'99+':fbReplyUnread}</b></button>${isAdmin()?'<button type="button" class="soft" data-page="manage">管理者中心</button>':''}</div></div>
 </div></div>`;
 }
-const CROPS={clover:{name:'幸运草',seeds:0,minutes:15,coins:3,sell:4},carrot:{name:'胡萝卜',seeds:1,minutes:20,coins:5,sell:8},sunflower:{name:'向日葵',seeds:1,minutes:30,coins:8,sell:11},blueberry:{name:'蓝莓',seeds:2,minutes:40,coins:9,sell:15},tomato:{name:'番茄',seeds:2,minutes:45,coins:12,sell:17},corn:{name:'甜玉米',seeds:2,minutes:50,coins:13,sell:19},strawberry:{name:'草莓',seeds:2,minutes:60,coins:16,sell:25},peach:{name:'水蜜桃',seeds:3,minutes:75,coins:20,sell:31},grape:{name:'紫葡萄',seeds:3,minutes:90,coins:23,sell:36},watermelon:{name:'大西瓜',seeds:4,minutes:105,coins:28,sell:43},pumpkin:{name:'金南瓜',seeds:3,minutes:120,coins:34,sell:52},dragonfruit:{name:'火龙果',seeds:4,minutes:150,coins:40,sell:62}};
+const CROPS={clover:{name:'幸运草',seeds:0,minutes:15,coins:3,sell:1},carrot:{name:'胡萝卜',seeds:1,minutes:20,coins:5,sell:11},sunflower:{name:'向日葵',seeds:1,minutes:30,coins:8,sell:15},blueberry:{name:'蓝莓',seeds:2,minutes:40,coins:9,sell:20},tomato:{name:'番茄',seeds:2,minutes:45,coins:12,sell:25},corn:{name:'甜玉米',seeds:2,minutes:50,coins:13,sell:28},strawberry:{name:'草莓',seeds:2,minutes:60,coins:16,sell:36},peach:{name:'水蜜桃',seeds:3,minutes:75,coins:20,sell:45},grape:{name:'紫葡萄',seeds:3,minutes:90,coins:23,sell:56},watermelon:{name:'大西瓜',seeds:4,minutes:105,coins:28,sell:66},pumpkin:{name:'金南瓜',seeds:3,minutes:120,coins:34,sell:76},dragonfruit:{name:'火龙果',seeds:4,minutes:150,coins:40,sell:90}};
 const cropPrice=k=>CROPS[k].sell;
 const cropNotes={clover:'嫩绿的小小幸运，适合第一次照料田地。',carrot:'甜脆的橙色根茎，藏在松软的土壤里。',sunflower:'迎着阳光长大的花盘，是田野里的好心情。',blueberry:'一丛蓝紫色的小宝石，颗颗饱满带着清甜果香。',tomato:'从青绿到鲜红，一藤收获饱满果实。',corn:'金黄玉米粒排得整整齐齐，煮着吃最香甜。',strawberry:'白花之后会结出红果，需要多一点耐心。',peach:'粉扑扑的水蜜桃挂满枝头，软糯又多汁。',grape:'藤蔓下垂着沉甸甸的紫葡萄，晶莹又透亮。',watermelon:'圆滚滚的绿皮大西瓜，一刀切下满是清爽。',pumpkin:'沉甸甸的金色南瓜，是秋天最温暖的收成。',dragonfruit:'火红的外衣藏着清甜果肉，是农场里的稀罕宝贝。'};
 function showCrop(key){
  const c=CROPS[key];if(!c)return;const item=shopItems.find(z=>z.kind==='seed'&&z.crop===key),owned=d.seedBag?.[key]||0,dlg=$('modal');dlg.classList.remove('care-dialog','resource-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
- $('modalContent').innerHTML=`<div class="dialog-hero crop-hero"><div><div class="eyebrow">CROP FIELD GUIDE / 作物图鉴</div><h2>${c.name}</h2><p>${cropNotes[key]}</p></div><button class="dialog-close" data-action="close" aria-label="关闭">×</button></div><div class="crop-detail-body"><div class="crop-detail-main"><div class="crop-detail-art"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-label="成熟的${c.name}">${cropArt(key,3)}</svg><span>成熟形态</span></div><div class="crop-facts"><div><small>生长时间</small><b>${c.minutes} 分钟</b></div><div><small>普通播种</small><b>${c.seeds?c.seeds+' 粒通用种子':'免费播种'}</b></div><div><small>预计收获</small><b>2 份 · 卖 ${cropPrice(key)*2} 金币</b></div><div><small>仓库售价</small><b>${cropPrice(key)} 金币 / 份</b></div></div></div><div class="crop-stage-title"><b>从一粒种子到成熟</b><small>播种 · 发芽 · 生长 · 收获</small></div><div class="crop-detail-stages">${['种子入土','幼苗破土','努力生长','成熟收获'].map((name,i)=>`<div><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(key,i)}</svg><b>${name}</b><small>${i===0?'刚刚开始':i===3?c.minutes+' 分钟后':i===1?'约 20%':'约 50%'}</small></div>`).join('')}</div><div class="crop-owned">${FocusPet3D.iconImg('seed','px')} 专属种子袋 <b>${owned} 份</b><span>通用种子 ${d.seeds||0} 粒</span></div></div><div class="dialog-footer"><span>${item?`种子买价 ${item.price} 金币 · 2份全卖 ${cropPrice(key)*2} 金币（净赚 ${cropPrice(key)*2-item.price}）`:'专属种子可播种 1 次'}</span><div class="actions"><button class="outline" data-action="resourceGo" data-value="farm">去农场</button>${item?`<button class="primary" data-action="buy" data-value="${item.id}" ${d.coins<item.price?'disabled':''}>${item.price} 金币 · 买1份</button>`:''}</div></div>`;
+ $('modalContent').innerHTML=`<div class="dialog-hero crop-hero"><div><div class="eyebrow">CROP FIELD GUIDE / 作物图鉴</div><h2>${c.name}</h2><p>${cropNotes[key]}</p></div><button class="dialog-close" data-action="close" aria-label="关闭">×</button></div><div class="crop-detail-body"><div class="crop-detail-main"><div class="crop-detail-art"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-label="成熟的${c.name}">${cropArt(key,3)}</svg><span>成熟形态</span></div><div class="crop-facts"><div><small>所需学习时长</small><b>${c.minutes} 分钟</b></div><div><small>普通播种</small><b>${c.seeds?c.seeds+' 粒通用种子':'免费播种'}</b></div><div><small>预计收获</small><b>2 份 · 卖 ${cropPrice(key)*2} 金币</b></div><div><small>仓库售价</small><b>${cropPrice(key)} 金币 / 份</b></div></div></div><div class="crop-stage-title"><b>从一粒种子到成熟</b><small>播种 · 发芽 · 生长 · 收获</small></div><div class="crop-detail-stages">${['种子入土','幼苗破土','努力生长','成熟收获'].map((name,i)=>`<div><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(key,i)}</svg><b>${name}</b><small>${i===0?'刚刚开始':i===3?'累计学习'+c.minutes+'分':i===1?'约 20%':'约 50%'}</small></div>`).join('')}</div><div class="crop-owned">${FocusPet3D.iconImg('seed','px')} 专属种子袋 <b>${owned} 份</b><span>通用种子 ${d.seeds||0} 粒</span></div></div><div class="dialog-footer"><span>${c.seeds===0?`无需种子袋即可免费播种 · 专注累计 ${c.minutes} 分钟成熟 · 2份全卖 ${cropPrice(key)*2} 金币`:(item?`种子袋 ${item.price} 金币 · 普通播种耗 ${c.seeds} 粒通用种子 · 2份全卖 ${cropPrice(key)*2} 金币（袋装净赚 ${cropPrice(key)*2-item.price}）`:'专属种子可播种 1 次')}</span><div class="actions"><button class="outline" data-action="resourceGo" data-value="farm">去农场</button>${item?`<button class="primary" data-action="buy" data-value="${item.id}" ${d.coins<item.price?'disabled':''}>${item.price} 金币 · 买1份</button>`:''}</div></div>`;
  if(!dlg.open)dlg.showModal();
 }
 let farmPlot=null;
@@ -2861,7 +2846,7 @@ function plotLiveModel(g,i,nowMs,guest){
   const minsLeft=Math.max(1,Math.ceil((g.readyAt-nowMs)/60000));
   if(!guest){
    if(ready){label=`${crop.name} · 已成熟，点击收获`;action='harvest';tagHtml=`<span class="plot-tag ripe-tag">收获 ×${Math.max(1,2-(g.stolen||0))} 入仓库</span>`}
-   else{label=`${crop.name} · ${stageWord} · 还需${minsLeft}分钟${g.watered?' · 已浇水':''}`;action='cropInfo';tagHtml=`<span class="plot-tag">${pct}% · 点击加速成长</span>`}
+   else{label=`${crop.name} · ${stageWord} · 还需${minsLeft}分钟学习${g.watered?' · 已浇水':''}${!(d.active&&d.active.started)?' · 生长已暂停':''}`;action='cropInfo';tagHtml=`<span class="plot-tag">${pct}% · 加速或铲除</span>`}
   }else{
    const kinds=Array.isArray(visitKindsCache[visitId])?visitKindsCache[visitId]:[];
    const hasWater=kinds.includes('water'),hasSteal=kinds.includes('steal');
@@ -3153,8 +3138,8 @@ function refreshTeaserLiveDom(){
   });
  }
 }
-function farmPage(){const owned=d.garden.length,cost=farmPlotCost(owned),max=owned>=FARM_MAX_PLOTS;return `<section class="farm-page-banner"><div class="farm-page-banner-main"><div class="farm-banner-top"><button class="farm-back" data-page="room">← 返回萌宠小屋</button><div class="farm-eyebrow"><span class="fb-eb-ico">${uiPix('leaf')}</span>SUNNY ACRES · 学习农场</div></div><div class="fb-title-row"><span class="fb-title-ico">${uiPix('pumpkin')}</span><h2>风吹过小径，作物正在长大</h2></div><p>按住小人或小猫可以直接拖到农田土壤或草地上摆放；点草地/小路让分身走过去，按住空白处拖动漫游农场。轻点分身切换 MBTI 专属形象，轻点小猫查看养护。</p><div class="farm-banner-tips"><span>${uiPix('dex')}拖拽摆放</span><span>${uiPix('flag')}点击寻路</span><span>${uiPix('arrow')}拖动漫游</span></div></div><div class="farm-banner-side"><div class="farm-weather"><span class="fw-icon">☀</span><div><b>晴朗微风</b><small>现有 ${owned} 块地 · 萌宠自由放养中</small></div><span class="fw-wind" aria-hidden="true"><i></i><i></i><i></i></span></div><div class="farm-banner-btns">${max?`<div class="farm-expand-full">土地已全部开垦（${FARM_MAX_PLOTS} 块）</div>`:`<button type="button" class="primary farm-expand-btn" data-action="expandFarm">＋ 开垦新地 · ${cost} 金币</button>`}<button type="button" class="outline farm-my-avatar-btn" data-action="openFarmerWardrobe">${mbtiFarmerSvgHtml(myFarmMbti(),22,31)} 我的分身 · ${myFarmMbti()}</button></div></div></section>${garden(d.garden,false,d.pets)}`}
-function barn(){const items=Object.keys(CROPS).filter(k=>(d.barn||{})[k]>0);return `<div class="panel barn"><div class="panel-head"><h3>农产品仓库</h3><button class="outline" data-page="shop">去商店买衣服 →</button></div>${items.length?`<div class="barn-list">${items.map(k=>`<div class="barn-item"><svg viewBox="0 0 32 32" class="barn-art" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><div class="barn-name"><b>${CROPS[k].name} ×${d.barn[k]}</b><small>单价 ${cropPrice(k)} 金币</small></div><button class="soft" data-action="sell" data-value="${k}" data-amount="1">卖1个</button><button class="primary" data-action="sell" data-value="${k}" data-amount="all">全卖 +${cropPrice(k)*d.barn[k]}</button></div>`).join('')}</div>`:'<p class="muted">仓库还空着。作物成熟后点击果实收获，再在这里出售换金币。</p>'}<p class="barn-tip">${FocusPet3D.iconImg('coin','px')} 现有金币 <b>${d.coins}</b> · 金币可开垦新地或给萌宠换新衣</p></div>`}
+function farmPage(){farmClientClockTick(Date.now()+serverOffset);const nowMs=Date.now()+serverOffset,owned=d.garden.length,cost=farmPlotCost(owned),max=owned>=FARM_MAX_PLOTS,readyN=d.garden.filter(g=>g&&g.readyAt<=nowMs).length,emptyN=d.garden.filter(g=>!g).length,bagN=Object.values(d.seedBag||{}).reduce((a,n)=>a+(Number(n)||0),0),growingAct=!!(d.active&&d.active.started);return `<section class="farm-page-banner"><div class="farm-page-banner-main"><div class="farm-banner-top"><button class="farm-back" data-page="room">← 返回萌宠小屋</button><div class="farm-eyebrow"><span class="fb-eb-ico">${uiPix('leaf')}</span>SUNNY ACRES · 学习农场</div></div><div class="fb-title-row"><span class="fb-title-ico">${uiPix('pumpkin')}</span><h2>风吹过小径，作物正在长大</h2></div><p>按住小人或小猫可以直接拖到农田土壤或草地上摆放；点草地/小路让分身走过去，按住空白处拖动漫游农场。轻点分身切换 MBTI 专属形象，轻点小猫查看养护。</p><div class="farm-banner-tips"><span>${uiPix('dex')}拖拽摆放</span><span>${uiPix('flag')}点击寻路</span><span>${uiPix('arrow')}拖动漫游</span></div></div><div class="farm-banner-side"><div class="farm-weather"><span class="fw-icon">☀</span><div><b>晴朗微风</b><small>现有 ${owned} 块地 · 萌宠自由放养中</small></div><span class="fw-wind" aria-hidden="true"><i></i><i></i><i></i></span></div><div class="farm-banner-btns">${max?`<div class="farm-expand-full">土地已全部开垦（${FARM_MAX_PLOTS} 块）</div>`:`<button type="button" class="primary farm-expand-btn" data-action="expandFarm">＋ 开垦新地 · ${cost} 金币</button>`}<button type="button" class="outline farm-my-avatar-btn" data-action="openFarmerWardrobe">${mbtiFarmerSvgHtml(myFarmMbti(),22,31)} 我的分身 · ${myFarmMbti()}</button></div></div></section><div class="panel t46-farm-toolbar"><div class="t46-farm-toolbar-top"><div class="t46-farm-grow-pill ${growingAct?'on':''}" id="farmGrowPill">${growingAct?'专注进行中 · 作物正在生长':'未在专注学习 · 作物生长已暂停（进度保留）'}</div><div class="t46-farm-batch-btns"><button type="button" class="primary t46-batch-btn" id="farmHarvestAllBtn" data-action="farmHarvestAll" title="一次收下所有已成熟地块的作物放入仓库，不自动出售">一键收获（成熟 ${readyN}）</button><button type="button" class="soft t46-batch-btn" id="farmPlantAllBtn" data-action="farmPlantAll" title="只填空地块，优先用种子袋再用通用种子搭配不同品种，不花金币买种">一键播种（空地 ${emptyN}）</button></div></div><small class="t46-seed-stock">库存：种子袋 ${bagN} 袋 · 通用种子 ${d.seeds||0} 粒 · 一键播种优先消耗种子袋并搭配品种，不自动花金币买种</small></div>${garden(d.garden,false,d.pets)}`}
+function barn(){const items=Object.keys(CROPS).filter(k=>(d.barn||{})[k]>0);return `<div class="panel barn"><div class="panel-head"><h3>农产品仓库</h3><div class="t46-barn-head-btns">${items.length?`<button type="button" class="primary t46-sell-all-btn" data-action="farmSellAll">全部出售 +${items.reduce((a,k)=>a+cropPrice(k)*d.barn[k],0)} 金币</button>`:''}<button class="outline" data-page="shop">去商店买衣服 →</button></div></div>${items.length?`<div class="barn-list">${items.map(k=>`<div class="barn-item"><svg viewBox="0 0 32 32" class="barn-art" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><div class="barn-name"><b>${CROPS[k].name} ×${d.barn[k]}</b><small>单价 ${cropPrice(k)} 金币</small></div><button class="soft" data-action="sell" data-value="${k}" data-amount="1">卖1个</button><button class="primary" data-action="sell" data-value="${k}" data-amount="all">全卖 +${cropPrice(k)*d.barn[k]}</button></div>`).join('')}</div>`:'<p class="muted">仓库还空着。作物成熟后点击果实收获，再在这里出售换金币。</p>'}<p class="barn-tip">${FocusPet3D.iconImg('coin','px')} 现有金币 <b>${d.coins}</b> · 金币可开垦新地或给萌宠换新衣<small>作物仅在专注学习时生长，暂停或结束时进度保留</small></p></div>`}
 let farmSvgSeq=0;
 const FARM_BARN_INNER=`<g transform="translate(-16 0)"><rect x="104" y="22" width="18" height="34" fill="#8d5a44"/><rect x="100" y="18" width="26" height="7" fill="#6f4635"/><rect x="110" y="6" width="12" height="8" fill="#f5f1e8" opacity=".85"/><rect x="120" y="0" width="9" height="7" fill="#ffffff" opacity=".65"/><path d="M22 70 L78 26 L134 70 Z" fill="#b95040"/><rect x="30" y="60" width="96" height="6" fill="#cf6752"/><rect x="38" y="51" width="80" height="6" fill="#cf6752"/><rect x="48" y="42" width="60" height="6" fill="#cf6752"/><rect x="16" y="66" width="124" height="8" fill="#e07a62"/><rect x="16" y="72" width="124" height="4" fill="#8f3c31"/><rect x="70" y="44" width="16" height="14" fill="#f8e6bd"/><rect x="74" y="47" width="8" height="8" fill="#79bdd4"/><rect x="30" y="76" width="96" height="62" fill="#faedc9"/><rect x="30" y="76" width="96" height="4" fill="#d9c396"/><rect x="30" y="102" width="96" height="4" fill="#9b6a44"/><rect x="30" y="76" width="5" height="62" fill="#9b6a44"/><rect x="121" y="76" width="5" height="62" fill="#9b6a44"/><rect x="64" y="96" width="28" height="42" fill="#7c4f33"/><rect x="68" y="100" width="20" height="38" fill="#a56f47"/><rect x="74" y="104" width="8" height="8" fill="#ffeaa8"/><rect x="84" y="118" width="3" height="4" fill="#f4c84f"/><rect x="58" y="136" width="40" height="6" fill="#b8ab94"/><rect x="62" y="138" width="32" height="3" fill="#d8ccb6"/><rect x="38" y="86" width="20" height="20" fill="#fff6dc"/><rect x="41" y="89" width="14" height="14" fill="#82c6e0"/><rect x="48" y="89" width="2" height="14" fill="#fff6dc"/><rect x="41" y="95" width="14" height="2" fill="#fff6dc"/><rect x="96" y="86" width="20" height="20" fill="#fff6dc"/><rect x="99" y="89" width="14" height="14" fill="#82c6e0"/><rect x="106" y="89" width="2" height="14" fill="#fff6dc"/><rect x="99" y="95" width="14" height="2" fill="#fff6dc"/><rect x="36" y="106" width="24" height="7" fill="#9b623b"/><rect x="39" y="103" width="5" height="4" fill="#f28ca8"/><rect x="46" y="102" width="5" height="5" fill="#ffd45c"/><rect x="53" y="103" width="5" height="4" fill="#f28ca8"/><rect x="94" y="106" width="24" height="7" fill="#9b623b"/><rect x="97" y="103" width="5" height="4" fill="#ffd45c"/><rect x="104" y="102" width="5" height="5" fill="#f28ca8"/><rect x="111" y="103" width="5" height="4" fill="#ffd45c"/><rect x="28" y="134" width="102" height="6" fill="#b5a78f"/></g>`;
 const FARM_POND_INNER=`<g transform="translate(-734 -354)"><path d="M770 382h118v12h26v20h12v58h-12v18h-22v14H766v-10h-22v-22h-10v-56h10v-22h26z" fill="#e6d39c"/><path d="M776 390h110v10h22v18h10v52h-10v16h-20v12H770v-8h-20v-20h-8v-48h8v-20h26z" fill="#cbb37b"/><path d="M780 394h104v10h22v16h8v48h-8v14h-20v10H772v-8h-16v-18h-8v-44h8v-18h24z" fill="#4f97bd"/><path d="M786 402h94v8h20v14h8v36h-8v14h-18v8H776v-6h-14v-16h-6v-32h6v-14h24z" fill="#6fb7d6"/><rect x="800" y="412" width="38" height="5" fill="#bfeaf0"/><rect x="854" y="452" width="30" height="5" fill="#bfeaf0"/><rect x="792" y="462" width="26" height="4" fill="#dff8f8"/><rect x="842" y="428" width="22" height="4" fill="#dff8f8"/><g transform="translate(818 438)"><rect x="0" y="4" width="26" height="12" fill="#58a85c"/><rect x="4" y="0" width="18" height="20" fill="#58a85c"/><rect x="16" y="6" width="10" height="5" fill="#6fb7d6"/><rect x="8" y="-5" width="9" height="8" fill="#f49ab8"/><rect x="11" y="-3" width="3" height="4" fill="#ffe6ef"/></g><g transform="translate(866 468) scale(.85)"><rect x="0" y="4" width="26" height="12" fill="#58a85c"/><rect x="4" y="0" width="18" height="20" fill="#58a85c"/><rect x="16" y="6" width="10" height="5" fill="#6fb7d6"/></g><g fill="#5d9446"><rect x="900" y="366" width="4" height="24"/><rect x="908" y="360" width="4" height="30"/><rect x="916" y="370" width="4" height="20"/></g><g fill="#7a4e2c"><rect x="908" y="354" width="5" height="12"/><rect x="900" y="360" width="5" height="10"/></g></g>`;
@@ -3680,27 +3665,29 @@ document.addEventListener('mouseover',e=>{
 window.addEventListener('blur',()=>closeFarmCropPop());
 function cropPopBodyHtml(idx){
  const g=d.garden[idx];if(!g)return '';
- const c=CROPS[g.crop||'clover']||CROPS.clover,key=g.crop||'clover',nowMs=Date.now()+serverOffset;
+ const c=CROPS[g.crop||'clover']||CROPS.clover,key=g.crop||'clover',nowMs=Date.now()+serverOffset; farmClientClockTick(nowMs);
  const ready=g.readyAt<=nowMs,prog=Math.max(0,Math.min(1,(nowMs-g.plantedAt)/(g.readyAt-g.plantedAt)));
  const remMin=Math.max(1,Math.ceil((g.readyAt-nowMs)/60000));
- const eta=new Date(g.readyAt).toTimeString().slice(0,5);
+ const growing=!!(d.active&&d.active.started),sp=(shopItems.find(z=>z.kind==='seed'&&z.crop===key)||{}).price||c.sell*2,refundPreview=c.seeds<=0?0:Math.max(0,Math.min(sp-1,Math.floor(sp*0.3)));
  let actionHtml='';
  if(!ready){
   const c15=speedGrowCost(15,remMin),cAll=speedGrowCost(remMin,remMin);
-  actionHtml=`<div class="crop-pop-boost-label">${FocusPet3D.iconImg('coin','px')} 金币加速（2分钟=1金币）</div><div class="crop-pop-btns">${remMin>15?`<button type="button" class="crop-boost-step" data-action="speedGrowPlot" data-value="${idx}" data-minutes="15" data-poor="${d.coins<c15?1:0}">加速15分<br><b>✦${c15}</b></button>`:''}<button type="button" class="crop-boost-now" data-action="speedGrowPlot" data-value="${idx}" data-minutes="${remMin}" data-poor="${d.coins<cAll?1:0}">立即成熟<br><b>✦${cAll}</b></button></div>${d.coins<cAll?`<p class="crop-pop-poor">金币不足，现有 ${d.coins} 金币</p>`:''}`;
+  actionHtml=`<div class="crop-pop-boost-label">${FocusPet3D.iconImg('coin','px')} 金币加速（缩短学习时长）</div><div class="crop-pop-btns">${remMin>15?`<button type="button" class="crop-boost-step" data-action="speedGrowPlot" data-value="${idx}" data-minutes="15" data-poor="${d.coins<c15?1:0}">加速15分<br><b>✦${c15}</b></button>`:''}<button type="button" class="crop-boost-now" data-action="speedGrowPlot" data-value="${idx}" data-minutes="${remMin}" data-poor="${d.coins<cAll?1:0}">立即成熟<br><b>✦${cAll}</b></button></div>${d.coins<cAll?`<p class="crop-pop-poor">金币不足，现有 ${d.coins} 金币</p>`:''}`;
  }else{
   actionHtml=`<button type="button" class="primary crop-pop-harvest" data-action="harvest" data-value="${idx}">已成熟 · 收获 ${Math.max(1,2-(g.stolen||0))} 份入仓</button>`;
  }
- return `<div class="crop-pop-head"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(key,3)}</svg><div><b>${c.name}</b><small>第 ${idx+1} 块地 · ${ready?'已成熟':(prog<.2?'刚播种':prog<.5?'发芽了':'生长中')}</small></div><button type="button" class="farm-seed-close" data-action="closeCropPop" aria-label="关闭">×</button></div>
- <div class="crop-pop-bar"><i style="width:${Math.round(prog*100)}%"></i><span>${Math.round(prog*100)}%</span></div>
- <div class="seed-tip-rows">${ready?`<div class="seed-tip-line"><span>状态</span><b class="free">成熟啦，随时可收</b></div>`:`<div class="seed-tip-line"><span>剩余时间</span><b>约 ${remMin} 分钟（${eta} 熟）</b></div>`}<div class="seed-tip-line"><span>收获收益</span><b>${Math.max(1,2-(g.stolen||0))}份 · 全卖${cropPrice(key)*Math.max(1,2-(g.stolen||0))}金币</b></div></div>${actionHtml}`;
+ return `<div class="crop-pop-head"><svg viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">${cropArt(key,3)}</svg><div><b>${c.name}</b><small id="cropPopStageTxt">第 ${idx+1} 块地 · ${ready?'已成熟':(growing?(prog<.2?'刚播种':prog<.5?'发芽了':'专注生长中'):'生长已暂停')}</small></div><button type="button" class="farm-seed-close" data-action="closeCropPop" aria-label="关闭">×</button></div>
+ <div class="crop-pop-bar"><i id="cropPopBarFill" style="width:${Math.round(prog*100)}%"></i><span id="cropPopPctTxt">${Math.round(prog*100)}%</span></div>
+ <div class="seed-tip-rows">${ready?`<div class="seed-tip-line"><span>状态</span><b class="free">已成熟，随时可收</b></div>`:`<div class="seed-tip-line"><span>剩余学习时长</span><b id="cropPopRemMin">约 ${remMin} 分钟</b></div><div class="seed-tip-line"><span>生长状态</span><b id="cropPopGrowState" class="${growing?'t46-grow-on':'t46-grow-paused'}">${growing?'专注中 · 正在生长':'未在学习 · 生长已暂停'}</b></div>`}<div class="seed-tip-line"><span>收获收益</span><b>${Math.max(1,2-(g.stolen||0))}份 · 全卖${cropPrice(key)*Math.max(1,2-(g.stolen||0))}金币</b></div></div>${actionHtml}<div class="t46-clear-row"><button type="button" class="t46-clear-btn" data-action="farmClearPlot" data-value="${idx}">铲除作物 · 返 ${refundPreview} 金币</button><small>${refundPreview>0?'低于买价 · 不可恢复':'免费作物不返还 · 不可恢复'}</small></div>`;
 }
 function openFarmCropPop(idx,x,y){
  closeFarmSeedPop();closeFarmCropPop();closeFarmFarmerPop();
+ if(document.getElementById('immersiveFocus')||document.body.classList.contains('immersive-focus'))return;
  if(page!=='farm'||!d||idx<0||idx>=d.garden.length||!d.garden[idx])return;
  cropPopPos={x,y};
  const pop=document.createElement('div');pop.id='farmCropPop';pop.dataset.opened=String(Date.now());pop.dataset.plot=String(idx);pop.className='farm-crop-pop';pop.setAttribute('role','dialog');pop.setAttribute('aria-label','作物生长详情与金币加速');
  pop.innerHTML=cropPopBodyHtml(idx);
+ pop.dataset.ready=(d.garden[idx]&&d.garden[idx].readyAt<=Date.now()+serverOffset)?'1':'0';
  document.body.appendChild(pop);
  const el=document.querySelector(`.farm-pan-layer .farm-plot[data-plot="${idx}"]`);if(el)el.classList.add('crop-pop-open');
  const w=pop.offsetWidth,h=pop.offsetHeight,m=8;let left=x+16,top=y-12;
@@ -3989,8 +3976,8 @@ function visitLogPanelHtml(v,friendPage=false){
  const chips=[cGift?`<span class="vl-chip vc-gift">祝福 ${cGift}</span>`:'',cWater?`<span class="vl-chip vc-water">浇水 ${cWater}</span>`:'',cSteal?`<span class="vl-chip vc-steal">偷菜 ${cSteal}</span>`:''].join('');
  return `<section class="panel visit-log vl-panel"><div class="vl-head"><div class="vl-title"><span class="vl-title-ico"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z" fill="#f2c15c"/><path d="M12 4L4 10.5h16z" fill="#f08a8a"/><rect x="10.4" y="15" width="3.2" height="6" fill="#fff6df"/></svg></span><div><h3>来访记录</h3><p>${friendPage?'最近来 TA 家园串门的伙伴':'好友来家园串门的温暖足迹'}</p></div></div>${n?`<div class="vl-summary"><div class="vl-chips">${chips}</div><span class="vl-total">共 <b>${n}</b> 条足迹</span></div>`:''}</div>${visitLog(list)}</section>`;
 }
-function rank(){return `<div class="rank-page"><div class="section-title section-title-group"><div class="rk-head-l"><span class="rk-head-emblem">${uiPix('trophy')}</span><div><div class="eyebrow">HALL OF FOCUS</div><h2>学习风云榜</h2></div></div><div class="rk-head-side"><p>专注每满 1 分钟积 1 分，每完整完成一份规划额外 +50 分。</p>${dailyPageBgSyncPillHtml()}</div></div><div class="panel rank-panel"><div class="rank-panel-head"><div class="rk-title"><span class="rk-title-badge">榜</span><div><h3>小镇积分榜</h3><small>专注积累的每一分，都会在这里被看见</small></div></div><div class="tabs rk-tabs"><button data-action="rankPeriod" data-value="all" class="${rankPeriod==='all'?'selected':''}"><span class="rkt-ico">${uiPix('trophy')}</span>累计榜</button><button data-action="rankPeriod" data-value="week" class="${rankPeriod==='week'?'selected':''}"><span class="rkt-ico">${uiPix('clock')}</span>近 7 天</button></div></div><div id="socialBody"><p class="rk-placeholder">正在读取榜单…</p></div></div></div>`}
-function friends(){return `<div class="friends-page"><div class="section-title section-title-group"><div><div class="eyebrow">REALM OF FRIENDS</div><h2>好友家园</h2></div><p>与好友结契，拜访萌宠家园，互赠祝福。</p></div><div class="panel wx-panel fr-panel"><div class="fr-panel-hero"><div class="fr-hero-left"><span class="fr-hero-badge">微信圈</span><div><h3>微信好友谁在用</h3><p>看看哪些伙伴正在专注学习，串门拜访或送上鼓励</p></div></div><div class="actions"><button type="button" class="fr-btn-outline ${userWx?'wx-bound':''}" data-action="bindWx">${userWx?'已绑定微信 ✓':'绑定我的微信'}</button><button type="button" class="fr-btn-mint" data-action="refreshWx">刷新状态</button></div></div><div class="my-fpid-bar fr-fpid-bar"><div class="fr-fpid-main"><span class="fpid-label">我的专属 ID</span><b id="myFpidText">${esc(userFpid)}</b><button type="button" class="fr-copy-btn" data-action="copyFpid">复制</button></div><span class="fr-fpid-note">名字唯一，支持 8 位专属 ID 精准找人 · 展示本服务器真实伙伴的在线与专注状态</span></div><form id="wxSearch" class="task-form fr-search-form"><span class="fr-search-ico">${FR_SEARCH_SVG}</span><input id="wxQueryInput" placeholder="搜索微信昵称或 8 位专属 ID" value="${esc(wxQuery)}"><button class="fr-btn-search" type="submit">搜索伙伴</button>${wxQuery?'<button type="button" class="fr-btn-reset" data-action="clearWxQuery">清空</button>':''}</form><div id="wxSocialBody"><p class="rk-placeholder">正在读取伙伴动态…</p></div></div><div class="panel fr-panel fr-friend-panel"><div class="fr-friend-head"><div><div class="eyebrow">FRIENDS LIST &amp; SEARCH</div><h3>好友名录与添加</h3></div><span class="fr-hint-chip">互赠祝福 · 串门照料</span></div><form id="friendSearch" class="task-form fr-search-form"><span class="fr-search-ico">${FR_SEARCH_SVG}</span><input id="friendQuery" placeholder="输入好友昵称，搜索添加新朋友" value="${esc(friendQuery)}"><button class="fr-btn-search" type="submit">搜索</button><button type="button" class="fr-btn-reset" data-action="friendReset">我的好友</button></form><div id="socialBody"><p class="rk-placeholder">正在读取…</p></div></div></div>`}
+function rank(){return `<div class="rank-page"><div class="section-title section-title-group"><div class="rk-head-l"><span class="rk-head-emblem">${uiPix('trophy')}</span><div><div class="eyebrow">HALL OF FOCUS</div><h2>学习风云榜</h2></div></div><div class="rk-head-side"><p>专注每满 1 分钟积 1 分，每完整完成一份规划额外 +50 分。</p>${dailyPageBgSyncPillHtml()}</div></div><div id="weeklySummaryBox"></div><div class="panel rank-panel"><div class="rank-panel-head"><div class="rk-title"><span class="rk-title-badge">榜</span><div><h3>小镇积分榜</h3><small>专注积累的每一分，都会在这里被看见</small></div></div><div class="tabs rk-tabs"><button data-action="rankPeriod" data-value="all" class="${rankPeriod==='all'?'selected':''}"><span class="rkt-ico">${uiPix('trophy')}</span>累计榜</button><button data-action="rankPeriod" data-value="week" class="${rankPeriod==='week'?'selected':''}"><span class="rkt-ico">${uiPix('clock')}</span>近 7 天</button></div></div><div id="socialBody"><p class="rk-placeholder">正在读取榜单…</p></div></div></div>`}
+function friends(){return `<div class="friends-page"><div class="section-title section-title-group"><div><div class="eyebrow">REALM OF FRIENDS</div><h2>好友家园</h2></div><p>与好友结契，拜访萌宠家园，互赠祝福。</p></div><div class="panel wx-panel fr-panel"><div class="fr-panel-hero"><div class="fr-hero-left"><span class="fr-hero-badge">伙伴广场</span><div><h3>发现正在努力的伙伴</h3><p>查看公开伙伴与好友的实时学习状态、星座与 MBTI，串门拜访或送上鼓励</p></div></div><div class="actions"><button type="button" class="fr-btn-mint" data-action="refreshWx">刷新状态</button></div></div><div class="my-fpid-bar fr-fpid-bar"><div class="fr-fpid-main"><span class="fpid-label">我的专属 ID</span><b id="myFpidText">${esc(userFpid)}</b><button type="button" class="fr-copy-btn" data-action="copyFpid">复制</button></div><span class="fr-fpid-note">名字唯一，支持 8 位专属 ID 精准找人 · 展示本服务器真实伙伴的在线与专注状态</span></div><form id="wxSearch" class="task-form fr-search-form"><span class="fr-search-ico">${FR_SEARCH_SVG}</span><input id="wxQueryInput" placeholder="搜索昵称或 8 位专属 ID" value="${esc(wxQuery)}"><button class="fr-btn-search" type="submit">搜索伙伴</button>${wxQuery?'<button type="button" class="fr-btn-reset" data-action="clearWxQuery">清空</button>':''}</form><div id="wxSocialBody"><p class="rk-placeholder">正在读取伙伴动态…</p></div></div><div class="panel fr-panel fr-friend-panel"><div class="fr-friend-head"><div><div class="eyebrow">FRIENDS LIST &amp; SEARCH</div><h3>好友名录与添加</h3></div><span class="fr-hint-chip">互赠祝福 · 串门照料</span></div><form id="friendSearch" class="task-form fr-search-form"><span class="fr-search-ico">${FR_SEARCH_SVG}</span><input id="friendQuery" placeholder="输入好友昵称，搜索添加新朋友" value="${esc(friendQuery)}"><button class="fr-btn-search" type="submit">搜索</button><button type="button" class="fr-btn-reset" data-action="friendReset">我的好友</button></form><div id="socialBody"><p class="rk-placeholder">正在读取…</p></div></div></div>`}
 function visit(){return `<div class="visit-top-bar"><button type="button" class="outline vtb-back" data-page="friends">← 返回好友</button><span class="vtb-hint">好友家园实时预览 · 展示公开资料与农场实况</span></div><div id="socialBody"><div class="panel visit-loading">正在读取好友家园…</div></div>`}
 async function social(){const p=page,el=$('socialBody');if(!el)return;try{
  if(p==='rank'){
@@ -3998,13 +3985,13 @@ async function social(){const p=page,el=$('socialBody');if(!el)return;try{
   const my=x.me||{score:0,bonus:0,seconds:0},myIdx=x.rows.findIndex(r=>r.id===user),myPt=(d.pets[0]&&d.pets[0].type)||0,maxScore=x.rows.length?Math.max(1,x.rows[0].score):1;
   const hero=`<div class="rank-my-score rk-hero"><div class="rk-hero-left">${socialAvatarHtml({avatar:d.avatar,petType:myPt})}<div><small>我的当前积分（${rankPeriod==='week'?'近7天':'累计'}） · ${myIdx>=0?'当前第 '+(myIdx+1)+' 名':'暂未上榜'}</small><strong>${my.score}<em> 分</em></strong></div></div><div class="rk-hero-stats"><div><b>${duration(my.seconds)}</b><small>专注时长</small></div><div><b>${my.plansDone||0} 次</b><small>规划完成</small></div><div><b>+${my.bonus}</b><small>规划加分</small></div></div></div>`;
   const medal=i=>i===0?uiPix('crown'):'';
-  const pod=x.rows.slice(0,3).map((r,i)=>`<div class="pod-card pod-${i+1} ${r.id===user?'me':''}"><div class="pod-crown">${i===0?medal(0):`<span class="pod-rank-num r${i+1}">TOP ${i+1}</span>`}</div><div class="pod-ava">${socialAvatarHtml(r)}</div><b class="pod-name">${esc(r.name)}${adminBadgeHtml(r.id)}${r.id===user?'<em class="me-tag">我</em>':''}</b><div class="pod-score"><strong>${r.score}</strong><small>积分</small></div><div class="pod-meta">学习 ${r.count} 次 · 规划加分 +${r.bonus||0}</div><div class="pod-pedestal">${i+1}</div></div>`).join('');
-  const rest=x.rows.slice(3).map((r,idx)=>{const i=idx+3,pct=Math.max(3,Math.round(r.score/maxScore*100));return `<div class="rk-row ${r.id===user?'me':''}"><span class="rk-no">${String(i+1).padStart(2,'0')}</span>${socialAvatarHtml(r)}<div class="rk-info"><b>${esc(r.name)}${adminBadgeHtml(r.id)}${r.id===user?'<em class="me-tag">我</em>':''}</b><small>${r.count} 次学习 · 规划加分 <b>+${r.bonus||0}</b></small></div><div class="rk-bar"><i style="width:${pct}%"></i></div><div class="rk-score"><div><strong>${r.score}</strong><span>分</span></div><small>${duration(r.seconds)}</small></div></div>`}).join('');
-  el.innerHTML=hero+(pod?`<div class="rank-podium">${pod}</div>`:'')+(rest?`<div class="rk-list-head"><span>全部上榜伙伴</span><small>积分条按榜首比例显示</small></div><div class="rk-list">${rest}</div>`:'')+(!x.rows.length?'<p class="empty">暂时没有排行数据</p>':'');
+  const pod=x.rows.slice(0,3).map((r,i)=>`<div class="pod-card pod-${i+1} ${r.id===user?'me':''}"><div class="pod-crown">${i===0?medal(0):`<span class="pod-rank-num r${i+1}">TOP ${i+1}</span>`}</div><div class="pod-ava">${socialAvatarHtml(r)}</div><b class="pod-name">${esc(r.name)}${adminBadgeHtml(r.id)}${r.id===user?'<em class="me-tag">我</em>':''}</b>${socialTagsHtml(r,'t46-pod-tags')}<div class="pod-score"><strong>${r.score}</strong><small>积分</small></div><div class="pod-meta">学习 ${r.count} 次 · 规划加分 +${r.bonus||0}</div><div class="pod-pedestal">${i+1}</div></div>`).join('');
+  const rest=x.rows.slice(3).map((r,idx)=>{const i=idx+3,pct=Math.max(3,Math.round(r.score/maxScore*100));return `<div class="rk-row ${r.id===user?'me':''}"><span class="rk-no">${String(i+1).padStart(2,'0')}</span>${socialAvatarHtml(r)}<div class="rk-info"><b>${esc(r.name)}${adminBadgeHtml(r.id)}${r.id===user?'<em class="me-tag">我</em>':''}</b><small>${r.count} 次学习 · 规划加分 <b>+${r.bonus||0}</b></small>${socialTagsHtml(r,'t46-left')}</div><div class="rk-bar"><i style="width:${pct}%"></i></div><div class="rk-score"><div><strong>${r.score}</strong><span>分</span></div><small>${duration(r.seconds)}</small></div></div>`}).join('');
+  el.innerHTML=hero+(pod?`<div class="rank-podium">${pod}</div>`:'')+(rest?`<div class="rk-list-head"><span>全部上榜伙伴</span><small>积分条按榜首比例显示</small></div><div class="rk-list">${rest}</div>`:'')+(!x.rows.length?'<p class="empty">暂时没有排行数据</p>':'');loadWeeklySummaryCard();
  }else if(p==='friends'){
   const x=await api('friends?q='+encodeURIComponent(friendQuery));if(page!==p||!el.isConnected)return;
   const relTxt=r=>r.relation==='friend'?'已是好友':r.relation==='received'?'收到好友申请':r.relation==='sent'?'等待对方确认':'可申请添加';
-  el.innerHTML=(x.rows.length?`<div class="fr-list-meta"><span>显示 <b>${x.rows.length}</b> 位伙伴</span></div><div class="fr-friend-grid">`+x.rows.map(r=>`<div class="fr-friend-card rel-${esc(r.relation)}"><div class="fr-card-main"><div class="fr-ava-wrap">${socialAvatarHtml(r)}</div><div class="fr-info"><b class="fr-name">${esc(r.name)}${adminBadgeHtml(r.id)}</b><div class="fr-id-row"><span class="id-chip">ID ${esc(r.fpid||'')}</span></div></div></div><div class="fr-friend-rel"><span class="fr-rel-badge ${esc(r.relation)}">${relTxt(r)}</span><small>累计专注 ${Math.floor((r.seconds||0)/60)} 分钟 · ${r.pets||0} 只萌宠</small></div>${wxActionHtml(r)}</div>`).join('')+`</div>`:`<div class="fr-empty"><img src="${FocusPet3D.portrait(1)}" alt=""><b>${friendQuery?'没有找到这位昵称的伙伴':'好友列表还是空的'}</b><p>${friendQuery?'换个昵称关键词试试，也可以在上方微信圈按专属 ID 查找。':'在搜索框输入对方昵称发送好友申请，通过后就能互相拜访家园。'}</p></div>`);
+  el.innerHTML=(x.rows.length?`<div class="fr-list-meta"><span>显示 <b>${x.rows.length}</b> 位伙伴</span></div><div class="fr-friend-grid">`+x.rows.map(r=>`<div class="fr-friend-card rel-${esc(r.relation)}"><div class="fr-card-main"><div class="fr-ava-wrap">${socialAvatarHtml(r)}</div><div class="fr-info"><b class="fr-name">${esc(r.name)}${adminBadgeHtml(r.id)}</b><div class="fr-id-row"><span class="id-chip">ID ${esc(r.fpid||'')}</span></div>${socialTagsHtml(r,'t46-left')}</div></div><div class="fr-friend-rel"><span class="fr-rel-badge ${esc(r.relation)}">${relTxt(r)}</span><small>累计专注 ${Math.floor((r.seconds||0)/60)} 分钟 · ${r.pets||0} 只萌宠</small></div>${wxActionHtml(r)}</div>`).join('')+`</div>`:`<div class="fr-empty"><img src="${FocusPet3D.portrait(1)}" alt=""><b>${friendQuery?'没有找到这位昵称的伙伴':'好友列表还是空的'}</b><p>${friendQuery?'换个昵称关键词试试，也可以在上方伙伴广场按专属 ID 查找。':'在搜索框输入对方昵称发送好友申请，通过后就能互相拜访家园。'}</p></div>`);
  }else if(p==='visit'){
   const vid=visitId,ep=accountEpoch;let x=await api('home?id='+encodeURIComponent(vid));if(ep!==accountEpoch||page!==p||visitId!==vid||!el.isConnected)return;await renderVisitHome(el,x)}
  }catch(e){if(el.isConnected)el.textContent=e.message}}
@@ -4145,7 +4132,7 @@ function immersiveFocusHtml(){
  </div>
  <div class="im-shell">
   <div class="im-topbar">
-   <div class="im-brand"><img src="logo.png?v=072" alt=""><div><b>星屿伴读 · 沉浸专注</b><small>专注进行中 · 结束计时后返回主界面</small></div></div>
+   <div class="im-brand"><img src="logo.png?v=073" alt=""><div><b>星屿伴读 · 沉浸专注</b><small>专注进行中 · 结束计时后返回主界面</small></div></div>
    <div class="im-top-stats"><span class="im-now-wrap">此刻 <b id="imNowTime">--:--</b></span><i></i><span>今日累计 <b id="imTodayMin">0</b> 分钟</span></div>
   </div>
   <div class="im-card">
@@ -4189,6 +4176,7 @@ function syncImmersiveFocus(){
   if(!document.body.classList.contains('immersive-focus'))document.body.classList.add('immersive-focus');
   if(appEl)appEl.inert=true;
   document.querySelectorAll('dialog[open]').forEach(dg=>dg.close());
+  closeFarmCropPop();closeFarmFarmerPop();closeFarmSeedPop();
   imFocusOrigTitle=imFocusOrigTitle||document.title;
   window.scrollTo(0,0);
   requestAnimationFrame(()=>{$('imPauseBtn')?.focus({preventScroll:true})});
@@ -4268,11 +4256,13 @@ function render(){
  safeRun('render:wxFx',()=>applyWxFx());
  safeRun('render:wxFloat',()=>renderWxFloat());
  safeRun('render:farmChip',()=>syncFarmWeatherChip());
+ safeRun('render:t46Sync',()=>{syncFarmGrowPill();maybeKickNoticePoll();});
  if(page==='shop')safeRun('render:uiBgThumbs',()=>drawUiBgPanelThumbs());
 }
 function tick(){
  safeRun('tick:immersive',()=>syncImmersiveFocus());
  if(!d)return;
+ farmClientClockTick(Date.now()+serverOffset);safeRun('tick:farmGrowPill',()=>syncFarmGrowPill());
  const dk=dateKey(),crossDay=tick._dayKey!==undefined&&tick._dayKey!==dk;
  tick._dayKey=dk;
  if(crossDay){updateDateLabel();if(!busy&&!document.querySelector('dialog[open]'))safeRun('tick:crossDayRender',()=>render())}
@@ -4684,250 +4674,315 @@ function introTabs(){return [
  ['feedback','意见反馈','bubble']
 ]}
 const INTRO_TAB_META={
- quick:{ico:'star',bg:'#fff2d6',title:'新手快速上手',desc:'了解小镇资源循环与核心功能分区，快速建立「专注学习—养成伙伴—经营农场—记录成长」的使用路径。',go:'focus',goLabel:'前往学习页 →'},
- focus:{ico:'clock',bg:'#e8f1ff',title:'专注计时 · 每日签到与诗签',desc:'说明专注计时、目标管理与每日签到领诗、默写奖励的具体规则。',go:'focus',goLabel:'前往专注学习 →'},
- pet:{ico:'home',bg:'#ffeedd',title:'萌宠家园 · 养护互动与图鉴收集',desc:'介绍伙伴日常养护、属性恢复、等级亲密度成长与八位伙伴图鉴解锁方式。',go:'room',goLabel:'前往家园 →'},
- farm:{ico:'sprout',bg:'#e6f7e9',title:'开心农场 · 播种收获与分身穿搭',desc:'介绍土地开垦、作物种植与收获出售规则，以及场景布置与分身衣橱的使用方法。',go:'farm',goLabel:'前往农场 →'},
- social:{ico:'friends',bg:'#ffeaf2',title:'好友互动 · 家园拜访与学习排行',desc:'介绍好友添加、家园拜访互助、微信圈绑定与学习排行的积分计算规则。',go:'friends',goLabel:'前往好友页 →'},
- journal:{ico:'bubble',bg:'#efeaff',title:'每日心得 · 学习统计与导出',desc:'介绍心得发布、社区互动、专注数据可视化统计及备份文件的导出方式。',go:'journal',goLabel:'前往写心得 →'},
- plan:{ico:'task',bg:'#fff4d9',title:'学习计划 · 导入打卡与每日目标',desc:'介绍课程表与计划文件的导入解析、时间视图、按天打卡及每日专注目标设置。',go:'tasks',goLabel:'前往计划页 →'},
- bubble:{ico:'bubble',bg:'#e4f6ff',title:'气泡衣橱 · 飘屏语录与陪伴组件',desc:'介绍对话气泡皮肤、飘屏鼓励语录的范围与密度设置，以及网页与桌面陪伴组件。',go:'shop',goLabel:'前往商店选气泡 →'},
- bag:{ico:'shop',bg:'#f3edff',title:'商店衣橱 · 居民证与系统设置',desc:'汇总商店五大分类、免费试穿、小镇居民证、隐私权限与账号数据设置。',go:'settings',goLabel:'前往设置页 →'},
- feedback:{ico:'bubble',bg:'#e8f1ff',title:'意见反馈 · 功能构想与建模共创',desc:'说明平台意见反馈渠道、建模参考投递方式、邮件联络邮箱与私密阅览规则。',go:'',goLabel:''}
+ quick:{ico:'star',bg:'#e3f1fd',title:'新手快速上手 · 资源循环与全站导航',desc:'从一次专注出发，串起伙伴养成、农场经营、好友互动与每周奖励的完整旅程。',go:'focus',goLabel:'前往学习页 →'},
+ focus:{ico:'clock',bg:'#e8f1ff',title:'专注计时 · 每日签到与共享诗库',desc:'计时模式、资源结算、诗签背诵默写、诗友共创诗库与沉浸天气氛围全说明。',go:'focus',goLabel:'前往专注学习 →'},
+ pet:{ico:'home',bg:'#eef6ff',title:'萌宠家园 · 养护成长与八位图鉴',desc:'伙伴四维属性、喂养训练升级、八位伙伴解锁条件与个人主页展示。',go:'room',goLabel:'前往萌宠家园 →'},
+ farm:{ico:'sprout',bg:'#e3f1fd',title:'开心农场 · 学习时生长与批量经营',desc:'仅专注学习时作物生长、一键播种收获、铲除返还与全新作物价格体系。',go:'farm',goLabel:'前往开心农场 →'},
+ social:{ico:'friends',bg:'#e8f1ff',title:'伙伴社区 · 星座标签、周结奖励与提醒',desc:'伙伴广场、星座与 MBTI 徽章、家园互助、每周 100 金币冠军奖与系统提醒中心。',go:'friends',goLabel:'前往好友页 →'},
+ journal:{ico:'bubble',bg:'#eef6ff',title:'每日心得 · 社区互动与学习统计',desc:'心情话题记录、广场互动、专注趋势统计与 CSV / JSON 数据留存。',go:'journal',goLabel:'前往每日心得 →'},
+ plan:{ico:'task',bg:'#e4f6ff',title:'学习计划 · 智能导入、8 套模版与打卡',desc:'多格式计划解析、精选模版库、按天独立打卡与每日专注目标管理。',go:'tasks',goLabel:'前往学习计划 →'},
+ bubble:{ico:'bubble',bg:'#e8f1ff',title:'气泡衣橱 · 飘屏语录与桌面伙伴',desc:'气泡皮肤、飘屏密度与范围、网页陪伴挂件及桌面伙伴联动。',go:'shop',goLabel:'前往商店选气泡 →'},
+ bag:{ico:'shop',bg:'#e3f1fd',title:'萌宠百货 · 新价格、星座背景与主题颜色',desc:'五大分类新价格、十二星座背景同价、界面主题色、居民证与隐私设置。',go:'shop',goLabel:'前往萌宠百货 →'},
+ feedback:{ico:'paw',bg:'#eef6ff',title:'意见反馈 · 功能构想、作品共创与采纳回音',desc:'四类反馈渠道、小诗投稿规则，以及意见与作品被采用后的系统提醒说明。',go:'',goLabel:''}
 };
 function introCard(ic,bg,title,sub,lis,links=''){
  return `<section class="intro-card"><div class="intro-card-h"><span class="intro-ic">${uiPix(INTRO_IC_PIX[ic]||'star')}</span><div><b>${title}</b><small>${sub}</small></div></div><ul class="intro-list">${lis.map(t=>`<li>${t}</li>`).join('')}</ul>${links?`<div class="intro-card-links">${links}</div>`:''}</section>`;
 }
 function introGoBtn(target,label){return `<button type="button" class="intro-link-pill" data-intro-go="${target}">${label} →</button>`}
 function introPanelHtml(key){
+ const IC=(c,b,t,s,lis,links)=>introCard(c,b,t,s,lis,links);
+ const spBtn=(sp,label)=>`<button type="button" class="intro-link-pill" data-intro-special="${sp}">${label}</button>`;
+ const resBtn=(r,label)=>`<button type="button" class="intro-link-pill" data-resource="${r}">${label}</button>`;
  if(key==='quick'){
-  const mapPages=[['focus','学习','计时 · 签到 · 数据'],['room','家园','养护 · 来访记录'],['farm','农场','种地 · 分身衣橱'],['friends','好友','串门 · 微信圈'],['rank','排行','专注积分榜'],['dex','图鉴','8 位伙伴收集'],['shop','商店','衣橱 · 气泡'],['journal','每日心得','心情 · 社区'],['stats','学习统计','趋势 · 导出'],['tasks','计划','导入 · 打卡'],['settings','设置','目标 · 隐私 · 备份']];
+  const mapPages=[['focus','学习','计时 · 签到 · 诗库'],['room','家园','养护 · 来访足迹'],['farm','农场','学习生长 · 一键经营'],['friends','好友','伙伴广场 · 串门互助'],['rank','排行','积分榜 · 每周总结'],['dex','图鉴','8 位伙伴收集'],['shop','商店','新价格 · 星座背景'],['journal','每日心得','心情 · 话题社区'],['stats','学习统计','趋势 · CSV 导出'],['tasks','计划','导入 · 模版打卡'],['settings','设置','主题色 · 目标 · 隐私']];
   return `<div class="intro-steps-v2">
-   <div class="intro-step-v2"><i>1</i><div><b>开始专注</b><small>选择科目与时长，专注过程持续产出</small></div></div><em>→</em>
-   <div class="intro-step-v2"><i>2</i><div><b>喂养装扮</b><small>使用食物与能量提升伙伴成长</small></div></div><em>→</em>
-   <div class="intro-step-v2"><i>3</i><div><b>收获记录</b><small>经营农场、撰写心得并完成打卡</small></div></div>
-  </div>
-  <div class="intro-wide-card">${introCard('bolt','#e3f1fd','小镇资源的获取与用途','点击顶栏的能量、食物、金币数值可查看对应资源手册',[
-   '<b>专注产出</b>：每有效专注 <b>1 分钟获得 1 金币</b>，每 <b>2 分钟获得 1 点能量</b>（约 30 点/小时），每 <b>10 分钟获得 1 份食物</b>（约 6 份/小时），每 <b>15 分钟掉落农场种子</b>。',
-   '<b>签到奖励</b>：每日签到可领取 <b>20 金币</b>；当日 <b>24:00 前</b>完成默写且全部正确，可额外获得 <b>+30 金币</b>。农场出售作物等途径同样可获得金币。',
-   '<b>资源用途</b>：食物用于喂食（每份 +15 经验），能量用于注入活力（每点 +3 经验）；金币可用于开垦土地、作物加速以及购买服装与气泡皮肤。'
-  ],`<button type="button" class="intro-link-pill" data-resource="coins"><span class="ilp-ico">${uiPix('coin')}</span>查看金币手册</button><button type="button" class="intro-link-pill" data-resource="energy"><span class="ilp-ico">${uiPix('bolt')}</span>查看能量手册</button><button type="button" class="intro-link-pill" data-resource="food"><span class="ilp-ico">${uiPix('heart')}</span>查看食物手册</button>`)}</div>
-  <h4 class="intro-sec-title">全功能导航 · 点击卡片直达对应页面</h4>
-  <div class="intro-map-grid">${mapPages.map(([p,t,s])=>`<button type="button" class="intro-map-item" data-intro-go="${p}"><span class="imi-ico">${uiPix(INTRO_MAP_PIX[p]||'star')}</span><b>${t}</b><small>${s}</small><span class="imi-go">进入 →</span></button>`).join('')}</div>
-  <p class="intro-note-line">提示：指南顶部提供 10 个分类页签，可按功能模块查阅详细规则与数值说明。</p>`;
+    <div class="intro-step-v2"><i>1</i><div><b>开始专注</b><small>学习时长推动作物生长并产出资源</small></div></div><em>→</em>
+    <div class="intro-step-v2"><i>2</i><div><b>喂养装扮</b><small>用食物、能量与金币照料伙伴、布置舞台</small></div></div><em>→</em>
+    <div class="intro-step-v2"><i>3</i><div><b>收获成长</b><small>经营农场、打卡计划、记录心得赢周奖</small></div></div>
+   </div>
+   <div class="intro-wide-card">${IC('bolt','#e3f1fd','小镇资源的获取与用途','结束并保存专注时统一结算，点击顶栏数值可看对应手册',[
+    '<b>金币</b>：有效专注每累计满 <b>1 分钟得 1 金币</b>，不足 1 分钟的零头秒数自动跨次累计；用于买种子袋、服饰、背景、气泡、开垦土地与金币加速。',
+    '<b>能量与食物</b>：有效专注每累计 <b>2 分钟得 1 点能量</b>（约 30 点/小时）、每 <b>10 分钟得 1 份食物</b>（约 6 份/小时）；能量用于注入训练，食物用于喂食。',
+    '<b>通用种子</b>：每次保存专注至少得 <b>1 粒</b>，并按每满 15 分钟加 1 粒（如 32 分钟得 2 粒），用于农场普通播种。',
+    '<b>额外赚币</b>：每日签到得 <b>20 金币</b>；签到后当天 24:00 前默写全对再得 <b>30 金币</b>；每周学习时长冠军再得 <b>100 金币</b>；建议被采纳还可能收到奖励金币。',
+    '<b>纯学习赚取</b>：全站无充值入口，所有装扮、种子袋与气泡均可通过学习与农场经营免费获得。'
+   ],resBtn('coins','金币手册')+resBtn('energy','能量手册')+resBtn('food','食物手册'))}</div>
+   <h4 class="intro-sec-title">全功能导航 · 点击卡片直达对应页面</h4>
+   <div class="intro-map-grid">${mapPages.map(([p,t,s])=>`<button type="button" class="intro-map-item" data-intro-go="${p}"><span class="imi-ico">${uiPix(INTRO_MAP_PIX[p]||'star')}</span><b>${t}</b><small>${s}</small><span class="imi-go">进入 →</span></button>`).join('')}</div>
+   <p class="intro-note-line">小提示：右上角铃铛是「系统提醒」入口，有新公告、建议采纳、诗被采用或奖励到账时会亮角标并弹出提醒卡；农场作物只在你专注学习时生长。</p>`;
  }
- if(key==='focus'){
-  return `<div class="intro-cards">
-  ${introCard('clock','#e8f1ff','专注计时器','支持 1–720 分钟倒计时与自由正计时',[
-   '计时模式：默认 <b>25 分钟倒计时</b>（支持 1–720 分钟调节），亦可切换为<b>自由计时</b>模式进行正向累计。',
-   '开始前设置：填写<b>学习科目</b>（最多 40 字），下拉选择本次陪学的伙伴，也可在开始前前往领养新伙伴。',
-   '过程控制：专注过程中支持<b>暂停 / 继续</b>；结束后选择<b>结束并保存</b>可将时长计入统计与排行，选择<b>放弃</b>并经二次确认后，将清空本次计时且不保存时长记录。',
-   '实时数据：右侧展示今日目标完成度、今日计划打卡进度（x/y）、今日专注次数、累计时长与近 7 天累计时长，可直接调整今日目标。'
-  ],introGoBtn('focus','前往专注计时'))}
-  ${introCard('star','#fff2d6','每日签到 · 诗签与默写','位于「学习」页左侧签到卡片',[
-   '每日签到：点击签到即可获得 <b>20 金币</b> 与一首今日诗签，系统自动统计<b>连续签到与累计签到天数</b>。',
-   '背诗流程：分为 <b>领诗 → 背诵 → 默写挑战</b> 三个步骤；背诵环节支持逐句提示与全部展开自测，默写环节支持逐句填空及提示、偷看辅助。',
-   '默写奖励：<b>当日 24:00 前默写全部正确，额外获得 +30 金币</b>；卡片同步展示默写累计获得的金币数量。',
-   '历史回顾：月历支持切换月份并点击日期查看历史诗签；「<b>诗囊回顾</b>」可集中重温所有已领取的诗签。'
-  ],introGoBtn('focus','前往签到领诗'))}
-  ${introCard('paw','#ffeef4','学习页伙伴互动与右侧助手','在学习页面直接完成伙伴养护与进度查看',[
-   '伙伴互动：支持<b>喂食、注入能量、玩耍、抚摸</b>及「更多养护」操作，抚摸后伙伴会显示气泡回应。',
-   '外观与文案：点击<b>换气泡</b>可更换伙伴对话气泡样式；学习页鼓励文案支持「换一句」重新抽取。',
-   '右侧信息栏：集成<b>近 7 天迷你排行榜</b>（前 5 名）、<b>每日心得快捷入口</b>（提示今日是否已撰写并显示广场篇数）、<b>好友拜访入口</b>与<b>近 7 天专注柱状图</b>。'
-  ])}
-  ${introCard('chart','#e6f7ee','今日数据与目标进度','实时展示当日专注完成情况',[
-   '数据指标：展示<b>目标进度百分比、今日计划完成数、今日专注次数、累计时长与近 7 天累计时长</b>。',
-   '目标调整：未开始专注时，可随时修改今日目标分钟数，并与计划页打卡进度联动参考。'
-  ],introGoBtn('stats','查看完整学习统计'))}
-  </div>`;
- }
- if(key==='pet'){
-  return `<div class="intro-cards">
-  ${introCard('home','#ffeedd','家园总览与专属舞台','集中管理已拥有的全部伙伴',[
-   '家园概览：顶部横幅统计<b>伙伴数量、累计专注陪伴时长与图鉴解锁进度（x/8）</b>。',
-   '专属舞台：展示当前主展示伙伴，支持「<b>换一只 ↻</b>」切换展示、「<b>带它去学习</b>」直接开始专注，以及「<b>打开养护</b>」进入照顾面板。',
-   '伙伴卡片：展示 <b>Lv 等级、陪伴时长、亲密度 / 饱食度 / 清洁度 / 活力值</b>四项状态条，并提供「继续学习」与「进入养护」快捷按钮。'
-  ],introGoBtn('room','返回我的家园'))}
-  ${introCard('heart','#ffeaf1','伙伴养护 · 六种互动方式','维持伙伴各项状态并提升亲密度',[
-   '基础养护：<b>喂食</b>（消耗 1 份食物，+15 经验）、<b>注入能量</b>（消耗 1 点能量，+3 经验）、<b>洗澡</b>（恢复清洁度）、<b>休息</b>（恢复活力值）。',
-   '互动陪伴：<b>抚摸</b>（亲密度 +2）、<b>玩耍</b>（亲密度 +5）；支持「<b>喂食 10 份</b>」与「<b>注入 10 能量</b>」批量操作。',
-   '辅助功能：内置<b>智能养护提示</b>（状态偏低时提醒喂食或休息）、伙伴<b>改名</b>（最多 16 字）、商店换装入口及最近 <b>8 条养护日记</b>。'
-  ])}
-  ${introCard('dex','#efeaff','伙伴图鉴 · 八位可收集伙伴','查看解锁条件并领养新伙伴',[
-   '伙伴名单：<b>雪球</b>（初始拥有）以及<b>橘猫大橘、浪人小猫、魔法小猫、灰猫波波、金黄团子、粉猫嘟嘟、小猫麦麦</b>。',
-   '解锁条件：其余 7 位伙伴需同时满足<b>累计专注分钟数与学习次数</b>两项要求方可解锁，卡片上会分别显示进度。',
-   '筛选与预览：支持按名称或称号搜索、按稀有度筛选；伙伴模型带有呼吸、眨眼、耳部抖动动作，「<b>全屏观览</b>」支持 360° 旋转查看与轻点互动。',
-   '领养使用：解锁后可执行「领养学习」或「带它学习」，新伙伴自动计入图鉴并同步至头像候选列表。'
-  ],introGoBtn('dex','前往图鉴查看伙伴'))}
-  ${introCard('moon','#e8f1ff','来访记录与农场入口','查看好友到访家园的互动足迹',[
-   '快捷入口：家园底部设有<b>农场快捷入口</b>，可直接前往农场。',
-   '来访记录：自动记录好友在家园<b>赠送祝福、浇水或偷菜采摘</b>的足迹（含来访人、时间与具体操作内容），便于及时回访。'
-  ])}
-  </div>`;
- }
- if(key==='farm'){
-  return `<div class="intro-cards">
-  ${introCard('sprout','#e6f7e9','种植与土地开垦','初始 3 块土地 · 上限 24 块',[
-   '土地开垦：初始拥有 <b>3 块土地</b>，点击「开垦新地」消耗金币扩建；<b>第 4 块 50 金币、第 5 块 75 金币</b>，此后每增加一块费用递增 25 金币，上限 <b>24 块</b>。',
-   '作物种类：共 <b>12 种作物</b>，包括幸运草（<b>免费播种</b>，15 分钟成熟）以及胡萝卜、向日葵、蓝莓、番茄、甜玉米、草莓、水蜜桃、紫葡萄、大西瓜、金南瓜、火龙果（生长周期 <b>15–150 分钟</b>不等）。',
-   '种子消耗：幸运草为 <b>0 种子免费播种</b>；其余作物需消耗专注掉落的<b>通用种子</b>（1–4 颗不等），优先扣除商店购买的<b>对应专属种子袋</b>。作物成长分为 4 个阶段。',
-   '加速成熟：生长过程中点击地块上的「<b>点我加速</b>」可消耗金币提前成熟，无需等待自然倒计时结束。'
-  ],introGoBtn('farm','前往我的农场'))}
-  ${introCard('pumpkin','#fff2d6','仓库管理与作物出售','收获作物并兑换金币',[
-   '收获入库：作物成熟后收获进入<b>仓库</b>，常规情况下每块土地可收获 <b>2 份</b>。',
-   '减产保护：若成熟前曾被好友偷菜，产量会相应减少，但设有<b>保底机制，至少保留 1 份</b>。',
-   '出售兑换：仓库内支持<b>单份出售</b>或「<b>全部卖</b>」批量出售，所得金币实时入账，可用于购买土地与装扮。'
-  ])}
-  ${introCard('paw','#ffeaf1','互动场景与分身衣橱','自由布置农场场景与角色造型',[
-   '场景布置：<b>按住分身角色或伙伴模型拖动</b>可将其放置在泥土或草地上；点击草地或小路可让分身角色<b>自动移动至目标位置</b>。',
-   '视角与交互：按住场景空白处<b>拖动平移视角</b>浏览农场全景；轻点<b>分身角色</b>打开换装面板，轻点<b>伙伴模型</b>进入养护面板。',
-   '分身衣橱：「<b>我的分身 · 换装</b>」包含 <b>6 款角色造型、8 件服装、8 顶帽子共 22 件部件</b>（基础款默认拥有，其余使用金币购买）；支持<b>免费预览叠穿效果</b>，确认购买后自动穿戴，并可切换站立 / 走路与挥手 / 跳舞 / 比心 / 撒花动作。'
-  ],introGoBtn('farm','前往布置农场'))}
-  ${introCard('friends','#efeaff','好友农场互动规则','协助照料与作物互动',[
-   '互动方式：在好友农场可进行<b>浇水</b>（使作物成熟时间<b>缩短 5 分钟</b>）或偷菜采摘（获得 <b>1 份</b>作物进入本人仓库，<b>每块土地最多被偷 2 次</b>）。',
-   '详细限制：具体互动次数限制与社交积分规则，请参阅「好友与排行」页签中的说明。'
-  ],introGoBtn('friends','前往好友家园'))}
-  </div>`;
- }
- if(key==='social'){
-  return `<div class="intro-cards">
-  ${introCard('friends','#ffeaf2','好友添加与专属 ID','通过 8 位专属身份码查找用户',[
-   '专属 ID：每位用户拥有 <b>8 位专属 ID</b>，可在好友页或右上角头像的「居民证」中一键复制。',
-   '添加流程：支持按 <b>ID 或昵称精确搜索</b>；发送申请后，对方在「收到好友申请」列表中同意即可建立好友关系，亦支持查看申请进度与管理好友列表。'
-  ],introGoBtn('friends','前往好友页'))}
-  ${introCard('home','#ffeedd','家园拜访与互动次数','在好友家园中进行互助互动',[
-   '赠送祝福：进入好友家园后可查看其伙伴与农场，为指定伙伴点击「<b>赠送祝福</b>」可使该伙伴<b>亲密度 +5</b>。',
-   '农场互助：浇水使作物<b>成熟时间缩短 5 分钟</b>；偷菜可获取 1 份作物放入本人仓库（每块土地最多被偷 2 次）。',
-   '次数限制：对<b>同一好友每天每种互动各限 1 次</b>；所有到访互动均自动记录于好友页及对方家园的「来访记录」中。'
-  ],introGoBtn('friends','前往拜访好友'))}
-  ${introCard('bubble','#e4f6ff','微信圈面板','查看共同使用本软件的微信好友',[
-   '微信绑定：在好友页微信圈面板可<b>绑定个人微信</b>（通过微信官方 OAuth 授权登录）。',
-   '好友查看：绑定后可查看<b>微信好友中已使用本软件的用户</b>并手动刷新；若当前服务器尚未配置微信接口参数，页面会显示配置说明提示，不影响账号常规功能的使用。'
-  ])}
-  ${introCard('trophy','#fff2d6','学习排行榜','依据专注时长与计划完成情况积分',[
-   '积分规则：累计专注<b>每满 1 分钟计 1 分</b>；当日将一份规划<b>完整打卡完成，额外奖励 +50 积分</b>。',
-   '榜单展示：支持「<b>累计榜 / 近 7 天</b>」切换；展示<b>我的积分卡片</b>（当前名次、专注时长、规划完成次数与加分）、<b>前三名领奖台</b>及其余用户积分列表。',
-   '隐私控制：在「设置」中关闭「公开排行及好友拜访」后，你的信息将不会出现在他人的排行榜与搜索结果中。'
-  ],introGoBtn('rank','查看学习排行'))}
-  </div>`;
- }
- if(key==='journal'){
-  return `<div class="intro-cards">
-  ${introCard('bubble','#efeaff','撰写心得 · 记录每日收获','每日一篇，支持补写历史日期',[
-   '写作统计：顶部统计今日已撰写篇数、广场累计篇数及<b>连续写作天数</b>。',
-   '编辑规则：支持选择 <b>6 种心情</b>（充实 / 平静 / 开心 / 加油 / 疲惫 / 治愈）、添加最多 <b>3 个话题标签</b>（内置 8 个预设话题）及查看灵感提示；正文上限 <b>500 字</b>并实时显示字数。',
-   '补写与更新：点击右侧日历中的<b>历史日期可补写当日心得</b>；同一天再次发布将<b>更新当天心得内容</b>，并<b>完整保留原有的点赞与评论</b>。'
-  ],introGoBtn('journal','前往撰写心得'))}
-  ${introCard('heart','#ffeaf1','心得广场与社区互动','浏览同伴心得并相互鼓励',[
-   '内容筛选：支持切换「<b>广场 / 只看我的</b>」，并可按<b>话题或日期筛选</b>（点击筛选标签上的 × 即可清除条件）。',
-   '互动管理：支持对帖子<b>点赞、发表评论及删除本人评论</b>；本人发布的帖子支持<b>编辑与删除</b>，底部「加载更多」可分页浏览。',
-   '日历与话题：右侧<b>心得日历</b>以绿点标记有心得的日期、蓝框标记当日日期，点击日期可筛选或补写；「话题榜」展示当前热门讨论话题。',
-   '用户主页：点击对方<b>头像</b>可进入其个人主页查看心得卡片，并可随时返回社区。'
-  ])}
-  ${introCard('chart','#e6f7ee','学习统计与可视化分析','以图表形式呈现历史专注数据',[
-   '数据概览：顶部三项指标卡展示<b>累计总时长、总次数与坚持天数、伙伴数量</b>。',
-   '趋势分析：<b>近 7 天趋势柱状图</b>自动统计近 7 天累计时长、日均时长与投入最多的一天。',
-   '历史明细：历史记录<b>按日期分组展示</b>（时间、科目、伙伴、时长），支持「<b>全部 / 今天 / 近 7 天</b>」筛选，默认显示 12 条并可展开全部或收起。'
-  ],introGoBtn('stats','查看学习统计'))}
-  ${introCard('task','#fff2d6','数据导出与备份','支持通用表格与完整存档导出',[
-   '表格导出：学习统计页与设置页均支持<b>导出 CSV 文件</b>，可直接使用表格软件打开查阅。',
-   '完整备份：设置页额外支持<b>导出 JSON 完整备份</b>用于本地留档；CSV 仅用于查阅留存，不能重新导入生成排行数据。'
-  ],introGoBtn('settings','前往设置页导出'))}
-  </div>`;
- }
- if(key==='plan'){
-  return `<div class="intro-cards">
-  ${introCard('task','#fff4d9','课程表与计划导入','支持本地文件上传与文本粘贴',[
-   '文件格式：支持导入 <b>.md / .markdown / .txt / .docx</b> 文件（单个文件大小 <b>≤4MB</b>），支持拖拽至页面或点击选择文件，系统自动解析<b>表格、时间段与列表</b>结构。',
-   '辅助工具：提供「<b>下载模板</b>」「<b>载入示例</b>」及<b>直接粘贴文本生成</b>三种方式，无需手动调整复杂排版格式。',
-   '多计划管理：导入新文件<b>不会覆盖或删除已有规划</b>；多份规划可随时切换、重命名或删除，单项任务也支持手动新增、编辑与删除。'
-  ],introGoBtn('tasks','前往导入计划'))}
-  ${introCard('clock','#e8f1ff','时间分布与计划视图','直观查看当日时间安排',[
-   '分类统计：系统自动对任务进行分类汇总，生成<b>分类时间分布条与图例</b>，便于检查各科时间分配是否合理。',
-   '定位与切换：「<b>当前时段定位面板</b>」自动指出当前时段对应的任务项，并提供<b>当前重点 / 全部时间轴 / 未打卡</b>三种视图切换。'
-  ])}
-  ${introCard('star','#ffeaf1','按天打卡与完成奖励','每日进度独立统计',[
-   '按天打卡：支持按日期切换查看与打卡，<b>每天进度独立计算</b>，互不覆盖。',
-   '完成奖励：当某份规划在当日<b>全部打卡完成</b>时，将触发<b>伙伴庆祝彩蛋</b>，并为学习排行榜<b>奖励 +50 积分</b>（每份规划每天限奖励一次）。'
-  ],introGoBtn('tasks','前往计划打卡'))}
-  ${introCard('bolt','#e6f7e9','每日专注目标','支持 1–1440 分钟范围设置',[
-   '目标设定：在「设置」页自定义<b>每日目标分钟数（1–1440 分钟）</b>，或直接选择 <b>30 / 60 / 90 / 120 分钟</b>快捷档位。',
-   '同步展示：学习页目标进度条、学习统计页与首页数据卡均依据该目标同步计算完成度。'
-  ],introGoBtn('settings','前往设置每日目标'))}
-  </div>`;
- }
- if(key==='bubble'){
-  return `<div class="intro-cards">
-  ${introCard('bubble','#e4f6ff','气泡皮肤与衣橱','13 款免费 + 经典默认款 + 28 款商店皮肤',[
-   '<b>免费与默认皮肤</b>：气泡衣橱提供 <b>13 款免费气泡</b>与经典「奶白默认款」，可即点即换，应用于网页端伙伴气泡与飘屏语录（不影响桌面伙伴气泡样式）。',
-   '<b>商店精选皮肤</b>：商店「气泡」分类包含 <b>3 组共 28 款</b>皮肤（软萌可爱 15 款、搞怪有梗 6 款、颜值典藏 7 款）；购买并装备后可<b>同步至桌面伙伴气泡</b>。'
-  ],'<button type="button" class="intro-link-pill" data-intro-special="studio">打开气泡衣橱 →</button>')}
-  ${introCard('star','#fff2d6','飘屏鸡汤 · 弹幕式语录陪伴','70 余句鼓励语录随机飘过屏幕',[
-   '皮肤模式：开启「<b>飘屏鸡汤 · 多彩混搭</b>」（默认开启）时，随机搭配使用你已拥有的气泡皮肤；关闭后统一使用当前选定的单款皮肤。',
-   '显示范围：提供「<b>全屏</b>」与「<b>只在最上方</b>」两种显示区域，选择后者可减少对屏幕主要阅读区域的遮挡。',
-   '密度控制：提供三档密度——「<b>稀疏</b>」（同屏不超过 2 条）、「<b>适中</b>」（不超过 4 条，默认）与「<b>密集</b>」（不超过 7 条），选择结果自动保存至账号。',
-   '位置调整：屏幕上飘过的气泡<b>支持按住鼠标拖动</b>至顺手的位置；显示范围与密度选项亦可在「设置」页统一调整。'
-  ],introGoBtn('settings','前往设置范围与密度'))}
-  ${introCard('paw','#ffeaf1','网页陪伴挂件','网页端右下角常驻互动伙伴',[
-   '位置与交互：网页右下角的伙伴挂件支持<b>按住拖动摆放</b>（自动记忆位置）；<b>单击触发摸头对话互动，双击播放跳舞动作</b>。',
-   '自动行为与面板：平时会自动展示散步、小憩、跳舞与鼓励语录等状态；点开挂件面板可<b>切换陪伴伙伴、给伙伴换装、开启或查看桌面伙伴运行状态</b>。'
-  ])}
-  ${introCard('home','#e6f7ee','桌面伙伴','悬浮于电脑桌面端的实时陪伴伙伴',[
-   '实时同步：自动同步网页端的伙伴形象、服装配饰、专注状态与商店款气泡（专注过程中同步倒计时，暂停时同步休息状态）。',
-   '交互方式：支持<b>单击摸头互动、按住拖动调整位置</b>；双击同样执行摸头回应（不会自动弹出网页窗口）。',
-   '右键菜单：提供伙伴切换（点选直接切换）、换一只小猫、前往网页换装 / 切换伙伴、散步溜达、跳舞、小憩、<b>陪我专注（25 / 45 分钟）</b>、聊天互动、打开软件网页入口及退出桌面伙伴等功能。',
-   '启动与关闭：可通过陪伴挂件面板点击「开启桌面伙伴」或在右键菜单中操作开启；不用时在右键菜单选择退出，或点击挂件面板中的「收回桌面伙伴」即可关闭，关闭后不影响网页端任何功能的使用。'
-  ])}
-  </div>`;
- }
- if(key==='feedback'){
-  return `<div class="intro-cards">
-   ${introCard('bubble','#e8f1ff','意见反馈 · 平台内呈递渠道','全体登录用户均可使用',[
-    '提交入口：点击侧栏底部「<b>意见反馈</b>」按钮，或前往「设置」页底部点击「意见反馈」；管理者亦可在管理中心顶栏打开反馈窗口。',
-    '三类建言：可选择<b>功能构想</b>（玩法、界面与功能改进建议）、<b>新伙伴建模</b>（期待新增的伙伴形象与设定）或<b>建模参考</b>（可供建模参考的素材与方向）三种类别，并可附上 http/https 参考链接。',
-    '私密阅览规则：您在平台内提交的建议<b>仅供管理者本人查阅</b>，不会发布至每日心得、社区广场或好友动态，其他用户无法查看。'
-   ],'<button type="button" class="intro-link-pill fb-pill-blue" data-fb="open">打开意见反馈窗口 →</button>')}
-   ${introCard('heart','#e4f6ff','邮件投递渠道 · 长篇建议与素材附件','适合详细构想与建模参考图稿',[
-    '适用情形：篇幅较长的详细构想、包含多张参考图或附件素材的建模建议，以及不便在平台内发布的意见，均可通过电子邮件投递。',
-    '管理者邮箱：<b>bukao660bugaiming@qq.com</b>（邮件标题建议注明「星屿伴读 · 意见与建议」及建言类别，以便归类查阅）。',
-    '网页端与邮箱通道并行：无论选择哪种方式，您的想法都会直接送达管理者本人。'
-   ],'<button type="button" class="intro-link-pill fb-pill-blue" data-fb="copyEmail">复制管理者邮箱</button><a class="intro-link-pill fb-pill-blue link-pill" href="mailto:bukao660bugaiming@qq.com?subject=%E6%8B%BE%E5%85%89%E4%BC%B4%E8%AF%BB%20%C2%B7%20%E6%84%8F%E8%A7%81%E4%B8%8E%E5%BB%BA%E8%AE%AE" target="_blank" rel="noopener">通过邮件发送 ↗</a>')}
-   ${introCard('gear','#efeaff','管理者专属职能说明','绑定唯一账号内部编号，非昵称判定',[
-    '专属称号：「管理者」徽章仅授予软件所有者本人的唯一账号，与昵称相同与否无关，在个人名片、排行与名录中同步展示。',
-    '自由衣橱：管理者可在「萌宠百货」商店与「管理中心 · 商店自由衣橱」中直接购买并装备全部在售单品、免费领取种子，<b>不消耗金币、不受等级限制，购买与装备结果正式保存至管理者本人账号</b>；亦可先在本地预览台查看搭配效果。',
-    '名录与信箱：「注册用户名录」汇总各账号的注册时间、活跃情况与专注数据，<b>点击任意账号所在行可查阅其详细资料</b>；「意见反馈信箱」集中收纳并管理全体用户呈递的建议。'
-   ],(isAdmin()?'<button type="button" class="intro-link-pill fb-pill-blue" data-fb="goManage">进入管理中心 →</button>':''))}
-  </div>`;
- }
- // bag
- return `<div class="intro-cards">
- ${introCard('shop','#f3edff','萌宠商店 · 五大分类','支持免费试穿后再购买',[
-   '商品分类：分为<b>服装、饰品、背景、农作物、气泡</b>五个独立分类；部分服装与饰品为特定伙伴专属，列表会根据试衣间当前选中的伙伴自动筛选。',
-   '试穿模特：试衣间可切换你已领养的伙伴，也可选择<b>试穿样模</b>进行预览——<b>未领养对应伙伴亦可试穿样装，种子与农作物无需领养即可购买</b>。',
-   '购买与装备：支持<b>免费搭配试穿、清除试穿与「已拥有」筛选</b>；购买后可在衣橱中随时执行<b>装备或卸下</b>操作。'
- ],introGoBtn('shop','前往商店浏览'))}
- ${introCard('dex','#efeaff','像素试衣间','从左侧边栏底部独立打开',[
-   '独立预览：点击侧栏底部「<b>像素试衣间 ↗</b>」将在新标签页打开独立的 3D / 像素换装试衣间页面，便于进行多部件搭配与细节预览。',
-   '意见反馈：侧栏底部的「意见反馈」入口面向全体登录用户开放，可呈递功能构想与建模参考建议（详见「意见反馈」页签）。'
- ],'<button type="button" class="intro-link-pill" data-intro-special="fitting">打开试衣间 ↗</button>')}
- ${introCard('star','#fff2d6','小镇居民证','点击页面右上角头像查看',[
-   '身份卡片：点击右上角头像可打开「<b>小镇居民证</b>」，查看并复制 <b>8 位专属 ID</b>、绑定微信，并查阅累计专注分钟数、专注次数与伙伴数量。',
-   '资料设置：头像支持<b>上传自定义图片</b>、选用 <b>8 位伙伴形象</b>或恢复默认，修改后社区同步展示；同时支持编辑<b>个性签名</b>，并提供学习统计与设置页的快捷跳转。',
-   '快捷入口：顶栏衣橱按钮可直接打开<b>分身衣橱</b>；点击顶栏能量、食物或金币数值，可弹出对应的「小镇行囊手册」。'
- ])}
- ${introCard('gear','#e8f1ff','隐私保护与账号设置','数据安全与隐私权限控制',[
-   '隐私开关：「<b>公开排行及好友拜访</b>」关闭后，他人排行榜与搜索结果将不再展示你的信息，好友亦无法进入家园拜访，仅本人与管理员可见。',
-   '自动保存与备份：软件内各项操作<b>自动保存至个人账号</b>，支持随时<b>导出 JSON 完整备份</b>或<b>导出 CSV 表格</b>；软件内无广告、无充值项目。',
-   '其他设置：侧栏底部可执行<b>退出登录</b>；专属 ID 查询、微信绑定与试衣间链接等功能亦集中收录在「设置」页。'
- ],introGoBtn('settings','前往设置页查看'))}
- </div>`;
+ if(key==='focus')return `<div class="intro-cards">${
+  IC('clock','#e8f1ff','专注计时器与保存规则','默认 25 分钟倒计时，也可切换自由正计时',[
+   '可选 <b>1–720 分钟</b>倒计时，或切换正计时自由学习；填写科目（≤40 字）并选陪学伙伴，新伙伴在首次保存时领养入住。',
+   '<b>暂停 / 继续</b>：暂停期间不计入有效学习时长，农场作物也同步冻结生长。',
+   '<b>结束并保存</b>：写入学习记录与排行榜、累计伙伴时长与经验，并结算金币、能量、食物与种子；倒计时模式保存时长封顶目标时长，正计时按实际时长记录。',
+   '<b>放弃本次</b>：经二次确认后清空本次计时，不写学习记录、不发放资源；单次不足 1 秒不计入记录。',
+   '<b>学习即耕耘</b>：只有计时正在运行且未暂停时农场作物才生长；进入专注会自动开启沉浸计时视图，结束后返回主界面。'
+  ],introGoBtn('focus','去学习页开始专注'))}${
+  IC('star','#eef6ff','每日签到 · 诗签与默写挑战','每天领一首今日诗签，边背边赚金币',[
+   '每天签到得 <b>20 金币</b>（重复签到不重复发币），自动累计连续与累计签到天数，左栏月历可回看历史日期诗签与诗囊回顾。',
+   '<b>诗签原文</b>：欣赏完整诗文，支持切换历史诗签阅读。',
+   '<b>背诵模式</b>：逐句展开提示或全展开自测，按自己的节奏巩固记忆。',
+   '<b>默写挑战</b>：签到后可逐句填空作答，支持提示与偷看辅助；当天 <b>24:00 前</b>整首全对（自动忽略标点与空格）额外得 <b>30 金币</b>。'
+  ],spBtn('checkin','打开每日签到'))}${
+  IC('dex','#e3f1fd','共享诗库 · 共读诗友共创作品','经典诗词、现代诗与伙伴投稿一站浏览',[
+   '签到弹窗切换到「<b>诗库</b>」页签，即可浏览收录的经典古诗、现代诗与「<b>诗友共创</b>」分类作品。',
+   '诗库按分类整理，点开篇目即可阅读诗句全文，学习间隙随时可以点开共读。',
+   '伙伴在意见反馈中投稿的原创小诗被采用后，会自动收入「诗友共创」分类，并通过系统提醒通知全站伙伴共读。'
+  ],spBtn('poemlib','打开诗库')+'<button type="button" class="intro-link-pill" data-fb="open">投稿我的小诗</button>')}${
+  IC('chart','#e8f1ff','今日目标与右侧学习助手','进度、计划打卡与近 7 天趋势同屏掌握',[
+   '学习页展示今日目标完成百分比、今日计划打卡 x/y、今日专注次数、累计与近 7 天专注时长。',
+   '修改每日目标有两处入口：<b>学习页右侧「今日目标」卡点「编辑」</b>弹窗修改，或在<b>设置页「每日目标」卡</b>修改（1–1440 分钟，含 30/60/90/120 分快捷填入）。',
+   '右侧近 7 天迷你排行展示前 5 名伙伴，附每日心得快捷入口、好友拜访入口与近 7 天专注柱状图。'
+  ],introGoBtn('stats','查看学习统计'))}${
+  IC('heart','#eef6ff','学习页伙伴互动','学习间隙摸摸小猫，补充状态',[
+   '学习页可直接给当前伙伴<b>喂食、注入能量、玩耍、抚摸</b>，或点「更多养护」做洗澡与休息，抚摸后伙伴会冒泡回应。',
+   '点「换气泡」可更换伙伴对话气泡样式；鼓励文案可点「换一句」重新抽取，风格随你在气泡衣橱中的选择同步。',
+   '专注进行中仍可查看农场与天气信息，但软件介绍不会在学习中自动弹出打扰。'
+  ],introGoBtn('room','去家园看伙伴'))}${
+  IC('moon','#e3f1fd','实时天气与像素天气氛围','右上角天气胶囊查看实时天气',[
+   '点击右上角<b>天气胶囊</b>打开实时天气窗口，可自动定位或手动设置城市，查看实时温度与天气状况。',
+   '像素天气动效支持自动跟随、晴、多云、雨、雪、雷暴、雾或关闭，与像素界面背景联动营造氛围。',
+   '天气信息只作界面氛围与展示，不影响专注计时与资源结算。'
+  ],spBtn('weather','查看实时天气'))}${
+  `</div>`}`;
+ if(key==='pet')return `<div class="intro-cards">${
+  IC('home','#e8f1ff','萌宠家园总览与专属舞台','一屏掌握所有伙伴的状态与等级',[
+   '家园顶部汇总当前<b>伙伴数量、累计陪伴时长与图鉴收集进度（x/8）</b>，并展示专属舞台与主打伙伴。',
+   '「换一只」切换舞台展示伙伴，「带它去学习」设为本次专注陪学伙伴并跳转学习页，「打开养护」进入详细养护面板。',
+   '每张伙伴卡展示 <b>Lv. 等级、经验进度与饱食度、清洁度、活力、亲密度</b>四项状态数值。'
+  ],introGoBtn('room','进入萌宠家园'))}${
+  IC('heart','#eef6ff','养护数值与成长经验','喂食、训练、清洁、休息各有分工',[
+   '<b>喂食</b>：消耗 1 份食物，获得 <b>+15 XP</b>、饱食度 +20、亲密度 +12；支持「喂食 10 份」批量操作。',
+   '<b>注入能量</b>：每消耗 1 点能量获得 <b>+3 XP</b>、亲密度 +2；支持「注入 10 能量」快速升级。',
+   '<b>洗澡</b>：清洁度恢复至 100、亲密度 +3；<b>休息</b>：活力恢复至 100；<b>抚摸</b>：亲密度 +2；<b>玩耍</b>：亲密度 +5（活力 -5、清洁 -3）。',
+   '<b>等级公式</b>：Lv = 1 + ⌊√(累计 XP / 60)⌋，即 Lv.2 需 60 XP、Lv.3 需 240 XP、Lv.4 需 540 XP，逐级递增。',
+   '支持<b>改名（≤16 字）</b>、智能养护提示与最近养护日记；每次保存专注时陪伴伙伴还会自动增加 3 点亲密度。'
+  ],introGoBtn('room','去照料伙伴'))}${
+  IC('dex','#e3f1fd','八位伙伴图鉴与解锁条件','累计专注分钟与学习次数同时达标即可领养',[
+   '<b>雪球</b>：0 分钟 / 0 次（初始可领养）；<b>橘猫大橘</b>：20 分钟 / 2 次；<b>浪人小猫</b>：60 分钟 / 4 次；<b>魔法小猫</b>：120 分钟 / 7 次。',
+   '<b>小猫麦麦</b>：180 分钟 / 8 次；<b>灰猫波波</b>：300 分钟 / 12 次；<b>金黄团子</b>：600 分钟 / 20 次；<b>粉猫嘟嘟</b>：900 分钟 / 28 次。',
+   '图鉴支持按稀有度排序与筛选、按名字搜索；点进伙伴详情可 <b>360° 拖动旋转、Ctrl + 滚轮缩放、全屏观览</b>模型，模型带有呼吸、眨眼与小动作。'
+  ],introGoBtn('dex','打开伙伴图鉴'))}${
+  IC('star','#eef6ff','栖息地人气与头像联动','喜欢的伙伴可以带上舞台、陪学或做头像',[
+   '图鉴详情展示专属栖息地场景与全服人气排名，支持轻点模型互动。',
+   '未领养伙伴可点「领养 TA 并去学习」直接领养，已领养伙伴可点「带 TA 去学习」设为陪学伙伴。',
+   '个人头像可选择这 <b>8 位伙伴的形象</b>，或上传本地图片，也可一键恢复默认；个人头像与伙伴形象彼此独立。'
+  ],introGoBtn('dex','去图鉴挑选伙伴'))}${
+  IC('friends','#e8f1ff','来访记录与家园足迹','好友的每一次互动都有迹可循',[
+   '家园记录好友来访赠送祝福、帮忙浇水、采摘作物的来访人、时间与内容（保留最近记录供回看）。',
+   '想回访好友时，可从家园来访记录或好友页直接进入对方公开家园串门。',
+   '家园内还可直接前往农场经营或打开伙伴衣橱换装。'
+  ],introGoBtn('room','查看家园来访记录'))}${
+  IC('task','#e3f1fd','个人主页与身份标签','打造属于你的小镇名片',[
+   '「我的个人主页」展示头像、个性签名、星座、MBTI、个性标签、心得帖子与学习数据；其他伙伴点击你的头像看到的也是这一页。',
+   '点「编辑资料」可修改头像、签名、性别、生日、星座、MBTI、地区与个性标签，保存后即时同步到排行与社区。'
+  ],spBtn('profilePage','打开我的个人主页')+spBtn('profileEdit','编辑个人资料'))}${
+  `</div>`}`;
+ if(key==='farm')return `<div class="intro-cards">${
+  IC('sprout','#e3f1fd','仅学习时生长 · 作物生长核心规则','你的每一分钟专注，都是作物的养分',[
+   '<b>只有专注学习进行中且未暂停时，作物才会生长</b>。未开始专注、暂停、结束或放弃专注期间，未成熟作物的生长进度与剩余学习时长完全冻结保留。',
+   '恢复专注后，所有未成熟作物从上次冻结的进度<b>接着生长</b>，挂时间不会让作物提前成熟。',
+   '<b>已成熟作物不受影响</b>：一旦成熟会一直保持可收获状态，可随时回来收进仓库。',
+   '农场顶部状态胶囊实时显示「<b>专注进行中 · 作物正在生长</b>」或「<b>未在专注学习 · 作物生长已暂停（进度保留）</b>」；未成熟地块标签同步提示「生长已暂停」，点开作物面板可查看剩余学习时长与实时生长状态。'
+  ],introGoBtn('farm','查看农场生长状态'))}${
+  IC('task','#eef6ff','一键播种与一键收获','批量打理土地，省去逐块点击',[
+   '<b>一键播种</b>：只填入当前空地块，已有作物不动。优先消耗背包里的<b>专属种子袋</b>并轮换品种尽量播得多样；袋子用完后用<b>通用种子粒</b>继续搭配不同品种（按品种轮转，不自动种 0 粒消耗的幸运草）。',
+   '<b>不自动花金币买种</b>：种子袋与通用种子都不足时，剩余空地块保持空闲；工具条下方实时显示种子袋袋数与通用种子粒数。',
+   '<b>一键收获</b>：一次收下所有已成熟地块的作物放入仓库，<b>不自动出售</b>；按钮上实时标注当前成熟地块数量。',
+   '收获入仓后在下方「农产品仓库」出售换金币；没有可收作物时也会给出友好提示，不报错。'
+  ],introGoBtn('farm','去试用一键播种收获'))}${
+  IC('pumpkin','#e8f1ff','铲除作物与仓库出售','不想种的作物可以清掉重种',[
+   '点开任意<b>未成熟地块</b>的作物面板，底部有「<b>铲除作物</b>」按钮，二次确认后立即清空该地块。',
+   '<b>铲除返还</b>：返还约为种子袋买价 30% 的金币，且<b>严格低于买价</b>（如胡萝卜袋买价 15 返 4、火龙果袋买价 135 返 40）；幸运草等免费作物返 0 金币。',
+   '铲除的作物<b>不会进入仓库且不可恢复</b>，铲除后空出的地块可立即重新播种。',
+   '仓库支持单品种「<b>卖1个</b>」「<b>全卖</b>」，以及右上角「<b>全部出售</b>」一键清空全部品种并按总售价结算金币（有二次确认）。'
+  ],introGoBtn('farm','查看作物与仓库'))}${
+  IC('shop','#e3f1fd','12 种作物时长与全新价格表','袋装买种再售卖净赚更高，高阶作物回报更丰厚',[
+   '<b>幸运草</b>：15 分 · 袋 5（无需袋免费种）· 卖 1（2 份 2）；<b>胡萝卜</b>：20 分 · 袋 15 · 卖 11（2 份 22，净赚 7）；<b>向日葵</b>：30 分 · 袋 22 · 卖 15（2 份 30，净赚 8）。',
+   '<b>蓝莓</b>：40 分 · 袋 30 · 卖 20（2 份 40，净赚 10）；<b>番茄</b>：45 分 · 袋 38 · 卖 25（2 份 50，净赚 12）；<b>甜玉米</b>：50 分 · 袋 42 · 卖 28（2 份 56，净赚 14）。',
+   '<b>草莓</b>：60 分 · 袋 54 · 卖 36（2 份 72，净赚 18）；<b>水蜜桃</b>：75 分 · 袋 68 · 卖 45（2 份 90，净赚 22）；<b>紫葡萄</b>：90 分 · 袋 84 · 卖 56（2 份 112，净赚 28）。',
+   '<b>大西瓜</b>：105 分 · 袋 100 · 卖 66（2 份 132，净赚 32）；<b>金南瓜</b>：120 分 · 袋 115 · 卖 76（2 份 152，净赚 37）；<b>火龙果</b>：150 分 · 袋 135 · 卖 90（2 份 180，净赚 45）。',
+   '普通单块播种有对应种子袋优先扣 1 袋，无袋时扣通用种子（依次为 0/1/1/2/2/2/2/3/3/4/3/4 粒）；常规每块收获 2 份（被好友偷过的按保底减少），售价均为上调后的新价格。'
+  ],introGoBtn('shop','去商店买种子袋'))}${
+  IC('gear','#eef6ff','土地开垦与金币加速','最多开垦 24 块地，急用时可用金币缩短学习时长',[
+   '初始拥有 <b>3 块土地</b>；第 4 块开垦费 <b>50 金币</b>，第 5 块 <b>75 金币</b>，之后每多开垦一块递增 25 金币，上限 <b>24 块</b>。',
+   '点开未成熟作物可点「<b>加速15分</b>」或「<b>立即成熟</b>」，按缩短的学习时长以 <b>2 分钟 1 金币</b>折算（向上取整、最少 1 金币）。',
+   '加速直接扣减作物所需的学习时长；未在专注时加速后，剩余部分仍保持冻结直到下次学习。',
+   '好友来家园帮忙<b>浇水</b>可让未成熟作物所需学习时长缩短 5 分钟（每块作物限浇一次）。'
+  ],introGoBtn('farm','去开垦新土地'))}${
+  IC('star','#eef6ff','农场场景互动与分身衣橱','在农田里拖动你的专属分身与小猫',[
+   '按住小人或小猫可直接拖到农田土壤或草地上摆放；点草地或小径分身会自动走过去，按住空白处可拖动漫游视角。',
+   '轻点分身可切换 <b>16 型 MBTI 专属形象</b>；右上角「衣橱」或农场横幅「我的分身」随时打开分身衣橱。',
+   '分身衣橱含 <b>6 款角色形象</b>（0 / 180 / 180 / 260 / 280 / 320 金币）、<b>8 款服装</b>（0 / 120 / 140 / 150 / 260 / 280 / 320 / 420 金币）与 <b>8 款头饰选项</b>（含不戴帽子与免费草帽，付费款 90–260 金币）。',
+   '购买前支持预览叠穿效果，确认购买后自动穿戴、买过的单品随时免费更换；还可点击预览挥手、跳舞、比心、撒花互动动作。'
+  ],introGoBtn('farm','去农场打开分身衣橱'))}${
+  `</div>`}`;
+ if(key==='social')return `<div class="intro-cards">${
+  IC('friends','#e8f1ff','伙伴广场与好友名录','发现正在努力的伙伴，扩展你的学习圈子',[
+   '好友页顶部「<b>伙伴广场</b>」展示本服务器公开伙伴与好友的实时状态：专注中、在线中、休息中，并显示今日专注分钟数与伙伴数。',
+   '支持按<b>昵称或 8 位专属 ID</b>搜索伙伴，也可一键复制自己的专属 ID 发给朋友精准互加。',
+   '下方「<b>好友名录与添加</b>」支持按昵称搜索并发送好友申请；收到申请可同意，已是好友可串门或解除，发出的申请可取消。',
+   '好友关系互相确认后，即可互相进入家园拜访与每日互助。'
+  ],introGoBtn('friends','去伙伴广场看看'))}${
+  IC('star','#eef6ff','星座与 MBTI 标签展示','在排行与好友页亮出你的专属性格徽章',[
+   '在「编辑个人资料」中填写<b>生日</b>会自动计算十二星座（未填生日也可手动选择星座），并可选择 <b>16 型 MBTI</b> 人格类型。',
+   '设置后，你的星座与 MBTI 徽章会出现在<b>学习排行前三名领奖台、排行列表、伙伴广场卡片和好友列表</b>中。',
+   '他人设置后你同样能看到他们的标签；未设置的项目不显示空占位，随时修改资料即可更新。'
+  ],spBtn('profileEdit','去设置星座与 MBTI')+introGoBtn('rank','去看排行榜'))}${
+  IC('home','#e3f1fd','家园拜访与每日互助规则','仅限互相确认且公开家园的好友串门',[
+   '进入好友家园需满足两个条件：<b>双方已是互相确认的好友</b>，且对方开启了「公开排行及好友拜访」。',
+   '<b>赠送祝福</b>：给指定伙伴送上祝福，其亲密度 <b>+5</b>；<b>帮忙浇水</b>：让一块未成熟且未浇过水的作物所需学习时长 <b>缩短 5 分钟</b>（每块作物限浇 1 次）。',
+   '<b>采摘偷菜</b>：可从已成熟且未被偷满的地块摘走 <b>1 份</b>放入自己仓库；每块地最多被偷 2 次，原主人每块地保底收获（常规 2 份的地保底收 1 份）。',
+   '<b>每日次数</b>：对同一位好友，祝福、浇水、偷菜<b>每天每种各限 1 次</b>；打开他人家园时会同步最新生长状态。'
+  ],introGoBtn('friends','去好友家园串门'))}${
+  IC('trophy','#eef6ff','学习排行榜积分规则','专注时长与规划打卡共同计分',[
+   '<b>积分公式</b>：有效专注每满 <b>1 分钟积 1 分</b>，每完整打卡完成一份学习规划额外 <b>+50 分</b>（同一规划每天限加一次）。',
+   '支持「<b>累计榜</b>」与「<b>近 7 天</b>」两个周期切换；前三名以领奖台卡片展示，其余进入积分榜列表，本人行标注「我」。',
+   '顶部「我的当前积分」卡展示你的积分与数据；开启隐私保护的伙伴不在他人榜单中公开显示（本人仍可见自己）。'
+  ],introGoBtn('rank','打开学习风云榜'))}${
+  IC('chart','#e3f1fd','每周学习排名总结与冠军奖励','每周一次总结，周冠军多得 100 金币',[
+   '排行榜顶部「<b>每周学习排名总结</b>」卡分为「上周排名回顾」与「本周实时进度」两栏。',
+   '上周栏展示上一自然周的<b>日期范围、参与人数、全站总时长、冠军与公开前 3 名</b>；本周栏展示<b>本周时间范围、我的本周专注时长、当前名次、参与人数与公开前 3</b>。',
+   '<b>奖励规则</b>：每周一自动结算上一自然周专注总时长，<b>周冠军额外获得 100 金币</b>直接发到本人账户，同时收到「奖励到账」个人通知，全站伙伴收到每周总结广播。',
+   '开启隐私保护的伙伴照常参与统计与发奖，仅昵称不公开展示（显示为「一位开启隐私保护的伙伴」）。'
+  ],introGoBtn('rank','查看周总结卡'))}${
+  IC('bubble','#eef6ff','系统提醒中心与实时提醒卡','重要更新与奖励到账，一条都不错过',[
+   '登录后右上角天气胶囊旁出现<b>铃铛按钮与未读角标</b>，点击即可打开「系统提醒中心」。',
+   '收到新提醒时，屏幕右上角会短暂弹出<b>非模态提醒小卡片</b>（不遮挡你正在看的窗口），可点「查看详情」进入提醒中心或「知道了」标为已读；12 秒无操作自动收起。',
+   '提醒中心支持<b>单条标为已读、全部标为已读</b>；有未读意见回复时顶部会出现直达反馈记录入口。',
+   '通知类型涵盖：<b>功能更新</b>（版本更新、诗库新收录、每周总结）、<b>采纳通知</b>（你的意见被采纳更新、你的诗被采用收入诗库）、<b>奖励到账</b>（周冠军 100 金币、建议采纳奖励金币等）。'
+  ],spBtn('notices','打开系统提醒中心'))}${
+  `</div>`}`;
+ if(key==='journal')return `<div class="intro-cards">${
+  IC('bubble','#eef6ff','撰写每日心得','记录今天的心情、收获与复盘',[
+   '提供 <b>6 种心情</b>可选：充实、平静、开心、加油、疲惫、治愈；另有 <b>8 个预设话题</b>，每篇最多选 <b>3 个</b>话题标签。',
+   '正文最多 <b>500 字</b>；支持在日历中选择历史日期<b>补写</b>过去的心得。',
+   '同一天再次发布属于<b>更新当天内容</b>，保留原有的点赞与评论不丢失；左栏显示连续写作天数与日历标记。'
+  ],introGoBtn('journal','写一篇今日心得'))}${
+  IC('friends','#e8f1ff','心得广场与互动','看看伙伴们的学习日常，互相打气',[
+   '支持「<b>广场 / 只看我的</b>」切换，以及按话题标签与具体日期筛选；右侧有话题榜与心得日历。',
+   '每条心得可<b>点赞、发表评论、删除自己的评论</b>；本人发布的帖子支持编辑与删除。',
+   '列表支持「加载更多」翻页浏览；点击对方头像可进入对方的个人主页查看公开资料。'
+  ],introGoBtn('journal','逛心得广场'))}${
+  IC('chart','#e3f1fd','学习统计与趋势','把每一次专注变成清晰的数据',[
+   '汇总展示<b>累计专注时长、完成次数、坚持天数</b>等核心指标与近期学习概览。',
+   '<b>近 7 天趋势</b>柱状图直观展示最近一周的专注起伏与日均情况，帮助你调整学习节奏。',
+   '下方按日期分组列出详细专注记录，支持「<b>全部 / 今天 / 近 7 天</b>」快捷筛选与展开更多历史记录。'
+  ],introGoBtn('stats','查看学习统计'))}${
+  IC('gear','#eef6ff','数据导出与备份','学习成果随时留存到本地',[
+   '统计页与设置页均可导出 <b>CSV 学习记录</b>，可直接用表格软件打开分析。',
+   '设置页「数据导出」还可下载 <b>JSON 完整个人备份</b>，包含伙伴、仓库、装扮与学习记录等存档信息。',
+   '导出的备份文件用于个人留存纪念与查阅，不能直接重新导入排行榜。'
+  ],introGoBtn('settings','去设置页导出数据'))}${
+  `</div>`}`;
+ if(key==='plan')return `<div class="intro-cards">${
+  IC('task','#e3f1fd','计划导入与粘贴生成','把文件或文本里的计划自动整理成时间轴',[
+   '支持 <b>.md / .markdown / .txt / .docx</b> 格式文件，单文件不超过 <b>4MB</b>，可拖拽上传或点击选择文件。',
+   '也可直接在输入框<b>粘贴计划文本</b>；自动识别表格、时间段区间与列表项并解析成结构化规划。',
+   '提供「<b>下载导入模板</b>」「载入示例规划」与「整理成规划图」工具；导入新规划<b>不会删除旧规划</b>，多份规划可随时切换、改标题或删除。'
+  ],introGoBtn('tasks','导入我的计划'))}${
+  IC('star','#eef6ff','规划模版库 · 8 套精选','内置多场景模版，一键生成自己的规划',[
+   '模版库精选 <b>8 套规划模版</b>（如期末冲刺等场景），所有用户均可直接选用。',
+   '每套模版支持<b>先展开预览详细表格</b>再决定是否使用，看清时间安排后一键生成个人规划。',
+   '重复点击选用同一模版只会切换到对应规划，<b>不会重复导入</b>产生冗余副本；生成后仍可自由增改条目。'
+  ],introGoBtn('tasks','逛规划模版库'))}${
+  IC('clock','#e8f1ff','时间视图与按天打卡','可视化今日节奏，逐项完成打卡',[
+   '顶部展示分类时间分布条与图例，并自动定位当前时段，一眼看清接下来该做什么。',
+   '提供「<b>当前重点 / 全部时间轴 / 未打卡</b>」三种视图筛选；支持「前一天 / 后一天 / 今天」切换查看日期，<b>每天的打卡状态独立记录</b>。',
+   '规划内单个条目支持新增、修改与删除；「<b>全部打卡完成</b>」会触发庆祝彩蛋，并为学习排行贡献 <b>+50 分</b>（每份规划每天限一次）。'
+  ],introGoBtn('tasks','去打卡今日计划'))}${
+  IC('chart','#eef6ff','每日专注目标管理','设一个刚刚好的每日目标',[
+   '每日目标支持 <b>1–1440 分钟</b>整数，提供 <b>30 / 60 / 90 / 120 分</b>四档快捷填入，保存后生效。',
+   '修改入口有两处：<b>学习页</b>右侧「今日目标」卡点「编辑」弹窗修改，或在<b>设置页</b>「每日目标」卡修改。',
+   '设置后，学习页进度条、商店页「今日专注赚币」进度与统计页都会按同一目标展示完成百分比。'
+  ],introGoBtn('settings','去设置每日目标'))}${
+  `</div>`}`;
+ if(key==='bubble')return `<div class="intro-cards">${
+  IC('bubble','#e4f6ff','气泡皮肤与衣橱','给伙伴的对话气泡换上喜欢的皮肤',[
+   '衣橱内提供 <b>13 款免费气泡</b>与经典默认款，无需购买即可随时更换；商店另有 3 组共 <b>28 款</b>主题气泡（软萌可爱 15 款、搞怪有梗 6 款、颜值典藏 7 款，价格 120–670 金币）。',
+   '换好后，网页端伙伴对话气泡与飘屏语录立即应用新皮肤；商店款气泡装备后还可同步至桌面伙伴气泡。',
+   '预览不影响已装备皮肤，确认使用后自动保存到账号。'
+  ],spBtn('studio','打开气泡衣橱'))}${
+  IC('star','#eef6ff','飘屏语录与密度范围','让鼓励的话按舒服的节奏出现',[
+   '支持开启或关闭<b>多彩混搭</b>（多款气泡皮肤混合飘过），也能只用当前选定的一款皮肤。',
+   '<b>飘过范围</b>可选「全屏」或「只在最上方」，避免遮挡阅读与答题区域。',
+   '<b>飘屏密度</b>三档可调：稀疏（同屏不超 2 条）、适中（不超 4 条，默认）、密集（不超 7 条），也可彻底关闭飘屏；设置自动保存到账号。',
+   '飘屏气泡支持按住拖动摆放位置；设置页「飘屏气泡设置」卡与气泡衣橱内都可调整。'
+  ],introGoBtn('settings','去设置飘屏参数'))}${
+  IC('home','#e3f1fd','网页陪伴挂件','右下角的小家伙陪你学习',[
+   '网页右下角常驻陪伴挂件，<b>按住可拖动摆位</b>并记忆位置。',
+   '<b>单击摸头</b>触发伙伴对话，<b>双击</b>跳舞互动；平时会自动散步、小憩、跳舞或冒泡语录。',
+   '挂件面板可切换陪伴伙伴、打开换装、管理桌面伙伴，轻量陪伴不占学习空间。'
+  ],introGoBtn('room','去家园看更多伙伴'))}${
+  IC('paw','#e8f1ff','桌面伙伴（macOS 桌面端）','跳出浏览器，悬浮在桌面陪你专注',[
+   '开启后桌面出现悬浮像素伙伴，自动同步你的<b>伙伴形象装扮、专注倒计时状态与商店款气泡</b>。',
+   '<b>单击或双击摸头</b>都会给出回应（双击不会弹开网页窗口）；按住可自由拖动桌面位置。',
+   '右键菜单可快速<b>切换伙伴、换装、散步、跳舞、小憩、开启「陪我专注」（25 / 45 分钟）或退出</b>桌面伙伴。',
+   '通过网页挂件面板即可开启或收回桌面伙伴；关闭桌面伙伴不会影响网页端任何功能与数据。'
+  ],introGoBtn('room','回萌宠家园'))}${
+  `</div>`}`;
+ if(key==='bag')return `<div class="intro-cards">${
+  IC('shop','#e3f1fd','萌宠百货五大分类与新价格','所有商品均用学习金币兑换，无充值',[
+   '<b>服装</b> 82 款（150–325 金币）、<b>饰品</b> 44 款（110–160 金币）、<b>背景</b> 28 款（100–600 金币）、<b>农作物种子袋</b> 12 款（5–135 金币）、<b>气泡</b> 28 款（120–670 金币，另有免费气泡）。',
+   '部分服装与饰品有<b>伙伴品种或等级限制</b>（商品卡片标注所需 Lv.），购买或试穿前会自动提示是否满足条件，试衣间只显示当前伙伴可穿的款式。',
+   '支持<b>免费试穿</b>（服装/饰品/背景可叠穿预览）、未领养伙伴用<b>试穿样模</b>预览、「<b>我的收藏</b>」筛选已购商品、「取消全部试穿」一键还原。',
+   '点「试穿」只改预览，点「装备」才保存到伙伴身上；商店顶部钱包卡可查看金币余额与今日目标赚币进度。'
+  ],introGoBtn('shop','去萌宠百货逛逛'))}${
+  IC('star','#eef6ff','十二星座专属背景 · 统一同价 500','12 款星座背景全部 500 金币，喜欢哪款选哪款',[
+   '商店切换到「背景」分类后，可用「<b>全部背景 / 十二星座 / 经典背景</b>」分组标签快速筛选。',
+   '<b>十二星座系列 12 款统一售价 500 金币</b>：白羊座·星焰草野、金牛座·星穗田园、双子座·双星幻湖、巨蟹座·月汐海岸、狮子座·曜阳王庭、处女座·星芒麦浪。',
+   '另有：天秤座·衡星镜湖、天蝎座·冥夜晶谷、射手座·流星雪原、摩羯座·星巅冰峰、水瓶座·极光星瓶、双鱼座·星海双游，定价完全一致。',
+   '16 款经典像素场景背景售价在 <b>100–600 金币</b>之间；买到的背景可设为<b>伙伴舞台背景</b>，也可应用到全站或单个页面的像素界面底面。'
+  ],introGoBtn('shop','去挑选星座背景'))}${
+  IC('gear','#e8f1ff','界面主题颜色自定义','15 款预设色 + 自定义取色，外框随心换',[
+   '设置页「<b>主题颜色</b>」卡内置 <b>15 款预设色</b>：经典蓝白、深海蓝、晴空蓝、松石青、翡翠绿、森野绿、琥珀黄、暖橙、珊瑚红、莓果红、樱花粉、紫藤、葡萄紫、靛青紫、岩石灰蓝，也可点自定义色板自由取色。',
+   '主题色作用于<b>界面外框、边框、阴影、横幅外框与徽章</b>等装饰层，同时自动搭配对比度清晰的文字颜色，白色卡片内底保持干净清爽。',
+   '颜色保存在当前浏览器中，刷新后依然生效；点「<b>还原默认值</b>」或选「经典蓝白」即可恢复默认蓝白配色。'
+  ],introGoBtn('settings','去选择主题颜色'))}${
+  IC('paw','#eef6ff','小镇居民证与资料编辑','专属 8 位 ID，完善你的社区形象',[
+   '点击右上角<b>头像</b>打开「小镇居民证」：查看并一键复制 <b>8 位专属 ID</b>、累计专注分钟数、完成次数与伙伴数量，上传图片头像或换伙伴头像。',
+   '点「编辑资料」还可设置<b>个性签名（≤60 字）</b>、性别、生日（自动推算星座）、12 星座、16 型 MBTI 与地区。',
+   '<b>个性标签</b>：最多 <b>4 个</b>、每个不超过 <b>8 字</b>（内置常用标签可一键点选，也可自定义输入），保存后展示在个人主页昵称下方。'
+  ],spBtn('profile','打开小镇居民证')+spBtn('profileEdit','编辑个人资料'))}${
+  IC('moon','#e3f1fd','隐私保护与像素试衣间','决定谁能看到你，独立空间慢慢试装',[
+   '设置页「<b>公开排行及好友拜访</b>」开关：开启时好友可来你的农场浇水互动；关闭后其他伙伴的排行、搜索与伙伴广场不再展示你，他人也不能进入你的家园拜访。',
+   '每周学习排名结算与奖励发放不受隐私开关影响，只是昵称不会公开公示。',
+   '「试衣间 ↗」会在新标签页打开独立的<b>像素试衣间</b>页面，支持自由搭配模型服装与预览。'
+  ],spBtn('fitting','在新标签页打开试衣间')+introGoBtn('settings','查看隐私开关'))}${
+  IC('chart','#eef6ff','自动保存、背景与数据备份','数据实时落库，换设备登录不丢失',[
+   '学习、养成、购物、农场与资料修改都会<b>实时自动保存</b>到服务器账号数据库，无需手动存档。',
+   '设置页「界面与舞台背景」支持开关本页像素背景、全部跟随今日天幕或全部关闭，也可把伙伴舞台背景设为「每日天幕」或「我的背景」。',
+   '「数据导出」支持下载 <b>JSON 完整个人备份</b>与 <b>CSV 学习记录</b>；侧栏底部可执行<b>退出登录</b>，专属 ID 与意见反馈入口集中在设置页底部。'
+  ],introGoBtn('settings','前往设置页'))}${
+  `</div>`}`;
+ if(key==='feedback')return `<div class="intro-cards t46-odd-last">${
+  IC('task','#e3f1fd','四类意见与作品呈递渠道','站内直达窗口，想法与作品都能投递',[
+   '「意见反馈」窗口共开放 <b>4 类呈递类型</b>：<b>功能构想</b>（功能玩法、界面布局与使用体验建议）、<b>新伙伴建模</b>（新伙伴形象、性格与设定构想）、<b>建模参考</b>（素材、风格与图稿参考）、<b>小诗投稿</b>（原创诗歌）。',
+   '前三类可填写标题与详细正文，并可附<b>选填参考链接</b>（http/https 开头，最长 300 字）。',
+   '<b>小诗投稿格式</b>：诗题不超过 40 字、署名不超过 30 字、体裁选<b>古典诗词或现代诗</b>，正文<b>每行一句共 2–40 句</b>、单句不超过 80 字。',
+   '<b>私密阅览规则</b>：你提交的反馈内容只供审阅处理，不会公开展示在每日心得、广场或好友动态中，其他普通伙伴无法查看你的投稿原文。'
+  ],'<button type="button" class="intro-link-pill" data-fb="open">打开意见反馈窗口</button>')}${
+  IC('bubble','#eef6ff','回复查看、采纳通知与更新提醒','你的建议被采纳后，全站都会知道',[
+   '反馈窗口底部「<b>我的近期呈递记录</b>」可随时查看每条的审阅状态与回复内容；有未读回复时「意见反馈」按钮上会出现未读数字角标，展开阅读后自动标为已读。',
+   '<b>意见被采纳并更新</b>：全站伙伴收到<b>功能更新公告</b>（说明本次改了哪些内容）；建议提出者额外收到「<b>你的意见已被采纳并更新</b>」定向通知。若附带了金币奖励，奖励直接发到提出者账户并收到<b>奖励到账提醒</b>。',
+   '<b>小诗被采用</b>：作品收入全站共享诗库「<b>诗友共创</b>」分类，全站收到诗库更新通知，作者本人另收「<b>你的诗已被采用并收入诗库</b>」专属通知；重复操作不会重复推送。',
+   '以上通知都会进入右上角铃铛的<b>系统提醒中心</b>并累计未读角标，随时可以回看历史通知详情。'
+  ],spBtn('notices','打开系统提醒中心'))}${
+  IC('star','#e8f1ff','邮件投递渠道 · 适合长篇建议与附件','邮箱：bukao660bugaiming@qq.com',[
+   '官方联络邮箱：<b>bukao660bugaiming@qq.com</b>。建议在邮件标题注明「星屿伴读 · 意见与建议」及类别（功能构想 / 新伙伴建模 / 建模参考）。',
+   '邮件渠道特别适合投递<b>长篇功能构想、详细策划案、多张参考图或图稿压缩包</b>等不便粘贴进网页表单的素材。',
+   '请尽量在邮件中写清你的<b>昵称或 8 位专属 ID</b>，方便后续回复与沟通；简短想法直接走上方「意见反馈」窗口即可。'
+  ],'<button type="button" class="intro-link-pill" data-fb="copyEmail">复制邮箱</button><a class="intro-link-pill t46-mail-link" href="mailto:bukao660bugaiming@qq.com">写邮件</a>')}${
+  `</div>`}`;
+ return '';
 }
 function renderIntroDialogBody(){
  const tabs=introTabs();if(!tabs.some(t=>t[0]===introTabKey))introTabKey='quick';
  const meta=INTRO_TAB_META[introTabKey];
  $('introDialogBody').innerHTML=`<div class="intro-shell">
   <aside class="intro-brand">
-   <div class="intro-brand-top"><img src="logo.png?v=072" alt="星屿伴读"><div><b>星屿伴读</b><small>星屿相伴 · 专注成长</small></div><span class="intro-ver">V0.15</span></div>
+   <div class="intro-brand-top"><img src="logo.png?v=073" alt="星屿伴读"><div><b>星屿伴读</b><small>星屿相伴 · 专注成长</small></div><span class="intro-ver">V0.15</span></div>
    <h3 class="intro-slogan">把每一分钟，<br>都变成<em>看得见的成长</em></h3>
    <p class="intro-sub">使用指南 · 十大模块全览</p>
    <div class="intro-art-wrap">
@@ -4976,7 +5031,7 @@ function ensureIntroDialog(){
   const goBtn=e.target.closest('[data-intro-go]');
   if(goBtn){e.stopPropagation();const target=goBtn.dataset.introGo;closeIntroDialog();if(target){page=target;render();window.scrollTo(0,0)}return}
   const sp=e.target.closest('[data-intro-special]');
-  if(sp){e.stopPropagation();if(sp.dataset.introSpecial==='studio')showBubbleStudio();else if(sp.dataset.introSpecial==='fitting')window.open(studioUrl(),'_blank','noopener');}
+  if(sp){e.stopPropagation();const t=sp.dataset.introSpecial;if(t==='studio'){showBubbleStudio()}else if(t==='fitting'){window.open(studioUrl(),'_blank','noopener')}else if(t==='checkin'){closeIntroDialog();ciPreviewDate='';showCheckinDialog('read')}else if(t==='poemlib'){closeIntroDialog();ciPreviewDate='';showCheckinDialog('lib')}else if(t==='notices'){closeIntroDialog();openNoticeCenter()}else if(t==='profile'){closeIntroDialog();showProfile()}else if(t==='profilePage'){closeIntroDialog();if(user)openProfilePage(user)}else if(t==='profileEdit'){closeIntroDialog();openProfileEditDialog()}else if(t==='weather'){closeIntroDialog();openWeatherDialog()}}
  });
  return dlg;
 }
@@ -5181,7 +5236,7 @@ function shop(){
  return `<div class="shop-hero shop-hero-v2">${shopHeroBgSvg()}<div class="sh-left"><div class="sh-badge">${FocusPet3D.iconImg('shop')}<span>PET MARKET · 萌宠百货</span></div><h2>萌宠百货商店</h2><p class="sh-desc">装扮支持免费试穿，满意再兑换；农作物种子与萌系气泡也能用学习金币直接购买。</p><div class="sh-perks"><span class="sp-pink">${FocusPet3D.iconImg('heart')}免费试穿搭配</span><span class="sp-mint">${FocusPet3D.iconImg('coin')}专注学习赚金币</span><span class="sp-sky">${FocusPet3D.iconImg('sprout')}种子 · 服饰 · 气泡一站购</span></div></div><button type="button" class="shop-wallet wallet-v2" data-resource="coins" aria-label="查看金币详情" aria-haspopup="dialog"><span class="w-top"><span class="w-coin-ico">${FocusPet3D.iconImg('coin')}</span><span class="w-title"><small>我的学习金币</small><b><em>✦</em>${d.coins}</b></span><span class="w-go">明细 ↗</span></span><span class="w-goal"><span class="w-goal-lab"><span>今日专注赚币</span><b>${todayMin} / ${goalMin} 分钟</b></span><span class="w-bar"><i style="width:${goalPct}%"></i></span></span><span class="w-stats"><span class="w-stat"><b>${affordOutfits}</b><small>件新装可兑换</small></span><i class="w-div"></i><span class="w-stat"><b class="w-rate">1 分钟 ≈ 1 币</b><small>纯学习赚取 · 无充值</small></span></span><span class="w-foot">点击查看金币明细与获取攻略 →</span></button></div>${isAdmin()?'<div class="mg-shop-privilege-bar"><b>管理者自由衣橱特权</b><span>您可以直接购买并装备商店全部在售单品、免费领取种子：不消耗学习金币、不受伙伴等级限制，购买与装备结果实时保存至您的账号库存。</span></div>':''}<div class="wardrobe-layout shop8"><section class="panel fitting"><div class="panel-head"><h3>试衣间</h3><span class="tag">${hasTrial?'试穿预览中':'当前已装备'}</span></div><select id="shopPet">${demo?approved.map(i=>`<option value="demo:${i}" ${i===shopDemoType?'selected':''}>${esc(species[i].name)} · 试穿样模</option>`).join(''):d.pets.map(p=>`<option value="${esc(p.id)}" ${p.id===pet.id?'selected':''}>${esc(p.name)} · Lv.${level(p)}</option>`).join('')}</select>${demo?'<p class="muted">未领养也可浏览和试穿；种子商品无需领养即可购买。</p><button class="outline full" data-page="focus">开始学习 · 领养伙伴</button>':''}<div class="scene">${art(pet.type,pet.seconds,true,preview)}</div><h3>${esc(pet.name)} · Lv.${level(pet)}</h3>${!demo?`<button type="button" class="link rename-shop-link" data-action="rename" data-value="${esc(pet.id)}">修改昵称（仅自己可见）</button>`:''}${hasTrial?`<p class="trial-now">试穿预览 · ${trialNames}</p><small class="muted trial-tip">预览只改变上方展示，不影响已装备外观</small><button type="button" class="outline full" data-action="clearPreview">取消全部试穿</button>`:'<p class="muted">点击卡片「试穿」只在上方预览，点「装备」才保存到伙伴身上；切换分类不会丢失试穿。</p>'}<div class="wear-slots">${[['outfit','服装'],['head','饰品'],['background','背景']].map(([k,n])=>{const nm=wearName(k);return `<div class="wear-slot"><span class="slot-tag">${n}</span><b title="${esc(nm)}">${esc(nm)}</b><button type="button" class="link wear-reset" data-action="unequip" data-value="${k}" ${demo||!pet[k]?'disabled':''}>卸下</button></div>`}).join('')}</div><small class="muted fitting-note">试穿与装备互不干扰：装备只替换对应部位并清除该部位试穿。</small></section><section><div class="panel default-suit ds-strip"><div class="ds-main"><span class="ds-ico">${shopCatIconSvg('服装')}</span><div class="ds-txt"><div class="ds-title"><b>初始造型还原</b><span class="ds-tag">保留舞台背景</span></div><p class="muted">初始造型不额外穿戴服装与头饰；一键卸下当前服装和头饰，不影响舞台背景与其他伙伴。</p></div></div><div class="ds-side"><button type="button" class="outline ds-reset" data-action="unequipOutfitHead" ${demo||(!pet.outfit&&!pet.head&&!trial.outfit&&!trial.head)?'disabled':''}>卸下服装与头饰</button></div></div><div class="shop-filter"><div class="tabs shop-cat-tabs">${catMeta.map(c=>`<button type="button" data-action="shopCategory" data-value="${c}" class="${shopCategory===c?'selected':''}">${shopCatIconSvg(c)}<span>${c}</span><em class="cat-cnt">${catCount(c)}</em></button>`).join('')}</div><div class="sf-right"><span class="sf-count">共 ${available.length} 件${shopOwned?'收藏':''}</span><button class="outline ${shopOwned?'selected':''}" data-action="shopOwned">${shopOwned?'✓ 我的收藏':'我的收藏'}</button></div></div>${shopCategory==='气泡'?`<div class="bubble-shop-tip"><div><b>抖音风新气泡上新！</b> 狗头保命、流汗黄豆、摸鱼、吃瓜、卡皮巴拉、珍珠奶茶、线条修勾…… 商店款装备后同步桌面小猫；衣橱内另有 <b>13 款免费气泡</b>与飘屏混搭。</div><button type="button" class="primary bubble-shop-open-btn" data-action="bubbleStudio">打开气泡衣橱</button></div><div class="bubble-group-tabs">${[['all','全部气泡'],['funny','搞怪有梗'],['cute','软萌可爱'],['fancy','颜值典藏']].map(([g,n])=>{const cnt=g==='all'?groupBase.length:groupBase.filter(x=>(x.group||'cute')===g).length;return `<button type="button" class="bg-tab g-${g} ${shopBubbleGroup===g?'selected':''}" data-action="shopBubbleGroup" data-value="${g}">${n}<span>${cnt}</span></button>`}).join('')}</div>`:''}${shopCategory==='背景'?shopBgApplyPanelHtml():''}${shopCategory==='背景'?shopBgGroupBarHtml():''}${shopCategory==='背景'?shopDailyBgBarHtml():''}<div class="shop-items">${shopCategory==='气泡'&&shopBubbleGroup==='all'?shopBubbleDefaultCard():''}${available.map(z=>{if(z.kind==='seed')return shopCropCard(z);if(z.kind==='bubble')return shopBubbleCard(z);const owned=d.inventory.includes(z.id),on=!demo&&pet[z.kind]===z.id,trialing=trial[z.kind]===z.id,locked=!demo&&level(pet)<z.level,adm=isAdmin();let actsHtml='';if(adm){actsHtml=demo?`<button type="button" class="primary mg-shop-real-btn" data-mgshop="buyOnly" data-value="${esc(z.id)}">购买收藏</button>`:(on?`<button type="button" class="outline mg-shop-real-btn equipped-btn" disabled>已装备</button>`:`<button type="button" class="primary mg-shop-real-btn" data-mgshop="buyEquip" data-value="${esc(z.id)}" data-pet="${esc(pet.id)}">${owned?'装备':'购买并装备'}</button>`)}else if(on)actsHtml=`<button type="button" class="outline equipped-btn" disabled>已装备</button>`;else if(demo)actsHtml=`<button type="button" class="outline" disabled>领养后购买</button>`;else if(locked||(!owned&&d.coins<z.price))actsHtml=`<button type="button" class="outline lv-locked-btn" data-lg="guide" data-value="${esc(z.id)}">${locked?'等级不足':'金币不足'}</button>`;else actsHtml=`<button type="button" class="primary" data-action="${owned?'equip':'buy'}" data-value="${z.id}">${owned?'装备':'购买并装备'}</button>`;return `<article class="panel shop-card ${trialing?'previewed':''}">${(trialing||on)?`<div class="sc-badges">${trialing?'<em class="sc-badge trialing">试穿中</em>':''}${on?'<em class="sc-badge equipped">已装备</em>':''}</div>`:''}<button type="button" class="shop-sample theme-${z.id}" data-action="previewItem" data-value="${z.id}" aria-label="${trialing?'取消试穿':'试穿'}${esc(z.name)}" aria-pressed="${trialing}">${garmentArt(z)}</button><div class="shop-info"><small>${z.zodiac?'星座背景 · '+esc(z.zodiac):z.category} · Lv.${z.level}</small><h3>${z.name}</h3><p>${z.desc}</p></div><div class="shop-price">${adm?`<span class="mg-shop-price-l">${owned?'已收藏':`✦ ${z.price} 金币`}</span>`:(owned?'已收藏':`✦ ${z.price} 金币`)}${adm?'<small class="mg-free-tag">管理者免费</small>':''}</div><div class="shop-actions"><button type="button" class="${trialing?'primary':'outline'} shop-try-btn" data-action="previewItem" data-value="${z.id}" aria-pressed="${trialing}">${trialing?'取消试穿':'试穿'}</button>${actsHtml}</div>${z.kind==='background'?`<div class="shop-card-extra"><button type="button" class="outline shop-apply-ui-btn" data-action="uiBgCardApply" data-value="${z.id}" title="${esc(shopBgCardApplyMeta().title)}">${esc(shopBgCardApplyMeta().label)}</button></div>`:''}</article>`}).join('')||'<div class="panel empty">此分类暂时没有可用商品。</div>'}</div>${archived.length?`<div class="panel"><h3>旧版收藏（保留）</h3><p class="muted">旧版贴图商品暂时归档，购买记录仍保留。</p><p>${archived.map(x=>esc(x.name)).join(' · ')}</p></div>`:''}</section></div>`;
 }
 function download(name,body,mime){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:mime}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-document.addEventListener('click',e=>{const resource=e.target.closest('[data-resource]');if(resource&&d&&!resource.closest('#modal')){showResource(resource.dataset.resource);return}if(d){const inPop=e.target.closest('#farmSeedPop'),pickSoil=e.target.closest('[data-action="farmPlot"]'),inTip=e.target.closest('#seedTip'),inCrop=e.target.closest('#farmCropPop'),cropSoil=e.target.closest('[data-action="cropInfo"]'),inFarmerPop=e.target.closest('#farmFarmerPop'),farmerBtn=e.target.closest('[data-action="myFarmer"],[data-action="npcFarmer"],[data-action="openFarmerWardrobe"]');if(!inPop&&!pickSoil&&!inTip)closeFarmSeedPop();if(!inCrop&&!cropSoil&&!inTip)closeFarmCropPop();if(!inFarmerPop&&!farmerBtn)closeFarmFarmerPop()}const b=e.target.closest('button');if(!b||!d)return;if(b.dataset.page){page=b.dataset.page;render();return}const a=b.dataset.action,v=b.dataset.value;if(!a)return;if(a==='closePlanCelebration'){$('planCelebration')?.remove();return}if(a==='openIntro'){showIntroDialog();return}if(a==='closeIntro'){closeIntroDialog();return}if(a==='introStart'){closeIntroDialog();page='focus';render();window.scrollTo(0,0);return}if(a==='bubbleStudio'){showBubbleStudio();return}if(a==='close'){$('modal').close();return}if(a==='roomHeroNext'){const list=d.pets.filter(x=>!x.archived);if(list.length>1){const cur=list.find(x=>x.id===roomHeroPetId)||list.find(x=>x.id===choice)||list[0];roomHeroPetId=list[(list.indexOf(cur)+1)%list.length].id;const box=$('roomHeroStage');if(box)box.innerHTML=roomHeroStageHtml()}return}if(a==='editGoal'){showGoalEditor();return}if(a==='planViewFilter'){planViewFilter=v;render();return}if(a==='ciMode'){ciMode=v;ciDictErr='';ciDictHint=false;ciDictPeek=false;refreshCiDialog(v==='dict');return}if(a==='poemQuizOpen'){ciPreviewDate='';ciReciteOpen=new Set();ciReciteFull=false;showCheckinDialog('recite');return}if(a==='recitePeekLine'){const idx=Number(v);if(ciReciteOpen.has(idx))ciReciteOpen.delete(idx);else ciReciteOpen.add(idx);refreshCiDialog(false);return}if(a==='reciteToggleAll'){ciReciteFull=!ciReciteFull;refreshCiDialog(false);return}if(a==='dictHintLine'){ciDictHint=!ciDictHint;refreshCiDialog(true);return}if(a==='dictPeekLine'){ciDictPeek=!ciDictPeek;refreshCiDialog(true);return}if(a==='dictPrevLine'){if(ciDictDraft&&ciDictDraft.idx>0){const inp=$('poemDictInput');if(inp)ciDictDraft.answers[ciDictDraft.idx]=inp.value;ciDictDraft.idx--;ciDictErr='';ciDictHint=false;ciDictPeek=false;refreshCiDialog(true)}return}if(a==='dictPractice'){const poem=ciCache?.todayPoem;ciPracticing=true;ciDictDraft=poem?{date:isoDayKey(),poemId:poem.id,idx:0,answers:[]}:null;ciDictErr='';ciMode='dict';refreshCiDialog(true);return}if(a==='openProfile'){if($('modal').open)$('modal').close();openProfilePage(v);return}if(a==='profileBack'){page=profileBack||'journal';render();return}if(a==='profileEditOpen'){openProfileEditDialog();return}if(a==='journalMood'){journalMood=v;document.querySelectorAll('.j-mood').forEach(x=>x.classList.toggle('selected',x.dataset.value===v));return}if(a==='journalTagPick'){if(journalTags.includes(v))journalTags=journalTags.filter(t=>t!==v);else if(journalTags.length>=3){toast('一篇记录最多选 3 个话题');return}else journalTags.push(v);document.querySelectorAll('.j-tagpick').forEach(x=>x.classList.toggle('selected',journalTags.includes(x.dataset.value)));return}run(async()=>{switch(a){case'mode':mode=v;render();break;case'start':minutes=Math.max(1,Math.min(720,Math.round(Number($('minutes').value)||25)));subject=$('subject').value.trim()||'自主学习';await act('start',null,{choice,mode,minutes,subject});render();break;case'pause':await act(a);render();break;case'finish':{const old=d.active?.choice;await act(a);choice=old?.startsWith('new:')?(d.pets.at(-1)?.id||'new:0'):old||'new:0';render();break}case'cancel':if(confirm('放弃本次学习？')){await act(a);render()}break;case'continue':case'new':if(d.active)return toast('请先结束当前学习');{const own=a==='new'?d.pets.find(x=>x.type===+v&&!x.archived):null;choice=a==='new'?(own?own.id:'new:'+v):v}page='focus';render();break;case'pet':showPet(v);break;case'checkinDialog':ciPreviewDate='';await showCheckinDialog('read');break;case'checkin':{ciPreviewDate='';const ck=await hubApiFresh('hub/daily/checkin',{});if(ck&&ck.data){d=ck.data;if(ck.serverNow)serverOffset=ck.serverNow-Date.now();toast(ck.message||'签到成功')}else{await act('checkin')}ciCache=null;ciMode='read';ciReciteOpen=new Set();ciReciteFull=false;ciDictDraft=null;ciDictErr='';ciDictHint=false;ciDictPeek=false;ciPracticing=false;header();render();await showCheckinDialog('read');break}case'checkinMonth':shiftCiMonth(Number(v));renderCheckinDialog();break;case'checkinDay':case'checkinHistory':ciPreviewDate=v;ciMode='read';ciDictErr='';renderCheckinDialog();break;case'checkinTodayPoem':ciPreviewDate='';ciMode='read';ciDictErr='';renderCheckinDialog();break;case'profile':showProfile();break;case'heroBubble':{const el=document.querySelector('.hero-bubble');if(el){let t=APP_SOUP_QUOTES[Math.floor(Math.random()*APP_SOUP_QUOTES.length)];if(t===el.dataset.quote)t=APP_SOUP_QUOTES[(APP_SOUP_QUOTES.indexOf(t)+1)%APP_SOUP_QUOTES.length];el.dataset.quote=t;applyBubbleSkin()}}break;case'cropDetail':showCrop(v);break;case'close':$('modal').close();break;case'resourceGo':closeIntroDialog();$('modal').close();page=v;render();window.scrollTo(0,0);break;case'wardrobe':shopPreview='';trial={};shopCategory='服装';shopPet=v;$('modal').close();page='shop';render();break;case'shopCategory':shopCategory=v;shopBubbleGroup='all';shopBgGroup='all';syncShopPreviewId();render();break;case'shopBgGroup':shopBgGroup=v;render();break;case'shopBubbleGroup':shopBubbleGroup=v;render();break;case'shopOwned':shopOwned=!shopOwned;render();break;case'previewItem':{const it=shopItems.find(t=>t.id===v);if(!it)break;if(trial[it.kind]===v){delete trial[it.kind];syncShopPreviewId();render();toast('已取消该件试穿，恢复显示已装备款')}else{trial[it.kind]=v;shopPreview=v;render();toast('试穿预览中 · 不影响已装备外观')}break}case'clearPreview':shopPreview='';for(const k of Object.keys(trial))delete trial[k];render();toast('已结束全部试穿预览，已装备外观保持不变');break;case'uiBgTabPick':{if(['all','zodiac','classic','daily'].includes(v)){uiBgTab=v;uiBgGridMore=false;refreshUiBgPanelDom()}break}
+document.addEventListener('click',e=>{const resource=e.target.closest('[data-resource]');if(resource&&d&&!resource.closest('#modal')){showResource(resource.dataset.resource);return}if(d){const inPop=e.target.closest('#farmSeedPop'),pickSoil=e.target.closest('[data-action="farmPlot"]'),inTip=e.target.closest('#seedTip'),inCrop=e.target.closest('#farmCropPop'),cropSoil=e.target.closest('[data-action="cropInfo"]'),inFarmerPop=e.target.closest('#farmFarmerPop'),farmerBtn=e.target.closest('[data-action="myFarmer"],[data-action="npcFarmer"],[data-action="openFarmerWardrobe"]');if(!inPop&&!pickSoil&&!inTip)closeFarmSeedPop();if(!inCrop&&!cropSoil&&!inTip)closeFarmCropPop();if(!inFarmerPop&&!farmerBtn)closeFarmFarmerPop()}const b=e.target.closest('button');if(!b||!d)return;if(b.dataset.page){page=b.dataset.page;render();return}const a=b.dataset.action,v=b.dataset.value;if(!a)return;if(a==='closePlanCelebration'){$('planCelebration')?.remove();return}if(a==='openIntro'){showIntroDialog();return}if(a==='openNotices'){openNoticeCenter();return}if(a==='closeIntro'){closeIntroDialog();return}if(a==='introStart'){closeIntroDialog();page='focus';render();window.scrollTo(0,0);return}if(a==='bubbleStudio'){showBubbleStudio();return}if(a==='close'){$('modal').close();return}if(a==='roomHeroNext'){const list=d.pets.filter(x=>!x.archived);if(list.length>1){const cur=list.find(x=>x.id===roomHeroPetId)||list.find(x=>x.id===choice)||list[0];roomHeroPetId=list[(list.indexOf(cur)+1)%list.length].id;const box=$('roomHeroStage');if(box)box.innerHTML=roomHeroStageHtml()}return}if(a==='editGoal'){showGoalEditor();return}if(a==='planViewFilter'){planViewFilter=v;render();return}if(a==='ciMode'){ciMode=v;ciDictErr='';ciDictHint=false;ciDictPeek=false;refreshCiDialog(v==='dict');return}if(a==='poemQuizOpen'){ciPreviewDate='';ciReciteOpen=new Set();ciReciteFull=false;showCheckinDialog('recite');return}if(a==='recitePeekLine'){const idx=Number(v);if(ciReciteOpen.has(idx))ciReciteOpen.delete(idx);else ciReciteOpen.add(idx);refreshCiDialog(false);return}if(a==='reciteToggleAll'){ciReciteFull=!ciReciteFull;refreshCiDialog(false);return}if(a==='dictHintLine'){ciDictHint=!ciDictHint;refreshCiDialog(true);return}if(a==='dictPeekLine'){ciDictPeek=!ciDictPeek;refreshCiDialog(true);return}if(a==='dictPrevLine'){if(ciDictDraft&&ciDictDraft.idx>0){const inp=$('poemDictInput');if(inp)ciDictDraft.answers[ciDictDraft.idx]=inp.value;ciDictDraft.idx--;ciDictErr='';ciDictHint=false;ciDictPeek=false;refreshCiDialog(true)}return}if(a==='dictPractice'){const poem=ciCache?.todayPoem;ciPracticing=true;ciDictDraft=poem?{date:isoDayKey(),poemId:poem.id,idx:0,answers:[]}:null;ciDictErr='';ciMode='dict';refreshCiDialog(true);return}if(a==='openProfile'){if($('modal').open)$('modal').close();openProfilePage(v);return}if(a==='profileBack'){page=profileBack||'journal';render();return}if(a==='profileEditOpen'){openProfileEditDialog();return}if(a==='journalMood'){journalMood=v;document.querySelectorAll('.j-mood').forEach(x=>x.classList.toggle('selected',x.dataset.value===v));return}if(a==='journalTagPick'){if(journalTags.includes(v))journalTags=journalTags.filter(t=>t!==v);else if(journalTags.length>=3){toast('一篇记录最多选 3 个话题');return}else journalTags.push(v);document.querySelectorAll('.j-tagpick').forEach(x=>x.classList.toggle('selected',journalTags.includes(x.dataset.value)));return}run(async()=>{switch(a){case'mode':mode=v;render();break;case'start':minutes=Math.max(1,Math.min(720,Math.round(Number($('minutes').value)||25)));subject=$('subject').value.trim()||'自主学习';await act('start',null,{choice,mode,minutes,subject});render();break;case'pause':await act(a);render();break;case'finish':{const old=d.active?.choice;await act(a);choice=old?.startsWith('new:')?(d.pets.at(-1)?.id||'new:0'):old||'new:0';render();break}case'cancel':if(confirm('放弃本次学习？')){await act(a);render()}break;case'continue':case'new':if(d.active)return toast('请先结束当前学习');{const own=a==='new'?d.pets.find(x=>x.type===+v&&!x.archived):null;choice=a==='new'?(own?own.id:'new:'+v):v}page='focus';render();break;case'pet':showPet(v);break;case'checkinDialog':ciPreviewDate='';await showCheckinDialog('read');break;case'checkin':{ciPreviewDate='';const ck=await hubApiFresh('hub/daily/checkin',{});if(ck&&ck.data){d=ck.data;if(ck.serverNow)serverOffset=ck.serverNow-Date.now();toast(ck.message||'签到成功')}else{await act('checkin')}ciCache=null;ciMode='read';ciReciteOpen=new Set();ciReciteFull=false;ciDictDraft=null;ciDictErr='';ciDictHint=false;ciDictPeek=false;ciPracticing=false;header();render();await showCheckinDialog('read');break}case'checkinMonth':shiftCiMonth(Number(v));renderCheckinDialog();break;case'checkinDay':case'checkinHistory':ciPreviewDate=v;ciMode='read';ciDictErr='';renderCheckinDialog();break;case'checkinTodayPoem':ciPreviewDate='';ciMode='read';ciDictErr='';renderCheckinDialog();break;case'profile':showProfile();break;case'heroBubble':{const el=document.querySelector('.hero-bubble');if(el){let t=APP_SOUP_QUOTES[Math.floor(Math.random()*APP_SOUP_QUOTES.length)];if(t===el.dataset.quote)t=APP_SOUP_QUOTES[(APP_SOUP_QUOTES.indexOf(t)+1)%APP_SOUP_QUOTES.length];el.dataset.quote=t;applyBubbleSkin()}}break;case'cropDetail':showCrop(v);break;case'close':$('modal').close();break;case'resourceGo':closeIntroDialog();$('modal').close();page=v;render();window.scrollTo(0,0);break;case'wardrobe':shopPreview='';trial={};shopCategory='服装';shopPet=v;$('modal').close();page='shop';render();break;case'shopCategory':shopCategory=v;shopBubbleGroup='all';shopBgGroup='all';syncShopPreviewId();render();break;case'shopBgGroup':shopBgGroup=v;render();break;case'shopBubbleGroup':shopBubbleGroup=v;render();break;case'shopOwned':shopOwned=!shopOwned;render();break;case'previewItem':{const it=shopItems.find(t=>t.id===v);if(!it)break;if(trial[it.kind]===v){delete trial[it.kind];syncShopPreviewId();render();toast('已取消该件试穿，恢复显示已装备款')}else{trial[it.kind]=v;shopPreview=v;render();toast('试穿预览中 · 不影响已装备外观')}break}case'clearPreview':shopPreview='';for(const k of Object.keys(trial))delete trial[k];render();toast('已结束全部试穿预览，已装备外观保持不变');break;case'uiBgTabPick':{if(['all','zodiac','classic','daily'].includes(v)){uiBgTab=v;uiBgGridMore=false;refreshUiBgPanelDom()}break}
 case'uiBgGridMore':{uiBgGridMore=!uiBgGridMore;refreshUiBgPanelDom();break}
 case'uiBgDest':{if(v==='ui'||v==='pet'){uiBgDest=v;uiBgPickedScene=null;if(uiBgDest==='pet'){const cp=uiBgCurrentPet();if(cp)uiBgStagePetId=cp.id}render()}break}
 case'uiBgScopeChip':{if(v==='global'||(typeof v==='string'&&v.startsWith('page:')&&Object.prototype.hasOwnProperty.call(UI_BG_PAGES,v.slice(5)))){uiBgScope=v;uiBgPickedScene=null;refreshUiBgPanelDom()}break}
@@ -5243,7 +5298,7 @@ case'uiBgStageApply':{
  render();
  break
 }case'openWeather':openWeatherDialog();break;case'buy':case'equip':{const item=shopItems.find(t=>t.id===v);if(!item)break;if(item.kind==='bubble'){await act(a,null,{item:v});render();break}if(item.kind==='seed'){await act(a,shopPet,{item:v});render();if(a==='buy')showCrop(item.crop);break}if(!shopPet)return toast('请先选择要装备的伙伴');await act(a,shopPet,{item:v});delete trial[item.kind];syncShopPreviewId();if(item.kind==='background')await setStageBgMode('shop');render();break}case'equipBubbleDefault':await act('equip',null,{item:'',kind:'bubble'});render();break;case'unequipOutfitHead':{if(shopPet&&d.pets.some(p=>p.id===shopPet)){delete trial.outfit;delete trial.head;const c1=d.pets.find(p=>p.id===shopPet);if(c1&&c1.outfit)await act('equip',shopPet,{item:'',kind:'outfit'});const c2=d.pets.find(p=>p.id===shopPet);if(c2&&c2.head)await act('equip',shopPet,{item:'',kind:'head'});delete trial.outfit;delete trial.head;syncShopPreviewId();render();}break}
-case'unequip':{if(!['outfit','head','background'].includes(v))break;delete trial[v];syncShopPreviewId();if(!shopPet){render();break}await act('equip',shopPet,{item:'',kind:v});render();break}case'careContinue':if(d.active)return toast('请先结束当前学习');$('modal').close();choice=v;page='focus';render();break;case'feed10':case'train10':await act(a==='feed10'?'feed':'train',v,{amount:10});render();showPet(v);careReact(a==='feed10'?'feed':'train');break;case'rename':openPetNameDialog(v);break;case'bath':case'rest':case'train':case'touch':case'play':case'feed':{await act(a,v,{});render();showPet(v);careReact(a);break}case'choosePlanFile':$('planFile')?.click();break;case'planTemplate':download('每日计划导入模板.md','# 我的每日规划\n\n| 时间 | 任务 |\n| --- | --- |\n| 08:00-09:00 | 起床、洗漱、早餐 |\n| 09:00-10:30 | 学习时段 A：填写具体科目和任务 |\n| 10:30-10:45 | 休息 |\n- [ ] 14:00-15:00 阅读 30 页\n','text/markdown;charset=utf-8');toast('模板已下载，填写后可以重新导入');break;case'planSample':await act('planImport',null,{fileName:'内置示例规划.md',text:planSampleText,date:planDate});render();break;case'importPlanText':{const text=$('planPasteText')?.value.trim();if(!text){toast('请先粘贴计划内容');break}await act('planImport',null,{fileName:'粘贴的计划文本',text,date:planDate});render();break}case'planAddItem':if(!activePlan()){await act('planImport',null,{fileName:'自定义规划_'+planDate+'.md',text:planCustomBlankMd,date:planDate});render()}showPlanItemEditor();break;case'planUseTemplate':{const tpl=PLAN_TEMPLATES.find(t=>t.id===v);if(!tpl)break;const exist=(d.plans||[]).find(p=>p.source===tpl.source);if(exist){if(d.activePlan!==exist.id){await act('planSelect',exist.id);toast('已切换至已有规划「'+exist.title+'」')}else toast('该模版已是当前使用的规划')}else{await act('planImport',null,{fileName:tpl.source,text:tpl.md,date:planDate})}planViewFilter='now';render();break}case'planToggleTplPreview':planTplPreview=planTplPreview===v?'':v;render();break;case'planEditItem':showPlanItemEditor(v);break;case'planTitleEdit':showPlanTitleEditor();break;case'planDeleteItem':if(confirm('删除这项每日安排？历史日期的这项打卡记录也会一并清理。')){await act('planItemDelete',v);render()}break;case'planDateShift':shiftPlanDate(Number(v));render();break;case'planDateToday':planDate=isoDayKey();planViewFilter='now';render();break;case'planDelete':if(confirm('确定删除这份规划吗？')){await act('planDelete',v);render()}break;case'closePlanCelebration':$('planCelebration')?.remove();break;case'goal':await act(a,Math.max(1,Math.min(1440,Math.round(Number($('goal').value)||60))));render();break;case'backup':download('FocusPet-backup.json',JSON.stringify({version:3,data:d},null,2),'application/json');break;case'csv':{const q=x=>'"'+String(x).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';download('学习记录.csv','\ufeff日期,科目,秒数,宠物\n'+d.records.map(r=>[new Date(r.end).toISOString(),r.subject,r.seconds,r.pet].map(q).join(',')).join('\n'),'text/csv');break}case'copyFpid':await copyText(userFpid);break;case'bindWx':openWxBindModal();break;case'refreshWx':await loadWxSocial();toast('已刷新微信好友状态');break;case'clearWxQuery':wxQuery='';render();break;case'rankPeriod':rankPeriod=v;render();break;case'statsFilter':statsFilter=v||'all';statsExpanded=false;render();break;case'statsToggleMore':statsExpanded=!statsExpanded;render();break;case'friendReset':friendQuery='';render();break;case'friendAdd':case'friendAccept':case'friendRemove':await api('friend',{id:v,op:{friendAdd:'request',friendAccept:'accept',friendRemove:'remove'}[a]});toast('好友关系已更新');render();break;case'visit':visitId=v;page='visit';render();break;case'gift':case'water':case'steal':{
+case'unequip':{if(!['outfit','head','background'].includes(v))break;delete trial[v];syncShopPreviewId();if(!shopPet){render();break}await act('equip',shopPet,{item:'',kind:v});render();break}case'careContinue':if(d.active)return toast('请先结束当前学习');$('modal').close();choice=v;page='focus';render();break;case'feed10':case'train10':await act(a==='feed10'?'feed':'train',v,{amount:10});render();showPet(v);careReact(a==='feed10'?'feed':'train');break;case'rename':openPetNameDialog(v);break;case'bath':case'rest':case'train':case'touch':case'play':case'feed':{await act(a,v,{});render();showPet(v);careReact(a);break}case'choosePlanFile':$('planFile')?.click();break;case'planTemplate':download('每日计划导入模板.md','# 我的每日规划\n\n| 时间 | 任务 |\n| --- | --- |\n| 08:00-09:00 | 起床、洗漱、早餐 |\n| 09:00-10:30 | 学习时段 A：填写具体科目和任务 |\n| 10:30-10:45 | 休息 |\n- [ ] 14:00-15:00 阅读 30 页\n','text/markdown;charset=utf-8');toast('模板已下载，填写后可以重新导入');break;case'planSample':await act('planImport',null,{fileName:'内置示例规划.md',text:planSampleText,date:planDate});render();break;case'importPlanText':{const text=$('planPasteText')?.value.trim();if(!text){toast('请先粘贴计划内容');break}await act('planImport',null,{fileName:'粘贴的计划文本',text,date:planDate});render();break}case'planAddItem':if(!activePlan()){await act('planImport',null,{fileName:'自定义规划_'+planDate+'.md',text:planCustomBlankMd,date:planDate});render()}showPlanItemEditor();break;case'planUseTemplate':{const tpl=PLAN_TEMPLATES.find(t=>t.id===v);if(!tpl)break;const exist=(d.plans||[]).find(p=>p.source===tpl.source);if(exist){if(d.activePlan!==exist.id){await act('planSelect',exist.id);toast('已切换至已有规划「'+exist.title+'」')}else toast('该模版已是当前使用的规划')}else{await act('planImport',null,{fileName:tpl.source,text:tpl.md,date:planDate})}planViewFilter='now';render();break}case'planToggleTplPreview':planTplPreview=planTplPreview===v?'':v;render();break;case'planEditItem':showPlanItemEditor(v);break;case'planTitleEdit':showPlanTitleEditor();break;case'planDeleteItem':if(confirm('删除这项每日安排？历史日期的这项打卡记录也会一并清理。')){await act('planItemDelete',v);render()}break;case'planDateShift':shiftPlanDate(Number(v));render();break;case'planDateToday':planDate=isoDayKey();planViewFilter='now';render();break;case'planDelete':if(confirm('确定删除这份规划吗？')){await act('planDelete',v);render()}break;case'closePlanCelebration':$('planCelebration')?.remove();break;case'goal':await act(a,Math.max(1,Math.min(1440,Math.round(Number($('goal').value)||60))));render();break;case'backup':download('FocusPet-backup.json',JSON.stringify({version:3,data:d},null,2),'application/json');break;case'csv':{const q=x=>'"'+String(x).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';download('学习记录.csv','\ufeff日期,科目,秒数,宠物\n'+d.records.map(r=>[new Date(r.end).toISOString(),r.subject,r.seconds,r.pet].map(q).join(',')).join('\n'),'text/csv');break}case'copyFpid':await copyText(userFpid);break;case'refreshWx':await loadWxSocial();toast('已刷新伙伴状态');break;case'clearWxQuery':wxQuery='';render();break;case'rankPeriod':rankPeriod=v;render();break;case'statsFilter':statsFilter=v||'all';statsExpanded=false;render();break;case'statsToggleMore':statsExpanded=!statsExpanded;render();break;case'friendReset':friendQuery='';render();break;case'friendAdd':case'friendAccept':case'friendRemove':await api('friend',{id:v,op:{friendAdd:'request',friendAccept:'accept',friendRemove:'remove'}[a]});toast('好友关系已更新');render();break;case'visit':visitId=v;page='visit';render();break;case'gift':case'water':case'steal':{
     const vid=visitId,pi=Number(v);
     try{
      const x=await api('visit',{id:vid,kind:a,pet:v,plot:pi});
@@ -5281,7 +5336,7 @@ case'fwPreviewItem':{const it=FARMER_ITEM_MAP[v];if(!it)break;fwPreview={...(fwP
 case'fwResetPreview':fwPreview=null;refreshFwSurfaces();break;
 case'farmerEmote':farmerDoEmote(v);if($('modal')?.open&&$('modal').classList.contains('farmer-wardrobe-dialog'))playFwStageEmote(v);break;
 case'buyFarmerItem':{await act('buyFarmer',v);const slot=FARMER_ITEM_MAP[v]?.slot;if(fwPreview&&slot){delete fwPreview[slot];if(!Object.keys(fwPreview).length)fwPreview=null}render();refreshFwSurfaces();playFwStageEmote('confetti');farmerDoEmote('confetti');break}
-case'equipFarmerItem':{await act('equipFarmer',v);const slot=FARMER_ITEM_MAP[v]?.slot;if(fwPreview&&slot){delete fwPreview[slot];if(!Object.keys(fwPreview).length)fwPreview=null}render();refreshFwSurfaces();playFwStageEmote('wave');farmerDoEmote('wave');break}case'cropInfo':openFarmCropPop(Number(v),e.clientX,e.clientY);break;case'speedGrowPlot':{const idx=Number(v),mins=Math.max(1,Number(b.dataset.minutes)||1);await act('speedGrow',idx,{minutes:mins});render();const gNow=d.garden[idx];if(gNow)openFarmCropPop(idx,cropPopPos.x,cropPopPos.y);else closeFarmCropPop();break;}case'expandFarm':await act('expandFarm');render();break;case'farmPetOpen':showPet(v);break;case'farmFollow':farmCam.follow=!farmCam.follow;render();break;case'farmCamReset':farmCamResetView();break;case'sow':if(farmPlot===null){showSeedTip(b);toast('先点击一块空地，再点种子播种');break}if(!CROPS[v]||!seedCanPlant(v)){showSeedTip(b);toast('这份种子暂时不足，可在提示卡中补货');break}hideSeedTip();closeFarmCropPop();closeFarmSeedPop();await act('plant',farmPlot,{crop:v});farmPlot=null;render();break;case'sowInTip':{const tp=Number(b.dataset.plot);if(!CROPS[v]||!Number.isInteger(tp)||tp<0||tp>=(d.garden||[]).length||d.garden[tp]!==null)break;if(!seedCanPlant(v)){showSeedTip(b);break}hideSeedTip();closeFarmCropPop();closeFarmSeedPop();await act('plant',tp,{crop:v});farmPlot=null;render();break;}
+case'equipFarmerItem':{await act('equipFarmer',v);const slot=FARMER_ITEM_MAP[v]?.slot;if(fwPreview&&slot){delete fwPreview[slot];if(!Object.keys(fwPreview).length)fwPreview=null}render();refreshFwSurfaces();playFwStageEmote('wave');farmerDoEmote('wave');break}case'cropInfo':openFarmCropPop(Number(v),e.clientX,e.clientY);break;case'speedGrowPlot':{const idx=Number(v),mins=Math.max(1,Number(b.dataset.minutes)||1);await act('speedGrow',idx,{minutes:mins});render();const gNow=d.garden[idx];if(gNow)openFarmCropPop(idx,cropPopPos.x,cropPopPos.y);else closeFarmCropPop();break;}case'farmHarvestAll':{closeFarmSeedPop();closeFarmCropPop();hideSeedTip();farmPlot=null;await act('harvestAll');render();break}case'farmPlantAll':{closeFarmSeedPop();closeFarmCropPop();hideSeedTip();farmPlot=null;await act('plantAll');render();break}case'farmClearPlot':{const idx=Number(v),g=d.garden&&d.garden[idx];if(!g)break;const key=g.crop||'clover',c=CROPS[key]||CROPS.clover,it=shopItems.find(z=>z.kind==='seed'&&z.crop===key),sp=it?it.price:c.sell*2,rf=c.seeds<=0?0:Math.max(0,Math.min(sp-1,Math.floor(sp*0.3)));if(!confirm('确定铲除第 '+(idx+1)+' 块地的「'+c.name+'」吗？\n铲除后作物不会进入仓库、不可恢复，'+(rf>0?('仅返还 '+rf+' 金币（种子袋买价 '+sp+' 金币）'):'免费作物不返还金币')+'。'))break;closeFarmCropPop();hideSeedTip();farmPlot=null;await act('clearCrop',idx);render();break}case'farmSellAll':{const items=Object.keys(CROPS).filter(k=>(d.barn||{})[k]>0),sum=items.reduce((a,k)=>a+cropPrice(k)*d.barn[k],0),cnt=items.reduce((a,k)=>a+d.barn[k],0);if(!items.length){toast('仓库里还没有可出售的作物');break}if(!confirm('确定把仓库里全部 '+cnt+' 份作物一次卖出，获得 '+sum+' 金币吗？'))break;await act('sellAll');render();break}case'expandFarm':await act('expandFarm');render();break;case'farmPetOpen':showPet(v);break;case'farmFollow':farmCam.follow=!farmCam.follow;render();break;case'farmCamReset':farmCamResetView();break;case'sow':if(farmPlot===null){showSeedTip(b);toast('先点击一块空地，再点种子播种');break}if(!CROPS[v]||!seedCanPlant(v)){showSeedTip(b);toast('这份种子暂时不足，可在提示卡中补货');break}hideSeedTip();closeFarmCropPop();closeFarmSeedPop();await act('plant',farmPlot,{crop:v});farmPlot=null;render();break;case'sowInTip':{const tp=Number(b.dataset.plot);if(!CROPS[v]||!Number.isInteger(tp)||tp<0||tp>=(d.garden||[]).length||d.garden[tp]!==null)break;if(!seedCanPlant(v)){showSeedTip(b);break}hideSeedTip();closeFarmCropPop();closeFarmSeedPop();await act('plant',tp,{crop:v});farmPlot=null;render();break;}
 case'seedBuyOpen':{seedTipCursor=null;showSeedTip(b);break}
 case'seedBuyOnly':{const item=shopItems.find(z=>z.kind==='seed'&&z.crop===v);if(!item)break;await act('buy',null,{item:item.id});refreshSeedSurfaces(v);const next=document.querySelector(`#farmSeedPop [data-seed-tip="${v}"]`)||document.querySelector(`.seed-btn[data-seed-tip="${v}"]`);if(next)showSeedTip(next);break}
 case'seedBuyPlant':{const item=shopItems.find(z=>z.kind==='seed'&&z.crop===v),tipPlot=b.dataset.plot===''?null:Number(b.dataset.plot),target=tipPlot===null?farmPlot:tipPlot;if(!item)break;if(!isAdmin()&&d.coins<item.price)return toast(`金币不足，还差 ${item.price-d.coins} 金币`);if(target===null||target===undefined||d.garden[target]!==null){await act('buy',null,{item:item.id});refreshSeedSurfaces(v);const next=document.querySelector(`#farmSeedPop [data-seed-tip="${v}"]`)||document.querySelector(`.seed-btn[data-seed-tip="${v}"]`);if(next)showSeedTip(next);break}await act('buy',null,{item:item.id});farmPlot=target;hideSeedTip();closeFarmSeedPop();await act('plant',target,{crop:v});farmPlot=null;render();break}case'sell':await act('sell',v,{amount:b.dataset.amount==='all'?'all':Math.max(1,Number(b.dataset.amount)||1)});render();break;case'plant':await act(a,Number(v),{crop:($('crop'+v)||{}).value||'clover'});render();break;case'harvest':{const hIdx=Number(v),hCrop=d.garden[hIdx]?.crop||'clover',hQty=Math.max(1,2-(d.garden[hIdx]?.stolen||0));farmPlot=null;closeFarmSeedPop();closeFarmCropPop();hideSeedTip();await act('harvest',hIdx);render();playHarvestFx(hIdx,hCrop,hQty);break;}case'journalFilter':journalFilter=v;render();break;case'journalTagFilter':journalTag=v;if(page==='profile'){journalFilter='all';journalDayFilter='';page='journal';window.scrollTo(0,0)}render();break;case'journalDayFilter':journalDayFilter=v;render();break;case'journalRefresh':await loadJournal();break;case'journalMore':await loadJournal(true);break;case'journalMood':journalMood=v;document.querySelectorAll('.j-mood').forEach(x=>x.classList.toggle('selected',x.dataset.value===v));break;case'journalTagPick':if(journalTags.includes(v))journalTags=journalTags.filter(t=>t!==v);else if(journalTags.length>=3)toast('一篇记录最多选 3 个话题');else journalTags.push(v);document.querySelectorAll('.j-tagpick').forEach(x=>x.classList.toggle('selected',journalTags.includes(x.dataset.value)));break;case'journalPrompt':{const inp=$('journalText');if(inp){if(inp.value.trim())toast('顺着现在的思路接着写就好');else{inp.value=J_PROMPTS[Math.floor(Math.random()*J_PROMPTS.length)];journalDraft=inp.value;journalDirty=true;if($('jCount'))$('jCount').textContent=String(inp.value.length);inp.focus()}}break}case'journalBackToday':journalEditDay='';journalDirty=false;{const m=journalMeta?.myToday;journalDraft=m?m.content:'';journalMood=m?.mood||'充实';journalTags=m?[...m.tags]:[]}$('jComposerBox').innerHTML=journalComposerInner();break;case'journalBackComposer':if(journalDayFilter){journalDayFilter='';render()}$('journalText')?.focus();$('jComposerBox')?.scrollIntoView({behavior:'smooth',block:'start'});break;case'journalPublish':{const txt=($('journalText')?.value||'').trim();if(!txt){toast('先写一小段今天的心得吧');$('journalText')?.focus();break}const x=await api('journal',{op:'publish',day:journalEditDay||undefined,content:txt,mood:journalMood,tags:journalTags});journalDraft='';journalDirty=false;journalMood='充实';journalTags=[];journalEditDay='';journalHydrated=true;journalFilter='all';journalDayFilter='';journalTag='';if(x.post?.day===isoDayKey())journalTodayDone=true;toast(x.message);render();break}case'journalEdit':{const p=findJPost(v);if(!p)break;journalEditDay=p.day===isoDayKey()?'':p.day;journalDraft=p.content;journalMood=p.mood||'充实';journalTags=[...(p.tags||[])];journalDirty=true;if(page!=='journal'){journalFilter='all';journalTag='';journalDayFilter='';page='journal';render();window.scrollTo(0,0);setTimeout(()=>{$('journalText')?.focus();$('jComposerBox')?.scrollIntoView({behavior:'smooth',block:'start'})},400);break}render();$('journalText')?.focus();$('jComposerBox')?.scrollIntoView({behavior:'smooth',block:'start'});break}case'journalDelete':if(confirm('确定删除这篇记录吗？下面的点赞和评论也会一起删除。')){const x=await api('journal',{op:'delete',id:v});toast(x.message);render()}break;case'journalLike':{const r=await api('journal',{op:'like',id:v});document.querySelectorAll(`.j-like[data-value="${v}"]`).forEach(btn=>{btn.classList.toggle('liked',r.liked);btn.setAttribute('aria-pressed',String(r.liked));btn.querySelector('.j-heart').textContent=r.liked?'♥':'♡';btn.querySelector('b').textContent=r.likeCount;btn.querySelector('.j-like-word').textContent=r.liked?'已赞':'点赞';if(r.liked){btn.classList.remove('pop');void btn.offsetWidth;btn.classList.add('pop')}});const p=findJPost(v);if(p){if(profileData?.rows&&p.liked!==r.liked&&page==='profile'&&p.uid===profileData.profile.id){profileData.stats.likeTotal+=r.liked?1:-1;if($('hpStatLikes'))$('hpStatLikes').textContent=profileData.stats.likeTotal}p.liked=r.liked;p.likeCount=r.likeCount}break}case'journalFocusInput':{const inp=$('jin-'+v);if(inp){inp.focus();inp.scrollIntoView({behavior:'smooth',block:'center'})}break}case'journalCommentSend':await sendJournalComment(v);break;case'journalDelComment':{const [pid,cid]=String(v).split('|'),r=await api('journal',{op:'delComment',id:pid,cid}),p=findJPost(pid);if(p){p.comments=r.comments;p.commentCount=r.commentCount}const box=$('jc-'+pid);if(box)box.innerHTML=journalCommentsInner(p||{id:pid,mine:profileData?.isMe||false,comments:r.comments});const cb=document.querySelector(`.j-cbtn[data-value="${pid}"] b`);if(cb)cb.textContent=r.commentCount;break}case'avatarUploadBtn':$('avatarFile')?.click();break;case'avatarPreset':await act('profileUpdate',{avatar:'pet:'+Number(v)});header();if($('modal').open)showProfile();if(page==='profile')await loadProfilePage();else if(page==='journal')loadJournal();break;case'avatarDefault':await act('profileUpdate',{avatar:''});header();if($('modal').open)showProfile();if(page==='profile')await loadProfilePage();else if(page==='journal')loadJournal();break;case'bioSave':{const val=($('bioInput')?.value||'').trim();if(val.length>60){toast('个性签名最多 60 字');break}await act('profileUpdate',{bio:val});if(page==='profile')await loadProfilePage();break}case'bubbleSkinPick':await act('profileUpdate',{bubbleSkin:v});applyBubbleSkin();render();showBubbleStudio();break;case'bubbleMixToggle':await act('profileUpdate',{bubbleMix:d.bubbleMix===false});showBubbleStudio();break;case'bubbleRangeSet':if(v!=='full'&&v!=='top')break;d.bubbleRange=v;applyBubbleRange();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();else if(page==='settings')render();await act('profileUpdate',{bubbleRange:v});applyBubbleRange();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();break;case'bubbleDensitySet':if(!BUBBLE_DENSITY_CONF[v])break;await savePrefs({bubbleDensity:v});applyBubbleDensity();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();else if(page==='settings')render();break;
@@ -7327,3 +7382,471 @@ document.addEventListener('click',e=>{
  if(!b)return;
  requestAnimationFrame(()=>drawStaticThumbs(document));
 });
+
+/* ---------- Task 45/46 UI 模块：社交标签、农场学习生长时钟、系统提醒、周总结 ---------- */
+const T46_NOTICE_KIND={update:{label:'功能更新',cls:'update'},adopt:{label:'采纳通知',cls:'adopt'},reward:{label:'奖励到账',cls:'reward'},weekly:{label:'每周总结',cls:'weekly'}};
+let t46FarmClockRef=null,t46FarmClockAt=0;
+let t46NoticePollUser=null,t46NoticePollTimer=0,t46NoticeFirstTimer=0,t46NoticeInFlight=false,t46NoticeBaseDone=false,t46NoticeMaxCreatedSeen=0;
+const t46NoticePopped=new Set();
+let t46NoticeToastTimer=0,t46PublishBusy=false,t46NoticeActionBusy=false;
+
+function socialTagsHtml(r,cls){
+ const z=String((r&&r.zodiac)||'').trim(),m=String((r&&r.mbti)||'').trim();
+ if(!z&&!m)return '';
+ return `<div class="t46-tag-row ${esc(cls||'')}">${z?`<span class="t46-chip t46-chip-z" title="星座：${esc(z)}">${esc(z)}</span>`:''}${m?`<span class="t46-chip t46-chip-m" title="MBTI：${esc(m)}">${esc(m)}</span>`:''}</div>`;
+}
+
+function farmClientClockTick(nowMs){
+ if(!d||!Array.isArray(d.garden))return;
+ if(d!==t46FarmClockRef||!t46FarmClockAt){t46FarmClockRef=d;t46FarmClockAt=nowMs;return}
+ const dt=nowMs-t46FarmClockAt,last=t46FarmClockAt;
+ t46FarmClockAt=nowMs;
+ if(dt<=0||(d.active&&d.active.started))return;
+ for(const g of d.garden){
+  if(g&&Number(g.readyAt)>last){g.plantedAt=Number(g.plantedAt||0)+dt;g.readyAt=Number(g.readyAt)+dt}
+ }
+}
+
+function syncFarmGrowPill(){
+ const topBtn=$('noticeTopBtn');
+ if(topBtn){const hide=!user||!d||!!($('app')&&$('app').hidden);if(topBtn.hidden!==hide)topBtn.hidden=hide}
+ if(!d)return;
+ const nowMs=Date.now()+serverOffset,growing=!!(d.active&&d.active.started);
+ const pill=$('farmGrowPill');
+ if(pill){
+  const txt=growing?'专注进行中 · 作物正在生长':'未在专注学习 · 作物生长已暂停（进度保留）';
+  pill.classList.toggle('on',growing);
+  if(pill.textContent!==txt)pill.textContent=txt;
+ }
+ if(page==='farm'&&Array.isArray(d.garden)){
+  const readyN=d.garden.filter(g=>g&&g.readyAt<=nowMs).length,emptyN=d.garden.filter(g=>!g).length;
+  const hb=$('farmHarvestAllBtn');if(hb){const t=`一键收获（成熟 ${readyN}）`;if(hb.textContent!==t)hb.textContent=t}
+  const pb=$('farmPlantAllBtn');if(pb){const t=`一键播种（空地 ${emptyN}）`;if(pb.textContent!==t)pb.textContent=t}
+ }
+ const pop=$('farmCropPop');
+ if(pop&&page==='farm'&&Array.isArray(d.garden)){
+  const idx=Number(pop.dataset.plot),g=d.garden[idx];
+  if(g){
+   const isReady=g.readyAt<=nowMs,prevReady=pop.dataset.ready==='1';
+   if(isReady!==prevReady){
+    pop.dataset.ready=isReady?'1':'0';
+    pop.innerHTML=cropPopBodyHtml(idx);
+   }else{
+    const pct=Math.max(0,Math.min(100,Math.round((nowMs-g.plantedAt)/Math.max(1,g.readyAt-g.plantedAt)*100)));
+    const bar=$('cropPopBarFill');if(bar)bar.style.width=pct+'%';
+    const pt=$('cropPopPctTxt');if(pt){const t=pct+'%';if(pt.textContent!==t)pt.textContent=t}
+    const st=$('cropPopGrowState');if(st){const t=growing?'专注中 · 正在生长':'未在学习 · 生长已暂停';if(st.textContent!==t)st.textContent=t;st.className=growing?'t46-grow-on':'t46-grow-paused'}
+    const rm=$('cropPopRemMin');if(rm){const remMin=Math.max(1,Math.ceil((g.readyAt-nowMs)/60000)),t='约 '+remMin+' 分钟';if(rm.textContent!==t)rm.textContent=t}
+    const stg=$('cropPopStageTxt');if(stg){const pct2=Math.max(0,Math.min(1,(nowMs-g.plantedAt)/Math.max(1,g.readyAt-g.plantedAt))),t='第 '+(idx+1)+' 块地 · '+(growing?(pct2<.2?'刚播种':pct2<.5?'发芽了':'专注生长中'):'生长已暂停');if(stg.textContent!==t)stg.textContent=t}
+   }
+  }
+ }
+}
+
+function t46FmtHm(sec){
+ const s=Math.max(0,Math.floor(Number(sec)||0));
+ if(s<60)return '不足 1 分钟';
+ const m=Math.floor(s/60),h=Math.floor(m/60);
+ return h?(h+' 小时 '+(m%60)+' 分钟'):(m+' 分钟');
+}
+function t46FmtTs(ts){
+ const dt=new Date(Number(ts)||0);if(isNaN(dt.getTime()))return '';
+ const p=n=>String(n).padStart(2,'0');
+ return dt.getFullYear()+'-'+p(dt.getMonth()+1)+'-'+p(dt.getDate())+' '+p(dt.getHours())+':'+p(dt.getMinutes());
+}
+
+function ensureT46Ui(){
+ if(!$('t46Style')){
+  const st=document.createElement('style');st.id='t46Style';
+  st.textContent=`
+.t46-tag-row{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;align-items:center}
+.t46-tag-row.t46-left{justify-content:flex-start}
+.t46-tag-row.t46-pod-tags{justify-content:center;margin:4px 0 2px}
+.t46-chip{display:inline-flex;align-items:center;line-height:1.4;font-size:11px;font-weight:700;padding:1px 7px;border-radius:6px;border:1.5px solid #232848;white-space:nowrap}
+.t46-chip-z{background:#e3f1fd;color:#1f4f9e;border-color:#9cc8f0}
+.t46-chip-m{background:#3f7fd9;color:#ffffff;border-color:#232848}
+html[data-ui-theme] .t46-chip-z{background:var(--ut-ice)!important;color:var(--ut-ink)!important;border-color:var(--ut-line)!important}
+html[data-ui-theme] .t46-chip-m{background:var(--ut-accent)!important;color:var(--ut-on-accent)!important;border-color:var(--ut-frame)!important}
+
+.t46-notice-btn{position:relative;width:38px;height:38px;padding:0;display:inline-flex;align-items:center;justify-content:center;background:#ffffff;color:#1f4f9e;border:2px solid #232848;border-radius:10px;box-shadow:2px 2px 0 #232848;cursor:pointer;flex:none}
+.t46-notice-btn:hover{background:#eef6ff}
+.t46-notice-btn:active{transform:translate(1px,1px);box-shadow:1px 1px 0 #232848}
+.t46-notice-btn[hidden],.t46-notice-badge[hidden]{display:none!important}
+.t46-notice-badge{position:absolute;top:-7px;right:-7px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#3f7fd9;color:#ffffff;border:2px solid #ffffff;font-size:10.5px;font-weight:800;line-height:14px;text-align:center;box-sizing:content-box;pointer-events:none}
+html[data-ui-theme] .t46-notice-btn{border-color:var(--ut-frame)!important;box-shadow:2px 2px 0 var(--ut-frame)!important;color:var(--ut-ink)!important}
+html[data-ui-theme] .t46-notice-btn:hover{background:var(--ut-ice)!important}
+html[data-ui-theme] .t46-notice-badge{background:var(--ut-accent)!important;color:var(--ut-on-accent)!important}
+
+.t46-farm-toolbar{margin:12px 0 14px;padding:12px 14px!important;background:#ffffff!important;background-image:none!important;border:2.5px solid #232848!important;border-radius:14px!important;box-shadow:4px 4px 0 #dbe9fb!important;display:flex;flex-direction:column;gap:10px}
+html[data-ui-theme] .t46-farm-toolbar{border-color:var(--ut-frame)!important;box-shadow:4px 4px 0 var(--ut-line)!important;background:#ffffff!important}
+.t46-farm-toolbar-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.t46-farm-grow-pill{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;background:#eef6ff;color:#1f4f9e;border:1.5px solid #b9d8f5;font-size:12px;font-weight:700}
+.t46-farm-grow-pill::before{content:'';width:8px;height:8px;border-radius:2px;background:#7a88a8}
+.t46-farm-grow-pill.on{background:#3f7fd9;color:#ffffff;border-color:#232848}
+.t46-farm-grow-pill.on::before{background:#ffffff}
+html[data-ui-theme] .t46-farm-grow-pill{background:var(--ut-ice)!important;color:var(--ut-ink)!important;border-color:var(--ut-line)!important}
+html[data-ui-theme] .t46-farm-grow-pill.on{background:var(--ut-accent)!important;color:var(--ut-on-accent)!important;border-color:var(--ut-frame)!important}
+.t46-farm-batch-btns{display:flex;flex-wrap:wrap;gap:8px}
+.t46-batch-btn{font-size:13px!important;padding:7px 13px!important;border-radius:10px!important}
+.t46-seed-stock{color:#5b6b8c;font-size:12px}
+html[data-ui-theme] .t46-seed-stock{color:var(--ut-ink)!important;opacity:.85}
+
+.t46-barn-head-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.t46-sell-all-btn{font-size:12.5px!important;padding:6px 12px!important;border-radius:9px!important}
+.barn-tip small{display:block;margin-top:4px;color:#5b6b8c;font-size:11.5px}
+.t46-clear-row{margin-top:8px;padding-top:8px;border-top:1.5px dashed #cfe4fb;display:flex;flex-direction:column;gap:4px}
+.t46-clear-btn{width:100%;padding:5px 8px;border-radius:8px;border:1.5px solid #b9d8f5;background:#eef6ff;color:#1f4f9e;font-size:11.5px;font-weight:700;cursor:pointer;box-shadow:none}
+.t46-clear-btn:hover{background:#dbe9fb}
+.t46-clear-row small{font-size:10.5px;color:#5b6b8c;line-height:1.4}
+.t46-grow-on{color:#1f4f9e!important}
+.t46-grow-paused{color:#5b6b8c!important}
+html[data-ui-theme] .t46-clear-btn{background:var(--ut-ice)!important;color:var(--ut-ink)!important;border-color:var(--ut-line)!important}
+html[data-ui-theme] .t46-clear-row{border-top-color:var(--ut-line)!important}
+
+.t46-dialog{background:#ffffff!important;background-image:none!important;color:#232848!important;border:2.5px solid #232848;border-radius:16px;padding:0;width:min(680px,calc(100vw - 32px));max-height:86vh;overflow:auto;box-shadow:6px 6px 0 #232848;outline:none}
+.t46-dialog::backdrop{background:rgba(25,36,72,.36)}
+.t46-dialog.t46-np-dialog{width:min(540px,calc(100vw - 32px))}
+html[data-ui-theme] .t46-dialog{border-color:var(--ut-frame)!important;box-shadow:6px 6px 0 var(--ut-frame)!important}
+.t46-d-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px 12px;border-bottom:2px solid #e3f1fd;background:#ffffff}
+html[data-ui-theme] .t46-d-head{border-bottom-color:var(--ut-line)}
+.t46-d-head h3{margin:0;font-size:18px;color:#232848}
+.t46-d-head p{margin:4px 0 0;font-size:12.5px;color:#5b6b8c}
+.t46-d-head-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}
+.t46-x-btn{width:30px;height:30px;padding:0;border-radius:8px;border:2px solid #232848;background:#ffffff;color:#232848;font-size:18px;line-height:1;cursor:pointer;box-shadow:2px 2px 0 #dbe9fb}
+.t46-x-btn:hover{background:#eef6ff}
+html[data-ui-theme] .t46-x-btn{border-color:var(--ut-frame)!important;box-shadow:2px 2px 0 var(--ut-line)!important}
+.t46-sm-btn{padding:6px 11px;border-radius:9px;border:1.5px solid #3f7fd9;background:#ffffff;color:#1f4f9e;font-size:12px;font-weight:700;cursor:pointer;box-shadow:none}
+.t46-sm-btn:hover{background:#eef6ff}
+.t46-sm-btn.primary{background:#3f7fd9;color:#ffffff;border-color:#232848}
+.t46-sm-btn.primary:hover{background:#2b5fb3}
+.t46-sm-btn:disabled{opacity:.6;cursor:default}
+html[data-ui-theme] .t46-sm-btn{border-color:var(--ut-accent)!important;color:var(--ut-ink)!important}
+html[data-ui-theme] .t46-sm-btn:hover{background:var(--ut-ice)!important}
+html[data-ui-theme] .t46-sm-btn.primary{background:var(--ut-accent)!important;color:var(--ut-on-accent)!important;border-color:var(--ut-frame)!important}
+.t46-d-body{padding:14px 18px 16px;background:#ffffff}
+.t46-fb-alert{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-radius:10px;background:#eef6ff;border:1.5px solid #b9d8f5;margin-bottom:12px;font-size:12.5px;color:#1f4f9e;font-weight:700}
+html[data-ui-theme] .t46-fb-alert{background:var(--ut-ice)!important;border-color:var(--ut-line)!important;color:var(--ut-ink)!important}
+.t46-n-list{display:flex;flex-direction:column;gap:10px;max-height:52vh;overflow:auto;padding-right:2px}
+.t46-n-row{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border-radius:12px;border:1.5px solid #dbe9fb;background:#ffffff}
+.t46-n-row.unread{border-color:#3f7fd9}
+html[data-ui-theme] .t46-n-row{border-color:var(--ut-line)!important;background:#ffffff!important}
+html[data-ui-theme] .t46-n-row.unread{border-color:var(--ut-accent)!important}
+.t46-n-dot{width:8px;height:8px;border-radius:50%;margin-top:7px;flex:none;background:transparent}
+.t46-n-row.unread .t46-n-dot{background:#3f7fd9}
+html[data-ui-theme] .t46-n-row.unread .t46-n-dot{background:var(--ut-accent)!important}
+.t46-n-main{flex:1;min-width:0}
+.t46-n-top{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.t46-n-top b{font-size:13.5px;color:#232848}
+.t46-n-top time{font-size:11.5px;color:#7a88a8;margin-left:auto}
+.t46-kind-chip{display:inline-block;padding:1px 7px;border-radius:6px;font-size:10.5px;font-weight:800;border:1.5px solid #3f7fd9;line-height:1.5}
+.t46-kind-update{background:#3f7fd9;color:#ffffff;border-color:#232848}
+.t46-kind-adopt{background:#e3f1fd;color:#1f4f9e;border-color:#9cc8f0}
+.t46-kind-reward{background:#ffffff;color:#1f4f9e;border-color:#3f7fd9}
+.t46-kind-weekly{background:#232848;color:#ffffff;border-color:#232848}
+html[data-ui-theme] .t46-kind-update{background:var(--ut-accent)!important;color:var(--ut-on-accent)!important;border-color:var(--ut-frame)!important}
+html[data-ui-theme] .t46-kind-adopt{background:var(--ut-ice)!important;color:var(--ut-ink)!important;border-color:var(--ut-line)!important}
+html[data-ui-theme] .t46-kind-reward{background:#ffffff!important;color:var(--ut-ink)!important;border-color:var(--ut-accent)!important}
+html[data-ui-theme] .t46-kind-weekly{background:var(--ut-navy,var(--ut-frame))!important;color:#ffffff!important;border-color:var(--ut-frame)!important}
+.t46-n-text{margin:7px 0 0;font-size:12.5px;line-height:1.65;color:#333a5e;white-space:pre-line;word-break:break-word}
+.t46-n-foot{margin-top:7px;display:flex;justify-content:flex-end}
+.t46-text-btn{border:none;background:none;color:#3f7fd9;font-size:11.5px;font-weight:700;cursor:pointer;padding:2px 4px;text-decoration:underline}
+.t46-n-empty{padding:28px 12px;text-align:center;color:#7a88a8;font-size:13px}
+.t46-n-note{margin-top:12px;padding:10px 12px;border-radius:10px;background:#f6faff;border:1px solid #e3f1fd;font-size:11.5px;line-height:1.65;color:#5b6b8c}
+html[data-ui-theme] .t46-n-note{background:#ffffff!important;border-color:var(--ut-line)!important;color:var(--ut-ink)!important}
+
+.t46-np-form{display:flex;flex-direction:column;gap:12px;padding:14px 18px 16px}
+.t46-np-form label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:#232848}
+.t46-np-form input[type=text],.t46-np-form textarea{width:100%;box-sizing:border-box;border:1.5px solid #b9d8f5;border-radius:10px;padding:8px 10px;font:inherit;font-size:13px;font-weight:400;color:#232848;background:#ffffff}
+.t46-np-form textarea{resize:vertical;line-height:1.6}
+.t46-np-hint{font-size:12px;color:#5b6b8c;background:#eef6ff;border:1px solid #dbe9fb;padding:8px 10px;border-radius:9px;line-height:1.6}
+.t46-np-err{color:#c43b4b;font-size:12px;min-height:16px;font-weight:700}
+.t46-np-actions{display:flex;justify-content:flex-end;gap:8px}
+
+#noticeToastCard{position:fixed;top:76px;right:18px;z-index:1200;width:min(340px,calc(100vw - 32px));background:#ffffff;border:2px solid #232848;border-radius:14px;box-shadow:4px 4px 0 #232848;padding:12px 13px;box-sizing:border-box}
+#noticeToastCard[hidden]{display:none!important}
+html[data-ui-theme] #noticeToastCard{border-color:var(--ut-frame)!important;box-shadow:4px 4px 0 var(--ut-frame)!important}
+.t46-nt-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.t46-nt-x{border:none;background:none;font-size:17px;line-height:1;color:#7a88a8;cursor:pointer;padding:0 2px}
+.t46-nt-title{margin:7px 0 4px;font-size:14px;font-weight:800;color:#232848}
+.t46-nt-sum{margin:0;font-size:12px;color:#5b6b8c;line-height:1.6;word-break:break-word}
+.t46-nt-btns{display:flex;gap:8px;margin-top:10px;justify-content:flex-end}
+.t46-dialog input:focus,.t46-dialog textarea:focus,.t46-dialog button:focus-visible{outline:2px solid #3f7fd9!important;outline-offset:1px}
+.t46-dialog input:focus,.t46-dialog textarea:focus{border-color:#3f7fd9!important;background:#ffffff!important}
+html[data-ui-theme] .t46-dialog input:focus,html[data-ui-theme] .t46-dialog textarea:focus{border-color:var(--ut-accent)!important}
+html[data-ui-theme] .t46-dialog input:focus-visible,html[data-ui-theme] .t46-dialog textarea:focus-visible,html[data-ui-theme] .t46-dialog button:focus-visible{outline-color:var(--ut-accent)!important}
+
+#weeklySummaryBox:empty{display:none}
+#weeklySummaryBox{margin-bottom:14px}
+.t46-week-card{margin-top:0!important;padding:16px 18px!important;background:#ffffff!important;background-image:none!important;border:2.5px solid #232848!important;border-radius:16px!important;box-shadow:4px 4px 0 #dbe9fb!important}
+html[data-ui-theme] .t46-week-card{border-color:var(--ut-frame)!important;box-shadow:4px 4px 0 var(--ut-line)!important;background:#ffffff!important}
+.t46-week-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.t46-week-head h3{margin:0;font-size:16px;color:#232848;display:flex;align-items:center;gap:8px}
+.t46-week-head h3::before{content:'';width:10px;height:10px;background:#3f7fd9;border:2px solid #232848;border-radius:3px;display:inline-block}
+html[data-ui-theme] .t46-week-head h3::before{background:var(--ut-accent)!important;border-color:var(--ut-frame)!important}
+.t46-week-rule{font-size:12px;color:#1f4f9e;font-weight:700;background:#eef6ff;border:1px solid #cfe4fb;padding:3px 10px;border-radius:999px}
+html[data-ui-theme] .t46-week-rule{background:var(--ut-ice)!important;color:var(--ut-ink)!important;border-color:var(--ut-line)!important}
+.t46-week-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.t46-w-col{border:1.5px solid #dbe9fb;border-radius:12px;padding:11px 12px;background:#ffffff}
+html[data-ui-theme] .t46-w-col{border-color:var(--ut-line)!important;background:#ffffff!important}
+.t46-w-col-t{font-size:13px;font-weight:800;color:#1f4f9e;margin-bottom:7px}
+html[data-ui-theme] .t46-w-col-t{color:var(--ut-ink)!important}
+.t46-w-kv{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;font-size:12.5px;color:#333a5e;padding:3px 0}
+.t46-w-kv b{color:#232848}
+.t46-w-top{margin:7px 0 0;padding:7px 0 0;border-top:1px dashed #dbe9fb;list-style:none;font-size:12px;display:flex;flex-direction:column;gap:4px}
+.t46-w-top li{display:flex;justify-content:space-between;gap:8px;color:#333a5e}
+.t46-w-prize{display:inline-block;margin-top:5px;font-size:11px;font-weight:800;padding:2px 8px;border-radius:6px;background:#e3f1fd;color:#1f4f9e;border:1px solid #9cc8f0}
+html[data-ui-theme] .t46-w-prize{background:var(--ut-ice)!important;color:var(--ut-ink)!important;border-color:var(--ut-line)!important}
+.t46-w-foot{margin-top:10px;font-size:11.5px;color:#7a88a8}
+@media(max-width:760px){.t46-week-cols{grid-template-columns:1fr}.t46-farm-toolbar-top{flex-direction:column;align-items:flex-start}.t46-d-head{flex-direction:column}}
+.intro-cards.t46-odd-last>.intro-card:last-child:nth-child(odd){grid-column:1/-1}
+a.intro-link-pill.t46-mail-link{text-decoration:none;display:inline-flex;align-items:center}
+
+#farmCropPop{background:#ffffff!important;background-image:none!important;color:#232848}
+#farmCropPop .crop-pop-head svg{background:#eef6ff;border-color:#b9d8f5}
+#farmCropPop .crop-pop-head small{color:#5b6b8c}
+#farmCropPop .crop-pop-bar{background:#eef6ff}
+#farmCropPop .crop-pop-bar i{background:#9ec8f7}
+#farmCropPop .crop-pop-bar span{color:#232848}
+#farmCropPop .crop-pop-boost-label{color:#232848}
+#farmCropPop .crop-boost-step{background:#eef6ff;color:#232848}
+#farmCropPop .crop-boost-step b{color:#1f4f9e}
+#farmCropPop .crop-boost-now{background:#1f4f9e;color:#ffffff}
+#farmCropPop .crop-boost-now b{color:#ffffff}
+#farmCropPop .crop-boost-step:hover{background:#dbe9fb}
+#farmCropPop .crop-boost-now:hover{background:#173d7c}
+.farm-seed-pop .farm-seed-close,#farmCropPop .farm-seed-close{background:#ffffff;color:#1f4f9e;border-color:#b9d8f5}
+.farm-seed-pop .farm-seed-close:hover,#farmCropPop .farm-seed-close:hover{background:#e3f1fd;color:#1f4f9e}
+body .farm-plot.crop-pop-open .soil{outline-color:#3f7fd9}
+html[data-ui-theme] #farmCropPop .crop-pop-head svg{background:var(--ut-ice)!important;border-color:var(--ut-line)!important}
+html[data-ui-theme] #farmCropPop .crop-pop-bar{background:var(--ut-ice)!important}
+html[data-ui-theme] #farmCropPop .crop-pop-bar i{background:var(--ut-soft)!important}
+html[data-ui-theme] #farmCropPop .crop-boost-step{background:var(--ut-ice)!important;color:var(--ut-ink)!important}
+html[data-ui-theme] #farmCropPop .crop-boost-step b{color:var(--ut-ink)!important}
+html[data-ui-theme] #farmCropPop .crop-boost-now{background:var(--ut-deep)!important;color:var(--ut-on-accent)!important}
+html[data-ui-theme] #farmCropPop .crop-boost-now b{color:var(--ut-on-accent)!important}
+html[data-ui-theme] .farm-seed-pop .farm-seed-close,html[data-ui-theme] #farmCropPop .farm-seed-close{background:var(--ut-ice)!important;color:var(--ut-ink)!important;border-color:var(--ut-line)!important}
+html[data-ui-theme] .farm-seed-pop .farm-seed-close:hover,html[data-ui-theme] #farmCropPop .farm-seed-close:hover{background:var(--ut-ice2)!important}
+html[data-ui-theme] #farmCropPop .crop-boost-step:hover{background:var(--ut-ice2)!important}
+html[data-ui-theme] #farmCropPop .crop-boost-now:hover{background:var(--ut-deep)!important;color:var(--ut-on-accent)!important}
+html[data-ui-theme] body .farm-plot.crop-pop-open .soil{outline-color:var(--ut-accent)!important}
+
+.friends-page .fr-wx-card,.friends-page .fr-friend-card{background-color:#ffffff;background-image:none}
+.friends-page .fr-wx-card.st-focus{background-color:#ffffff;background-image:linear-gradient(180deg,#eef6ff 0%,#ffffff 62%)}
+.friends-page .fr-wx-card.st-focus::before{background:#3f7fd9}
+.friends-page .fr-mini-stats{background:#f2f7fd}
+.friends-page .fr-mini-stats i{background:#dbe9fb}
+.friends-page .fr-mini-stats span{color:#5b6b8c}
+.friends-page .fr-mini-stats small{color:#7a88a8}
+.friends-page .fr-id-row .id-chip{background:#eef6ff;color:#4a5578}
+.friends-page .fr-st-badge{background:#eef6ff;color:#5b6b8c}
+.friends-page .fr-st-badge.focus{background:#e3f1fd;color:#1f4f9e}
+.friends-page .fr-wx-card .wx-badge.focus{background:#e3f1fd;color:#1f4f9e}
+.friends-page .fr-rel-tag.sent{background:#e3f1fd;color:#1f4f9e}
+.friends-page .fr-hint-chip{background:#e3f1fd;border-color:#9cc8f0;color:#1f4f9e}
+html[data-ui-theme] .friends-page .fr-wx-card.st-focus::before{background:var(--ut-accent)!important}
+html[data-ui-theme] .friends-page .fr-wx-card .wx-badge.focus{background:var(--ut-ice)!important;color:var(--ut-ink)!important}
+html[data-ui-theme] .friends-page .fr-st-badge.focus{background:var(--ut-ice)!important;color:var(--ut-ink)!important}
+.friends-page .fr-fpid-bar{background:#f7fbff;border-color:#b9d8f5}
+.friends-page .fr-fpid-bar .fpid-label{color:#4a5878}
+.friends-page .fr-fpid-bar .fr-fpid-main b{background:#eef6ff;color:#1f4f9e;border-color:#b9d8f5}
+.friends-page .fr-fpid-bar .fr-fpid-note{color:#5b6b8c}
+.friends-page .fr-btn-reset{background-color:#ffffff;color:#1f4f9e;border-color:#3f7fd9}
+.friends-page .fr-btn-ghost{background:#ffffff;color:#4a5878;border-color:#b9d8f5}
+.friends-page .fr-btn-ghost:hover{background:#eef6ff;color:#1f4f9e;border-color:#3f7fd9}
+html[data-ui-theme] .friends-page .fr-fpid-bar{background:var(--ut-ice)!important;border-color:var(--ut-line)!important}
+html[data-ui-theme] .friends-page .fr-fpid-bar .fr-fpid-main b{background:var(--ut-ice2)!important;color:var(--ut-ink)!important;border-color:var(--ut-line)!important}
+html[data-ui-theme] .friends-page .fr-btn-reset{background-color:var(--ut-ice)!important;color:var(--ut-ink)!important;border-color:var(--ut-line)!important}
+`;
+  document.head.appendChild(st);
+ }
+ if(!$('noticeToastCard')){
+  const card=document.createElement('div');
+  card.id='noticeToastCard';card.hidden=true;card.setAttribute('role','status');card.setAttribute('aria-live','polite');
+  card.addEventListener('click',async e=>{
+   const b=e.target.closest('[data-ntc]');if(!b)return;
+   const act=b.dataset.ntc,id=b.dataset.id||'';
+   if(act==='close'){hideNoticeToastCard();return}
+   if(act==='detail'){hideNoticeToastCard();openNoticeCenter();return}
+   if(act==='ok'){
+    hideNoticeToastCard();
+    try{if(id)await api('notices/read',{id});}catch(_){}
+    pollNotices(true);
+    if($('noticeDialog')&&$('noticeDialog').open)refreshNoticeCenter().catch(()=>{});
+   }
+  });
+  document.body.appendChild(card);
+ }
+}
+
+function ensureNoticeDialog(){
+ let dlg=$('noticeDialog');if(dlg)return dlg;
+ dlg=document.createElement('dialog');dlg.id='noticeDialog';dlg.className='t46-dialog t46-notice-dialog';
+ document.body.appendChild(dlg);
+ dlg.addEventListener('click',e=>{
+  if(e.target===dlg){const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close();return}
+  const b=e.target.closest('[data-tnotice]');if(!b)return;
+  const a=b.dataset.tnotice,id=b.dataset.id||'';
+  if(a==='close'){dlg.close();return}
+  if(a==='publish'){openNoticePublishDialog({});return}
+  if(a==='goFeedback'){
+   dlg.close();openFeedbackDialog();
+   const det=$('fbMineDetails');if(det){det.open=true;if(typeof loadFbMine==='function')loadFbMine(true)}
+   return;
+  }
+  if(a==='readAll'||a==='readOne'){
+   if(t46NoticeActionBusy)return;
+   t46NoticeActionBusy=true;b.disabled=true;
+   const body=a==='readAll'?{all:true}:{id};
+   api('notices/read',body).then(()=>refreshNoticeCenter()).then(()=>pollNotices(true)).catch(e=>toast(e.message)).finally(()=>{t46NoticeActionBusy=false});
+  }
+ });
+ return dlg;
+}
+
+function renderNoticeCenterBody(r){
+ const rows=Array.isArray(r.rows)?r.rows:[],unread=Number(r.unread)||0,canPub=!!(r.isAdmin||isAdmin());
+ const fbTip=Number(fbReplyUnread)>0?`<div class="t46-fb-alert"><span>你的意见反馈有 ${Number(fbReplyUnread)} 条未读回复</span><button type="button" class="t46-sm-btn" data-tnotice="goFeedback">查看反馈回复</button></div>`:'';
+ const listHtml=rows.length?rows.map(x=>{
+  const km=T46_NOTICE_KIND[x.kind]||{label:'系统消息',cls:'update'};
+  return `<div class="t46-n-row ${x.read?'':'unread'}"><span class="t46-n-dot"></span><div class="t46-n-main"><div class="t46-n-top"><span class="t46-kind-chip t46-kind-${km.cls}">${km.label}</span><b>${esc(x.title||'')}</b><time>${t46FmtTs(x.created)}</time></div><p class="t46-n-text">${esc(x.body||'')}</p>${!x.read?`<div class="t46-n-foot"><button type="button" class="t46-text-btn" data-tnotice="readOne" data-id="${esc(x.id)}">标为已读</button></div>`:''}</div></div>`;
+ }).join(''):'<div class="t46-n-empty">暂时没有系统提醒。版本更新、建议采纳、小诗收录与奖励到账都会在这里通知你。</div>';
+ $('noticeDialog').innerHTML=`<div class="t46-d-head"><div><h3>系统提醒中心</h3><p>${unread?('当前有 '+unread+' 条未读提醒'):'全部提醒均已读'} · 最多保留显示最近 60 条</p></div><div class="t46-d-head-acts">${canPub?'<button type="button" class="t46-sm-btn" data-tnotice="publish">发布系统更新提醒</button>':''}${unread?'<button type="button" class="t46-sm-btn" data-tnotice="readAll">全部标为已读</button>':''}<button type="button" class="t46-x-btn" data-tnotice="close" aria-label="关闭">×</button></div></div><div class="t46-d-body">${fbTip}<div class="t46-n-list">${listHtml}</div><div class="t46-n-note">提醒规则：版本更新与新功能上线、建议被采纳落实、小诗被采用收入诗库、每周学习冠军奖励（+100 金币）与建议采纳奖励发放时都会推送提醒。全站广播向发布时已注册且在近 90 天内的伙伴展示；意见采纳、诗被采用与奖励到账等个人通知仅本人可见。</div></div>`;
+}
+
+async function refreshNoticeCenter(){
+ const dlg=ensureNoticeDialog();
+ const r=await api('notices');
+ syncNoticeTopBadge(Number(r.unread)||0);
+ renderNoticeCenterBody(r);
+}
+
+async function openNoticeCenter(){
+ ensureT46Ui();
+ const dlg=ensureNoticeDialog();
+ if(!dlg.open){try{dlg.showModal()}catch(_){dlg.show()}}
+ try{await refreshNoticeCenter();pollNotices(true)}catch(e){toast(e.message||'提醒加载失败，请稍后再试')}
+}
+
+function openNoticePublishDialog(opts={}){
+ opts=opts||{};
+ let dlg=$('noticePublishDialog');
+ if(!dlg){dlg=document.createElement('dialog');dlg.id='noticePublishDialog';dlg.className='t46-dialog t46-np-dialog';document.body.appendChild(dlg)}
+ const fid=String(opts.feedbackId||'');
+ const titleVal=opts.title||'星屿伴读功能更新';
+ dlg.innerHTML=`<div class="t46-d-head"><div><h3>发布系统更新提醒</h3><p>发布后全体伙伴的提醒中心都会收到本条更新说明</p></div><button type="button" class="t46-x-btn" id="npCloseX" aria-label="关闭">×</button></div><form id="npForm" class="t46-np-form"><label>提醒标题<input type="text" id="npTitle" maxlength="50" value="${esc(titleVal)}" placeholder="例如：农场一键播种上线 · 十二星座背景调整"></label><label>更新内容说明<textarea id="npContent" rows="8" maxlength="1200" placeholder="请具体写明本次更新了哪些功能、调整了哪些数值或规则……">${esc(opts.content||'')}</textarea></label>${fid?`<div class="t46-np-hint">已关联意见编号：<b>${esc(fid)}</b><br>发布后将向建议提出者额外发送「你的意见已被采纳并更新」定向通知。</div><label>附带给建议提出者的金币奖励（选填）<input type="number" id="npReward" min="0" max="10000" step="1" value="0"></label><div class="t46-np-hint">填 0 表示不发放金币；填入大于 0 的整数（最多 10000）会直接加到提出者账户，并向其发送奖励到账提醒。</div>`:''}<div class="t46-np-err" id="npErr"></div><div class="t46-np-actions"><button type="button" class="t46-sm-btn" id="npCancelBtn">取消</button><button type="submit" class="t46-sm-btn primary" id="npSubmitBtn">发布提醒</button></div></form>`;
+ const closeIt=()=>{if(dlg.open)dlg.close()};
+ $('npCloseX').onclick=closeIt;$('npCancelBtn').onclick=closeIt;
+ dlg.onclick=e=>{if(e.target===dlg){const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeIt()}};
+ $('npForm').onsubmit=async e=>{
+  e.preventDefault();
+  if(t46PublishBusy)return;
+  const title=String($('npTitle').value||'').trim()||'星屿伴读功能更新',content=String($('npContent').value||'').trim();
+  if(!content){$('npErr').textContent='请填写更新内容说明';return}
+  const body={title:title.slice(0,50),content:content.slice(0,1200)};
+  if(fid){
+   body.feedbackId=fid;
+   const rc=Math.max(0,Math.min(10000,Math.round(Number(($('npReward')||{}).value)||0)));
+   body.rewardCoins=rc;
+  }
+  t46PublishBusy=true;$('npSubmitBtn').disabled=true;$('npSubmitBtn').textContent='发布中…';$('npErr').textContent='';
+  try{
+   const r=await api('notices/publish',body);
+   closeIt();toast(r.message||'系统更新提醒已发布');
+   pollNotices(true);
+   if($('noticeDialog')&&$('noticeDialog').open)refreshNoticeCenter().catch(()=>{});
+   if(page==='manage'&&typeof loadManagerFeedback==='function')loadManagerFeedback(true);
+  }catch(err){
+   $('npErr').textContent=err.message||'发布失败，请稍后再试';
+  }finally{
+   t46PublishBusy=false;
+   if($('npSubmitBtn')){$('npSubmitBtn').disabled=false;$('npSubmitBtn').textContent='发布提醒'}
+  }
+ };
+ if(!dlg.open){try{dlg.showModal()}catch(_){dlg.show()}}
+}
+
+function hideNoticeToastCard(){
+ clearTimeout(t46NoticeToastTimer);t46NoticeToastTimer=0;
+ const c=$('noticeToastCard');if(c)c.hidden=true;
+}
+
+function showNoticeToastCard(n){
+ ensureT46Ui();
+ const card=$('noticeToastCard');if(!card||!n)return;
+ const km=T46_NOTICE_KIND[n.kind]||{label:'系统消息',cls:'update'};
+ const body=String(n.body||''),short=body.length>110?body.slice(0,110)+'…':body;
+ card.innerHTML=`<div class="t46-nt-top"><span class="t46-kind-chip t46-kind-${km.cls}">${km.label}</span><button type="button" class="t46-nt-x" data-ntc="close" aria-label="暂时收起">×</button></div><div class="t46-nt-title">${esc(n.title||'新系统提醒')}</div><p class="t46-nt-sum">${esc(short)}</p><div class="t46-nt-btns"><button type="button" class="t46-sm-btn primary" data-ntc="detail">查看详情</button><button type="button" class="t46-sm-btn" data-ntc="ok" data-id="${esc(n.id||'')}">知道了</button></div>`;
+ card.hidden=false;
+ clearTimeout(t46NoticeToastTimer);
+ t46NoticeToastTimer=setTimeout(()=>{card.hidden=true},12000);
+}
+
+function syncNoticeTopBadge(unread){
+ const badge=$('noticeTopBadge'),btn=$('noticeTopBtn');
+ const u=Math.max(0,Number(unread)||0);
+ if(badge){badge.hidden=u<=0;if(u>0){const t=u>99?'99+':String(u);if(badge.textContent!==t)badge.textContent=t}}
+ if(btn)btn.setAttribute('aria-label',u>0?('系统提醒，'+u+' 条未读'):'系统提醒');
+}
+
+async function pollNotices(force){
+ if(!user||!d||t46NoticeInFlight)return;
+ t46NoticeInFlight=true;
+ try{
+  const r=await api('notices?light=1');
+  if(!user||!d)return;
+  syncNoticeTopBadge(Number(r.unread)||0);
+  const latest=r.latest&&typeof r.latest==='object'?r.latest:null,lc=latest?(Number(latest.created)||0):0;
+  if(!t46NoticeBaseDone){
+   t46NoticeBaseDone=true;
+   t46NoticeMaxCreatedSeen=lc||Date.now()+serverOffset;
+  }else{
+   if(latest&&lc>=t46NoticeMaxCreatedSeen&&!t46NoticePopped.has(String(latest.id))){
+    t46NoticePopped.add(String(latest.id));
+    if(t46NoticePopped.size>200){const f=t46NoticePopped.values().next().value;t46NoticePopped.delete(f)}
+    if($('noticeDialog')&&$('noticeDialog').open)refreshNoticeCenter().catch(()=>{});
+    else showNoticeToastCard(latest);
+   }
+   t46NoticeMaxCreatedSeen=Math.max(t46NoticeMaxCreatedSeen,lc);
+  }
+ }catch(_){}
+ finally{t46NoticeInFlight=false}
+}
+
+function maybeKickNoticePoll(){
+ syncFarmGrowPill();
+ if(!user||!d){
+  if(t46NoticePollUser!==null){
+   clearInterval(t46NoticePollTimer);clearTimeout(t46NoticeFirstTimer);
+   t46NoticePollTimer=0;t46NoticeFirstTimer=0;t46NoticePollUser=null;t46NoticeBaseDone=false;
+   hideNoticeToastCard();
+  }
+  return;
+ }
+ if(t46NoticePollUser!==user){
+  clearInterval(t46NoticePollTimer);clearTimeout(t46NoticeFirstTimer);
+  t46NoticePollUser=user;t46NoticeBaseDone=false;t46NoticeMaxCreatedSeen=0;t46NoticePopped.clear();
+  t46NoticeFirstTimer=setTimeout(()=>{pollNotices(true)},1500);
+  t46NoticePollTimer=setInterval(()=>{pollNotices(false)},30000);
+ }
+}
+
+async function loadWeeklySummaryCard(){
+ const box=$('weeklySummaryBox');if(!box||page!=='rank'||!d)return;
+ try{
+  const r=await api('notices/weekly');
+  if($('weeklySummaryBox')!==box||page!=='rank')return;
+  const coins=r.rewardCoins||100,lw=r.lastWeek,tw=r.thisWeek||{};
+  const topList=(arr,isMe)=>Array.isArray(arr)&&arr.length?`<ul class="t46-w-top">${arr.slice(0,3).map((x,i)=>`<li><span>第 ${i+1} 名 · ${esc(x.name||'伙伴')}${isMe&&x.isMe?'（我）':''}</span><b>${t46FmtHm(x.seconds)}</b></li>`).join('')}</ul>`:'';
+  let lwHtml='';
+  if(lw){
+   const hasWin=Number(lw.winnerSeconds)>0,wName=lw.winnerName||'一位开启隐私保护的伙伴';
+   lwHtml=`<div class="t46-w-kv"><span>统计周期</span><b>${esc(lw.range||lw.label||'')}</b></div><div class="t46-w-kv"><span>参与伙伴 / 全站总时长</span><b>${Number(lw.participants)||0} 人 · ${t46FmtHm(lw.totalSeconds)}</b></div><div class="t46-w-kv"><span>上周冠军</span><b>${hasWin?esc(wName):'上周暂无有效专注记录'}</b></div>${hasWin?`<div class="t46-w-kv"><span>冠军时长</span><b>${t46FmtHm(lw.winnerSeconds)}</b></div><span class="t46-w-prize">冠军额外 +${Number(lw.coins)||coins} 金币已发放到账户</span>`:''}${topList(lw.topPublic,false)}`;
+  }else{
+   lwHtml='<div class="t46-w-kv"><span>上一自然周暂无有效专注记录，本周继续加油。</span></div>';
+  }
+  const twTop=topList(tw.top,true);
+  const html=`<div class="panel t46-week-card"><div class="t46-week-head"><h3>每周学习排名总结</h3><span class="t46-week-rule">每周一结算 · 周冠军额外 +${coins} 金币直入账户</span></div><div class="t46-week-cols"><div class="t46-w-col"><div class="t46-w-col-t">上周排名回顾</div>${lwHtml}</div><div class="t46-w-col"><div class="t46-w-col-t">本周实时进度${tw.label?(' · '+esc(tw.label)):''}</div><div class="t46-w-kv"><span>我的本周专注</span><b>${t46FmtHm(tw.mySeconds||0)}</b></div><div class="t46-w-kv"><span>我的本周名次</span><b>${tw.myRank?('第 '+Number(tw.myRank)+' 名'):'暂未上榜'}</b></div><div class="t46-w-kv"><span>本周参与伙伴</span><b>${Number(tw.learners)||0} 人</b></div>${twTop}</div></div><div class="t46-w-foot">按上一自然周（周一至周日）有效专注总时长结算冠军；开启隐私保护的伙伴昵称不作公开公示，其专注数据与奖励照常计算。</div></div>`;
+  box.innerHTML=html;
+ }catch(_){if($('weeklySummaryBox')===box)box.innerHTML=''}
+}
+ensureT46Ui();
