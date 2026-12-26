@@ -536,7 +536,9 @@ def upload_asset(gh, upload_base, release_id, repo_path, local_path, asset_name=
             content_type = 'application/octet-stream'
 
     q = urllib.parse.urlencode({'name': asset_name})
-    url = '%s/releases/%s/assets?%s' % (upload_base, release_id, q)
+    assert repo_path.startswith('/repos/'), 'repo_path must be /repos/<owner>/<repo>: %r' % repo_path
+    url = '%s%s/releases/%s/assets?%s' % (upload_base, repo_path, release_id, q)
+    assert urllib.parse.urlparse(url).path.startswith('/repos/'), 'Asset upload URL missing /repos path: %s' % url
     data = Path(local_path).read_bytes()
     log('  uploading %s (%s)...' % (asset_name, fmt_mib(local_size)))
     try:
@@ -550,6 +552,15 @@ def upload_asset(gh, upload_base, release_id, repo_path, local_path, asset_name=
                 if a.get('name') == asset_name:
                     gh.api('DELETE', '%s/releases/assets/%s' % (repo_path, a['id']), ok=(204,), timeout=60)
             st, obj = gh.api('POST', url, raw_body=data, content_type=content_type, ok=(201,), timeout=900, base='')
+        elif e.code == 400 and 'Multipart form data required' in e.body:
+            log('  endpoint asked for multipart form data; retrying %s with multipart/form-data' % asset_name)
+            boundary = 'xingyu' + hashlib.sha256(('%s:%s:%d' % (asset_name, release_id, local_size)).encode()).hexdigest()[:24]
+            b = boundary.encode('ascii')
+            head = (b'--' + b + b'\r\nContent-Disposition: form-data; name="file"; filename="'
+                    + asset_name.encode('ascii') + b'"\r\nContent-Type: ' + content_type.encode('ascii') + b'\r\n\r\n')
+            mp_body = head + data + b'\r\n--' + b + b'--\r\n'
+            st, obj = gh.api('POST', url, raw_body=mp_body, content_type='multipart/form-data; boundary=' + boundary,
+                             ok=(201,), timeout=900, base='')
         else:
             raise
     assert isinstance(obj, dict), 'Upload response was not JSON object'
