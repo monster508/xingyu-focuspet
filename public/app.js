@@ -2567,7 +2567,7 @@ const UI_THEME_PRESETS=[
   {hex:'#6a63d8',name:'靛青紫'},
   {hex:'#5d718f',name:'岩石灰蓝'}
 ];
-const UI_THEME_VAR_NAMES=['--ut-accent','--ut-deep','--ut-on-accent','--ut-ink','--ut-ice','--ut-ice2','--ut-ice3','--ut-soft','--ut-line','--ut-line-strong','--ut-shadow'];
+const UI_THEME_VAR_NAMES=['--ut-accent','--ut-deep','--ut-on-accent','--ut-ink','--ut-ice','--ut-ice2','--ut-ice3','--ut-soft','--ut-line','--ut-line-strong','--ut-shadow','--ut-frame','--ut-navy','--ut-navy2','--ut-chip'];
 let uiThemeOrigMetaColor=null;
 function normUiThemeHex(v){
   let s=String(v==null?'':v).trim().toLowerCase();
@@ -2589,6 +2589,19 @@ function uiThemeContrast(a,b){
   const la=uiThemeLum(a),lb=uiThemeLum(b);
   return (Math.max(la,lb)+0.05)/(Math.min(la,lb)+0.05);
 }
+function uiThemeDarkVar(hex,maxLum){
+  let cur=hex;
+  for(let i=0;i<60&&uiThemeLum(cur)>maxLum;i++)cur=uiThemeMixK(cur,0.05);
+  return cur;
+}
+function uiThemeFrameVar(hex){
+  return uiThemeDarkVar(hex,0.095);
+}
+function uiThemeChipVar(hex){
+  let cur=hex;
+  for(let i=0;i<60&&uiThemeContrast(cur,'#ffffff')<4.8;i++)cur=uiThemeMixK(cur,0.05);
+  return cur;
+}
 function uiThemePalette(hex){
   const onAccent=uiThemeContrast(hex,'#ffffff')>=uiThemeContrast(hex,'#1f2b5c')?'#ffffff':'#1f2b5c';
   const deep=onAccent==='#ffffff'?uiThemeMixK(hex,0.16):uiThemeMixW(hex,0.14);
@@ -2597,9 +2610,10 @@ function uiThemePalette(hex){
   const c=uiThemeRgb(hex);
   return {
     '--ut-accent':hex,'--ut-deep':deep,'--ut-on-accent':onAccent,'--ut-ink':ink,
-    '--ut-ice':uiThemeMixW(hex,0.92),'--ut-ice2':uiThemeMixW(hex,0.88),'--ut-ice3':uiThemeMixW(hex,0.82),
+    '--ut-ice':uiThemeMixW(hex,0.96),'--ut-ice2':uiThemeMixW(hex,0.88),'--ut-ice3':uiThemeMixW(hex,0.82),
     '--ut-soft':uiThemeMixW(hex,0.74),'--ut-line':uiThemeMixW(hex,0.62),'--ut-line-strong':uiThemeMixW(hex,0.35),
-    '--ut-shadow':`rgba(${c[0]},${c[1]},${c[2]},0.2)`
+    '--ut-shadow':`rgba(${c[0]},${c[1]},${c[2]},0.2)`,
+    '--ut-frame':uiThemeFrameVar(hex),'--ut-navy':uiThemeDarkVar(hex,0.11),'--ut-navy2':uiThemeDarkVar(hex,0.125),'--ut-chip':uiThemeChipVar(hex)
   };
 }
 function uiThemeCurrentHex(){
@@ -2690,7 +2704,7 @@ function uiThemeCardHtml(){
   }).join('');
   return `<div class="panel set-card set-theme-card">
     <div class="set-head ut-head"><span class="set-badge ut-head-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c3.8 4.8 6 7.9 6 10.8a6 6 0 0 1-12 0c0-2.9 2.2-6 6-10.8z"/><path d="M9 14.5a3 3 0 0 0 3 3"/></svg></span><div><h3>主题颜色</h3><small>像 Edge 外观颜色一样，为全站界面选一款主题色</small></div><button type="button" class="outline ut-reset-btn" data-ui-theme-reset="1">还原默认值</button></div>
-    <p class="set-desc ut-desc">点击圆色板或打开自定义取色，侧栏、主按钮、选中标签、进度条与焦点高亮会立即同步换色。颜色保存在本机浏览器，刷新后依然生效。</p>
+    <p class="set-desc ut-desc">点击圆色板或打开自定义取色，卡片外框与内框、横幅底色、侧栏、按钮、徽章、头像外环与进度条会立即同步换色。颜色保存在本机浏览器，刷新后依然生效。</p>
     <div class="ut-swatch-row" role="group" aria-label="预设主题色与自定义颜色">${presetsHtml}<div class="ut-custom-wrap"><div class="ut-swatch ut-swatch-custom${isCustom?' on':''}" id="uiThemeCustomWrap" role="group" aria-label="自定义主题颜色" title="自定义颜色"><span class="ut-custom-fill" id="uiThemeCustomFill" style="background:${isCustom?cur:UI_THEME_RAINBOW}"></span><span class="ut-custom-pipette" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#1f2b5c" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7l4 4M11.5 8.5l-6 6L4.5 19l4.5-1 6-6M15 5l2-2 4 4-2 2"/></svg></span><input type="color" id="uiThemeCustomColor" value="${cur}" aria-label="打开系统取色器选择自定义颜色"></div><span class="ut-custom-cap">自定义</span></div></div>
     <div class="ut-custom-bar"><span class="ut-cur-swatch" id="uiThemeCurSwatch" style="background:${cur}"></span><input type="text" id="uiThemeHexInput" class="ut-hex-input" value="${cur}" maxlength="7" spellcheck="false" autocomplete="off" aria-label="十六进制颜色值"><button type="button" class="primary ut-apply-hex" data-ui-theme-hex-apply="1">应用色值</button><span class="ut-cur-label" id="uiThemeCurLabel">当前：${uiThemeLabelFor(cur)}</span></div>
     <div class="ut-hint" id="uiThemeHint">保存在本机浏览器，刷新后依然生效</div>
