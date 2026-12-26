@@ -1,0 +1,17 @@
+{
+  "name": "xingyu-focuspet",
+  "productName": "星屿伴读",
+  "version": "0.15.0",
+  "private": true,
+  "description": "星屿伴读桌面客户端（连接云端服务并管理本机桌面小猫）",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis --config electron-builder.yml",
+    "dist:mac": "electron-builder --mac dmg --config electron-builder.yml"
+  },
+  "devDependencies": {
+    "electron": "^33.4.0",
+    "electron-builder": "^25.1.8"
+  }
+}

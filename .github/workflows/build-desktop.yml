@@ -1,0 +1,144 @@
+name: build-desktop-installers
+
+# 手动触发可在页面填入云端地址预置进安装包；推送到 main 且改动打包相关文件时也会自动构建。
+# 代码签名（可选，未配置 Secrets 时自动出未签名安装包，Windows 会有 SmartScreen 提示、Mac 需右键打开）：
+#   Windows: CSC_LINK（PFX base64 或证书 URL）、CSC_KEY_PASSWORD，并把下方 CSC_IDENTITY_AUTO_DISCOVERY 改为 true
+#   macOS:   MAC_CSC_LINK（Developer ID Application p12 base64）、MAC_CSC_KEY_PASSWORD、
+#            APPLE_ID、APPLE_APP_SPECIFIC_PASSWORD、APPLE_TEAM_ID
+
+'on':
+  workflow_dispatch:
+    inputs:
+      cloud_origin:
+        description: '可选：预置到安装包的云端地址（如 https://你的域名；留空则首次启动时填写）'
+        required: false
+        default: ''
+        type: string
+  push:
+    branches:
+      - main
+    paths:
+      - 'packaging/**'
+      - 'desktop-pet/DesktopCat.swift'
+      - '.github/workflows/build-desktop.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PyInstaller
+        shell: pwsh
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build Windows desktop pet (FocusPetCat.exe)
+        working-directory: packaging
+        shell: pwsh
+        run: |
+          python -m py_compile win_pet.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name FocusPetCat --icon icons/icon.ico --distpath build/desktop-pet --workpath build/pyinstaller-work --specpath build win_pet.py
+          if (-not (Test-Path "build/desktop-pet/FocusPetCat.exe")) { throw "FocusPetCat.exe was not produced" }
+          Get-Item build/desktop-pet/FocusPetCat.exe | Select-Object Name, Length
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: packaging/package-lock.json
+
+      - name: Install Electron dependencies
+        working-directory: packaging
+        run: npm ci
+
+      - name: Optional preset cloud origin
+        working-directory: packaging
+        env:
+          INPUT_CLOUD_ORIGIN: ${{ inputs.cloud_origin }}
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const o=(process.env.INPUT_CLOUD_ORIGIN||'').trim();if(o){fs.writeFileSync('cloud-config.json', JSON.stringify({cloudOrigin:o},null,2));console.log('preset origin set')}"
+
+      - name: Build Windows NSIS installer
+        working-directory: packaging
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        shell: pwsh
+        run: npx electron-builder --win nsis --config electron-builder.yml --publish never
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: XingYu-Windows-x64
+          path: packaging/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  build-macos:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: packaging/package-lock.json
+
+      - name: Build macOS native pet (universal arm64+x86_64)
+        working-directory: packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/desktop-pet
+          swiftc -O -target arm64-apple-macosx14.0 ../desktop-pet/DesktopCat.swift -o build/desktop-pet/FocusPetCat-arm64
+          swiftc -O -target x86_64-apple-macosx14.0 ../desktop-pet/DesktopCat.swift -o build/desktop-pet/FocusPetCat-x86_64
+          lipo -create build/desktop-pet/FocusPetCat-arm64 build/desktop-pet/FocusPetCat-x86_64 -output build/desktop-pet/FocusPetCat
+          rm -f build/desktop-pet/FocusPetCat-arm64 build/desktop-pet/FocusPetCat-x86_64
+          chmod +x build/desktop-pet/FocusPetCat
+          lipo -info build/desktop-pet/FocusPetCat
+
+      - name: Install Electron dependencies
+        working-directory: packaging
+        run: npm ci
+
+      - name: Optional preset cloud origin
+        working-directory: packaging
+        env:
+          INPUT_CLOUD_ORIGIN: ${{ inputs.cloud_origin }}
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const o=(process.env.INPUT_CLOUD_ORIGIN||'').trim();if(o){fs.writeFileSync('cloud-config.json', JSON.stringify({cloudOrigin:o},null,2));console.log('preset origin set')}"
+
+      - name: Build macOS DMG installers (Apple Silicon + Intel)
+        working-directory: packaging
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.MAC_CSC_LINK != '' && 'true' || 'false' }}
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
+        run: npx electron-builder --mac dmg --config electron-builder.yml --publish never
+
+      - name: Upload macOS DMG installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: XingYu-macOS
+          path: packaging/dist/*.dmg
+          if-no-files-found: error
+          retention-days: 30

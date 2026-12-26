@@ -1,0 +1,49 @@
+appId: com.xingyu.focuspet
+productName: 星屿伴读
+asar: true
+directories:
+  output: dist
+  buildResources: icons
+files:
+  - electron/**/*
+  - package.json
+extraResources:
+  - from: build/desktop-pet
+    to: desktop-pet
+    filter:
+      - "**/*"
+      - "!**/*.pdb"
+      - "!**/__pycache__/**"
+  - from: icons
+    to: icons
+    filter:
+      - tray.png
+      - 1024.png
+  - from: cloud-config.json
+    to: cloud-config.json
+win:
+  icon: icons/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: XingYu-FocusPet-${version}-win-${arch}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 星屿伴读
+mac:
+  icon: icons/icon.icns
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+  artifactName: XingYu-FocusPet-${version}-mac-${arch}.${ext}
+  gatekeeperAssess: false
+dmg:
+  artifactName: XingYu-FocusPet-${version}-mac-${arch}.${ext}
