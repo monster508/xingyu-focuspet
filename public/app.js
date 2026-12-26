@@ -415,6 +415,7 @@ let planTplPreview='';
 let mgAddPoemDraft={title:'',author:'',kind:'modern',dynasty:'',lines:''},mgAddPoemMsg=null,mgAddPoemBusy=false;
 let mgFbStats=null,mgReplyDrafts={},mgReplyBusy={};
 const UI_BG_PAGES={focus:'学习专注',room:'家园小屋',farm:'农场',friends:'好友',rank:'排行',dex:'图鉴',shop:'商店',journal:'每日心得',stats:'学习统计',tasks:'计划',settings:'设置',profile:'个人主页',manage:'管理中心',visit:'好友拜访'};
+const UI_BG_SIDEBAR_KEYS=['focus','room','farm','friends','rank','dex','shop','journal','stats','tasks','settings','manage'];
 async function savePrefs(patch,opts={}){
  if(!user||!d)throw Error('请先登录后再修改设置');
  const r=await hubApi('hub/profile/prefs',patch);
@@ -463,10 +464,14 @@ function ensureDailyPageBgCanvas(){
  return c;
 }
 function applyDailyPageBg(){
- const pg=page||'focus',skyOn=!!(document.body&&document.body.classList.contains('wx-sky-on')),on=!!(user&&d)&&dailyPageBgOn(pg);
- if(document.body&&document.body.classList.contains('daily-page-bg-on')!==on)document.body.classList.toggle('daily-page-bg-on',on);
+ const pg=page||'focus',skyOn=!!(document.body&&document.body.classList.contains('wx-sky-on')),raw=uiBgRawValue(pg),on=!!(user&&d)&&dailyPageBgOn(pg);
+ const overSky=!!(on&&skyOn&&raw!=='daily'&&raw!=='off');
+ if(document.body){
+  if(document.body.classList.contains('daily-page-bg-on')!==on)document.body.classList.toggle('daily-page-bg-on',on);
+  if(document.body.classList.contains('dpb-over-sky')!==overSky)document.body.classList.toggle('dpb-over-sky',overSky);
+ }
  const c=ensureDailyPageBgCanvas();
- if(on&&!skyOn){
+ if(on&&(!skyOn||overSky)){
   const id=dailyPageBgSceneId();
   if(c.dataset.pageBg!=='')c.dataset.pageBg='';
   if(c.dataset.theme!=='')c.dataset.theme='';
@@ -484,7 +489,7 @@ function applyDailyPageBg(){
 }
 function dailyPageBgSyncPillHtml(){
  const on=!!(user&&d)&&dailyPageBgOn(page||'focus'),cur=uiBgRawValue(page||'focus');
- return `<button type="button" class="dpb-sync-pill ${on?'on':'off'}" data-action="dailyPageBgToggle" aria-pressed="${on}" title="开关当前页面像素背景，排行榜明星舞台同步生效"><i></i><span>界面像素背景</span><b>${on?esc(uiBgSceneLabel(cur)):'已关闭'}</b></button>`;
+ return `<button type="button" class="dpb-sync-pill ${on?'on':'off'}" data-action="dailyPageBgToggle" aria-pressed="${on}" title="开关当前页面的底面像素背景，不影响图鉴明星舞台"><i></i><span>底面背景</span><b>${on?esc(uiBgSceneLabel(cur)):'已关闭'}</b></button>`;
 }
 let uiBgScope='global',uiBgPickedScene=null,uiBgDest='ui',uiBgTab='all',uiBgStagePetId='';
 let uiBgGridMore=false;
@@ -561,121 +566,94 @@ function refreshUiBgPanelDom(){
  drawUiBgPanelThumbs();
 }
 function shopBgApplyPanelHtml(){
- if(!d)return '';
- if(uiBgDest!=='pet'&&uiBgDest!=='ui')uiBgDest='ui';
- if(!['all','zodiac','classic','daily'].includes(uiBgTab))uiBgTab='all';
- if(!(uiBgScope==='global'||(uiBgScope.startsWith('page:')&&Object.prototype.hasOwnProperty.call(UI_BG_PAGES,uiBgScope.slice(5)))))uiBgScope='global';
- const bgItems=shopItems.filter(x=>x.kind==='background'&&!x.archived),zItems=bgItems.filter(x=>x.zodiac),cItems=bgItems.filter(x=>!x.zodiac),dailyList=dailyBgCatalogList();
- const toCard=(val,label,sub)=>({val,label:label||uiBgSceneLabel(val),sub:sub||uiBgSceneSub(val)});
- const tabLists={
-  all:[toCard('daily'),toCard('default'),...(uiBgDest==='ui'?[toCard('off')]:[]),...zItems.map(z=>toCard(z.id)),...cItems.map(z=>toCard(z.id)),...dailyList.map(x=>toCard(x.id,x.name,'天幕场景'))],
-  zodiac:zItems.map(z=>toCard(z.id)),
-  classic:cItems.map(z=>toCard(z.id)),
-  daily:[toCard('daily'),...dailyList.map(x=>toCard(x.id,x.name,'天幕场景'))]
- };
- const p=uiBgWizardPet();
- if(p)uiBgStagePetId=p.id;
- let sel=uiBgWizardSelection(p);
- if(uiBgDest==='pet'&&sel==='off')sel='default';
- const known=tabLists.all.map(x=>x.val);
- if(!known.includes(sel))sel=uiBgDest==='pet'?'default':'daily';
- uiBgPickedScene=sel;
- const selLabel=uiBgSceneLabel(sel);
- const stageVal=stageBgMode()==='daily'?'daily':((p&&p.background)||'default');
- const overrides=Object.keys(d.uiBgPages||{}).filter(k=>Object.prototype.hasOwnProperty.call(UI_BG_PAGES,k));
- const uiGlobalRaw=uiBgScopeRaw('global');
- const cards=tabLists[uiBgTab]||tabLists.all;
- const tabsHtml=[['all','全部背景',tabLists.all.length],['zodiac','十二星座',tabLists.zodiac.length],['classic','经典场景',tabLists.classic.length],['daily','每日天幕',tabLists.daily.length]]
-  .map(([k,n,cnt])=>`<button type="button" class="uib2-tab ${uiBgTab===k?'active':''}" data-action="uiBgTabPick" data-value="${k}">${n}<small>${cnt}</small></button>`).join('');
- const shownCards=uiBgGridMore?cards:cards.slice(0,8);
- const cardsHtml=shownCards.map(c=>{
-  const active=c.val===sel;
-  return `<button type="button" class="uib2-card ${active?'is-sel':''}" data-action="uiBgPick" data-value="${esc(c.val)}" title="${esc(c.label)}"><span class="uib2-thumb-box">${uiBgThumbHtml(c.val)}${active?'<i class="uib2-check">✓</i>':''}</span><span class="uib2-card-txt"><b>${esc(c.label)}</b><small>${esc(c.sub)}</small></span></button>`;
- }).join('');
- let step3='';
- if(uiBgDest==='ui'){
-  const curRaw=uiBgScopeRaw(uiBgScope);
-  const scopeName=uiBgScope==='global'?'全部网页界面':('「'+UI_BG_PAGES[uiBgScope.slice(5)]+'」页');
-  const chips=`<button type="button" class="uib2-chip ${uiBgScope==='global'?'active':''}" data-action="uiBgScopeChip" data-value="global">全部界面<small>全局统一</small></button>`+
-   Object.entries(UI_BG_PAGES).map(([k,n])=>{
-    const ov=d.uiBgPages&&Object.prototype.hasOwnProperty.call(d.uiBgPages,k);
-    return `<button type="button" class="uib2-chip ${uiBgScope==='page:'+k?'active':''} ${ov?'has-ov':''}" data-action="uiBgScopeChip" data-value="page:${k}">${n}${ov?'<i class="uib2-dot"></i>':''}</button>`;
-   }).join('');
-  const clearBtn=uiBgScope!=='global'&&d.uiBgPages&&Object.prototype.hasOwnProperty.call(d.uiBgPages,uiBgScope.slice(5))
-   ?`<button type="button" class="link uib2-reset" data-action="uiBgClearPage" data-value="${uiBgScope.slice(5)}">恢复跟随全部界面</button>`:'';
-  step3=`<div class="uib2-scope-chips">${chips}</div>
-  <div class="uib2-current">
-   <div class="uib2-cur-info">
-    <div class="uib2-cur-row"><span>应用范围</span><b>${esc(scopeName)}</b></div>
-    <div class="uib2-cur-row"><span>当前正在使用</span><b>${esc(uiBgSceneLabel(curRaw))}</b></div>
-    <div class="uib2-cur-row"><span>本次选择切换为</span><b class="uib2-accent">${esc(selLabel)}</b></div>
-    ${clearBtn}
-   </div>
-   <div class="uib2-cur-preview"><div class="uib2-prev-box">${uiBgThumbHtml(sel)}</div><small>所选背景预览</small></div>
-  </div>
-  <div class="uib2-actions">
-   <button type="button" class="primary uib2-apply-btn" data-action="uiBgApplyPanel">${uiBgScope==='global'?'应用到全部网页界面':'只应用到'+scopeName}</button>
-   ${uiBgScope==='global'?`<div class="uib2-quick-row"><span>快捷：</span><button type="button" class="outline sm" data-action="uiBgQuick" data-value="daily">全部跟随今日天幕</button><button type="button" class="outline sm" data-action="uiBgQuick" data-value="off">关闭全部界面背景</button></div>`:''}
-  </div>`;
- }else{
-  const plan=uiBgStageApplyPlan(sel,p);
-  const petList=(d.pets||[]).filter(x=>x&&!x.archived);
-  step3=petList.length?`<div class="uib2-pet-chips">${petList.slice(0,8).map(x=>{
-   const nm=x.name||species[x.type]?.name||'伙伴';
-   return `<button type="button" class="uib2-chip ${p&&x.id===p.id?'active':''}" data-action="uiBgStagePetPick" data-value="${esc(x.id)}">${esc(nm)}<small>Lv.${level(x)}</small></button>`;
-  }).join('')}</div>
-  <div class="uib2-current">
-   <div class="uib2-cur-info">
-    <div class="uib2-cur-row"><span>目标伙伴</span><b>${esc(p?p.name:'伙伴')}</b></div>
-    <div class="uib2-cur-row"><span>当前舞台背景</span><b>${esc(stageBgMode()==='daily'?'今日天幕（自动更新）':uiBgSceneLabel(stageVal))}${stageBgMode()==='shop'&&uiBgSceneLabel(stageVal)!==uiBgSceneLabel((p&&p.background)||'default')?'':''}</b></div>
-    <div class="uib2-cur-row"><span>本次选择</span><b class="uib2-accent">${esc(selLabel)}</b></div>
-    <p class="uib2-plan-hint">${esc(plan.hint)}</p>
-   </div>
-   <div class="uib2-cur-preview"><div class="uib2-prev-box">${uiBgThumbHtml(sel)}</div><small>舞台背景预览</small></div>
-  </div>
-  <div class="uib2-actions">
-   <button type="button" class="primary uib2-apply-btn" data-action="uiBgStageApply" ${plan.disabled?'disabled':''}>${esc(plan.label)}</button>
-  </div>`:`<p class="muted">请先领养一只伙伴，再来搭配伙伴舞台背景。</p>`;
- }
- return `<section class="panel shop-bg-apply-panel uib2" id="shopBgApplyPanel">
-  <div class="uib2-head">
-   <div><b>背景搭配中心</b><small>先挑背景，再选用在「网页界面」还是「伙伴舞台」，用途分得清清楚楚</small></div>
-   <span class="uib2-badge">可视化搭配</span>
-  </div>
-  <div class="uib2-now">
-   <div class="uib2-now-item"><span>网页界面当前</span><b>${esc(uiBgSceneLabel(uiGlobalRaw))}</b><small>${overrides.length?'另有 '+overrides.length+' 个页面单独设置':'全部界面统一'}</small></div>
-   <div class="uib2-now-item"><span>伙伴舞台当前</span><b>${stageBgMode()==='daily'?'跟随今日天幕':'使用伙伴装备背景'}</b><small>${p?('示例伙伴：'+esc(p.name)):'舞台背景在下方设置'}</small></div>
-  </div>
-  <div class="uib2-step"><div class="uib2-step-t"><i>1</i><b>挑一张背景</b><span>点缩略图即可选中</span></div>
-   <div class="uib2-tabs">${tabsHtml}</div>
-   <div class="uib2-grid">${cardsHtml}</div>${cards.length>8?`<div class="uib2-grid-more-row"><button type="button" class="uib2-more-btn" data-action="uiBgGridMore">${uiBgGridMore?'收起列表':'展开全部 '+cards.length+' 张'}</button><small>已显示 ${shownCards.length} / ${cards.length} 张</small></div>`:''}
-  </div>
-  <div class="uib2-step"><div class="uib2-step-t"><i>2</i><b>用在哪里</b><span>两个去向互不影响</span></div>
-   <div class="uib2-dest-grid">
-    <button type="button" class="uib2-dest ${uiBgDest==='ui'?'active':''}" data-action="uiBgDest" data-value="ui"><b>网页界面背景</b><small>换整个页面或单个页面的背景底图</small></button>
-    <button type="button" class="uib2-dest ${uiBgDest==='pet'?'active':''}" data-action="uiBgDest" data-value="pet"><b>伙伴舞台背景</b><small>装备给伙伴，显示在伙伴身后舞台</small></button>
-   </div>
-  </div>
-  <div class="uib2-step"><div class="uib2-step-t"><i>3</i><b>${uiBgDest==='ui'?'选择应用范围并确认':'选择伙伴并确认'}</b><span>已选：${esc(selLabel)}</span></div>
-   ${step3}
-  </div>
+ const isUi=uiBgDest!=='pet',scope=uiBgScopeNorm(uiBgScope),p=uiBgCurrentPet();
+ const curVal=scope==='global'?uiBgScopeRaw('global'):uiBgScopeRaw(scope),curPk=scope==='global'?'':scope.slice(5);
+ const curBgTxt=curVal==='daily'?'今日天幕（天气氛围）':(curVal==='off'?'已关闭':esc(uiBgSceneLabel(curVal)));
+ return `<section class="panel shop-bg-apply-panel bgopt-panel" id="shopBgApplyPanel">
+ <div class="bgopt-choices" role="group" aria-label="背景设置类型">
+ <button type="button" class="bgopt-card ${isUi?'active':''}" data-action="uiBgDest" data-value="ui" aria-pressed="${isUi}">
+ <span class="bgopt-ico" aria-hidden="true"><svg viewBox="0 0 24 24" shape-rendering="crispEdges" aria-hidden="true"><path fill="#3f7fd9" d="M3 4h18v14H3z"/><path fill="#ffffff" d="M5 6h6v4H5zM13 6h6v4h-6zM5 12h6v4H5zM13 12h6v4h-6z"/><path fill="#232848" d="M8 20h8v2H8z"/></svg></span>
+ <span class="bgopt-txt"><b>各个主页的底面背景</b><small>设置侧边栏各主页面的底层背景</small></span>
+ </button>
+ <button type="button" class="bgopt-card ${!isUi?'active':''}" data-action="uiBgDest" data-value="pet" aria-pressed="${!isUi}">
+ <span class="bgopt-ico" aria-hidden="true"><svg viewBox="0 0 24 24" shape-rendering="crispEdges" aria-hidden="true"><path fill="#3f7fd9" d="M6 3h3v4H6zM11 2h3v4h-3zM16 3h3v4h-3zM4 8h3v4H4zM17 8h3v4h-3zM7 11h10v6H7z"/><path fill="#1f4f9e" d="M8 16h8v4H8z"/></svg></span>
+ <span class="bgopt-txt"><b>当前宠物背景</b><small>设置当前伙伴的舞台背景</small></span>
+ </button>
+ </div>
+ ${isUi?`<div class="bgopt-bar">
+ <label class="bgopt-lab" for="uiBgPageScope">应用范围</label>
+ <select id="uiBgPageScope" class="bgopt-sel" aria-label="选择底面背景应用范围">
+ <option value="global" ${scope==='global'?'selected':''}>全部侧边栏界面（全网网页背景）</option>
+ ${UI_BG_SIDEBAR_KEYS.map(k=>`<option value="page:${k}" ${scope==='page:'+k?'selected':''}>仅${UI_BG_PAGES[k]}底面背景</option>`).join('')}
+ </select>
+ <span class="bgopt-cur">当前底面：<b>${curBgTxt}</b></span>
+ </div>
+ <p class="bgopt-tip">${scope==='global'?'点下方背景卡片上的「设为全部网页背景」，即可统一设置侧边栏全部 12 个主页面的底面背景；天气氛围保持不变。':'点下方背景卡片上的按钮，只设置「'+esc(UI_BG_PAGES[curPk]||'')+'」这一页的底面背景；天气氛围保持不变。'}</p>`
+ :`<div class="bgopt-bar">
+ <span class="bgopt-lab">当前伙伴</span>
+ <span class="bgopt-pet-name">${p?esc(p.name)+' · Lv.'+level(p):'暂无已领养伙伴'}</span>
+ <span class="bgopt-cur">舞台背景：<b>${!p?'-':(stageBgMode()==='daily'?'跟随今日天幕':esc(uiBgSceneLabel(p.background||'default')))}</b></span>
+ </div>
+ <p class="bgopt-tip">${p?'点下方背景卡片上的「设为当前宠物背景」，即可换到「'+esc(p.name)+'」的舞台；想换伙伴时，在左侧试衣间下拉框切换即可。':'先在试衣间选择一只已领养伙伴后，即可为它更换舞台背景。'}</p>`}
  </section>`;
+}
+
+function uiBgScopeNorm(s){
+ if(s==='global')return 'global';
+ if(typeof s==='string'&&s.startsWith('page:')&&UI_BG_SIDEBAR_KEYS.includes(s.slice(5)))return s;
+ return 'global';
+}
+function uiBgCurrentPet(){
+ if(!d||!Array.isArray(d.pets))return null;
+ const list=d.pets.filter(p=>p&&!p.archived);
+ return list.find(p=>p.id===shopPet)||list.find(p=>p.id===choice)||list[0]||null;
+}
+function shopBgCardApplyMeta(){
+ if(uiBgDest==='pet'){
+  const p=uiBgCurrentPet();
+  return {label:p?'设为当前宠物背景':'请先领养伙伴',title:p?('应用到「'+p.name+'」的舞台背景'):'请先在试衣间选择已领养伙伴'};
+ }
+ const scope=uiBgScopeNorm(uiBgScope);
+ if(scope==='global')return {label:'设为全部网页背景',title:'统一应用到侧边栏全部 12 个主页面的底面背景'};
+ const pk=scope.slice(5);
+ return {label:'设为'+UI_BG_PAGES[pk]+'底面背景',title:'只应用到「'+UI_BG_PAGES[pk]+'」主页的底面背景'};
+}
+async function runStageBgPlan(plan,p){
+ if(!plan||plan.disabled||!p)return false;
+ if(plan.kind==='modeDaily'){
+  await setStageBgMode('daily');broadcastLookChangeApp();
+  toast('全部伙伴舞台已切换为跟随今日天幕');
+ }else if(plan.kind==='unequip'){
+  await equipBgViaSidecar(p.id,'',p.name);
+ }else if(plan.kind==='dailyItem'){
+  await equipBgViaSidecar(p.id,plan.item,p.name);
+ }else if(plan.kind==='equip'){
+  await act('equip',p.id,{item:plan.item,kind:'background'});
+  await setStageBgMode('shop');
+ }else if(plan.kind==='buy'){
+  await act('buy',p.id,{item:plan.item,kind:'background'});
+  await setStageBgMode('shop');
+ }
+ if(plan.kind!=='modeDaily'){if(d)d.stageBgMode='shop';try{localStorage.setItem('fpStageBgMode_'+(user||''),'shop')}catch{}delete trial.background;syncShopPreviewId()}
+ uiBgPickedScene=null;
+ return true;
 }
 async function applyUiBgValue(scope,val){
  if(!user||!d)return;
+ scope=uiBgScopeNorm(scope);
  val=String(val||'daily');
+ const lbl=val==='off'?'关闭像素底面':uiBgSceneLabel(val);
  if(scope==='global'){
   const patch=val==='off'?{uiBgGlobal:'off',uiBgPages:{},dailyPageBg:false}:{uiBgGlobal:val,uiBgPages:{},dailyPageBg:true};
   await savePrefs(patch,{silent:true});
   applyDailyPageBg();
-  toast('已将全部网页界面背景设为：'+uiBgSceneLabel(val));
- }else if(typeof scope==='string'&&scope.startsWith('page:')){
+  toast('已将全部网页底面背景设为：'+lbl);
+ }else{
   const pk=scope.slice(5);
-  if(!Object.prototype.hasOwnProperty.call(UI_BG_PAGES,pk))return;
   const nextPages=Object.assign({},d.uiBgPages||{});nextPages[pk]=val;
   await savePrefs({uiBgPages:nextPages},{silent:true});
   applyDailyPageBg();
-  toast('已只应用到「'+UI_BG_PAGES[pk]+'」页：'+uiBgSceneLabel(val));
+  toast('已设置「'+UI_BG_PAGES[pk]+'」的底面背景：'+lbl);
  }
 }
 
@@ -2185,7 +2163,7 @@ function petPopularityList(){
 }
 function dexShowcaseInnerHtml(){
  const top4=petPopularityList().slice(0,4),bg=showcaseBgId();
- return `<div class="dhx-show-head"><span class="dhx-sh-title">人气伙伴展示</span><span class="dhx-live-pill"><i></i>实时 TOP 4</span></div><div class="dhx-mini-stage"><canvas class="dhx-mini-stage-canvas" data-live-scene="${esc(bg)}" aria-hidden="true"></canvas><span class="dhx-stage-tag" data-dhx-bg-label>舞台背景 · ${esc(uiBgSceneLabel(bg))}</span></div><div class="dhx-pet-grid">${top4.map((r,k)=>`<div class="dhx-pet${k===0?' top1':''}"><div class="dhx-ava"><em class="dhx-rk">${k+1}</em><img src="${FocusPet3D.sticker(r.type)}" alt="${esc(species[r.type].name)}"></div><span>${esc(species[r.type].name)}</span></div>`).join('')}</div><div class="dhx-show-foot"><span>明星舞台 · 背景同步</span><b>查看排行 →</b></div>`;
+ return `<div class="dhx-show-head"><span class="dhx-sh-title">人气伙伴展示</span><span class="dhx-live-pill"><i></i>实时 TOP 4</span></div><div class="dhx-mini-stage"><canvas class="dhx-mini-stage-canvas" data-live-scene="${esc(bg)}" aria-hidden="true"></canvas><span class="dhx-stage-tag" data-dhx-bg-label>每日天幕 · ${esc(uiBgSceneLabel(bg))}</span></div><div class="dhx-pet-grid">${top4.map((r,k)=>`<div class="dhx-pet${k===0?' top1':''}"><div class="dhx-ava"><em class="dhx-rk">${k+1}</em><img src="${FocusPet3D.sticker(r.type)}" alt="${esc(species[r.type].name)}"></div><span>${esc(species[r.type].name)}</span></div>`).join('')}</div><div class="dhx-show-foot"><span>明星舞台 · 跟随每日天幕</span><b>查看排行 →</b></div>`;
 }
 function petModelArt(type,pet){return art(type,7200,false,pet||null).replace('data-pet3d=','data-nobg="1" data-pet3d=')}
 function popStagePedsHtml(){
@@ -2200,7 +2178,7 @@ function popRankListHtml(){
 }
 function popRankViewHtml(){
  const sbg=popStageBgId();
- return `<div class="pp-dialog-in"><div class="pp-head"><div><div class="eyebrow">REAL-TIME POPULARITY / 实时人气排行</div><h2>人气伙伴殿堂</h2><p class="pp-sub">全服人气前三正在星光舞台亮相 · 点击任意伙伴进入它的专属主题场景（统一展示品种名，个人昵称仅主人本人可见）</p></div><button type="button" class="pp-btn pp-btn-close" data-pop-close>关闭</button></div><div class="pp-rank-scroll"><div class="pp-live-bar"><span class="pp-live-dot"></span><span>实时同步全服榜单 · 每 15 秒自动刷新</span><span class="pp-live-time" data-pop-live-time>${popCache.at?'更新于 '+new Date(popCache.at).toLocaleTimeString('zh-CN',{hour12:false}):'正在同步全服数据…'}</span><button type="button" class="pp-mini-btn" data-pop-refresh>立即刷新</button></div><div class="pp-stage"><canvas class="pp-stage-canvas" data-live-scene="${esc(sbg)}" aria-hidden="true"></canvas><div class="pp-stage-badge" data-pp-bg-label>明星舞台 · ${esc(uiBgSceneLabel(sbg))}</div><div class="pp-pedestals">${popStagePedsHtml()}</div></div><div class="pp-sec-head"><h3>人气排行榜 TOP ${approved.length}</h3><span>前几名实时揭晓 · 点击行查看专属场景</span></div><div class="pp-list">${popRankListHtml()}</div><p class="pp-note">排名按全服公开用户「主推伙伴人数 × 120 + 关联学习分钟数」综合计算，并叠加你与该物种伙伴的实时学习时长（含正在进行的专注）。你的参与和全服数据每 15 秒自动刷新一次。殿堂与图鉴均展示伙伴原本的品种名，主人设定的个人昵称不在此处公开。</p></div></div>`;
+ return `<div class="pp-dialog-in"><div class="pp-head"><div><div class="eyebrow">REAL-TIME POPULARITY / 实时人气排行</div><h2>人气伙伴殿堂</h2><p class="pp-sub">全服人气前三正在星光舞台亮相 · 点击任意伙伴进入它的专属主题场景（统一展示品种名，个人昵称仅主人本人可见）</p></div><button type="button" class="pp-btn pp-btn-close" data-pop-close>关闭</button></div><div class="pp-rank-scroll"><div class="pp-live-bar"><span class="pp-live-dot"></span><span>实时同步全服榜单 · 每 15 秒自动刷新</span><span class="pp-live-time" data-pop-live-time>${popCache.at?'更新于 '+new Date(popCache.at).toLocaleTimeString('zh-CN',{hour12:false}):'正在同步全服数据…'}</span><button type="button" class="pp-mini-btn" data-pop-refresh>立即刷新</button></div><div class="pp-stage"><canvas class="pp-stage-canvas" data-live-scene="${esc(sbg)}" aria-hidden="true"></canvas><div class="pp-stage-badge" data-pp-bg-label>每日天幕 · ${esc(uiBgSceneLabel(sbg))}</div><div class="pp-pedestals">${popStagePedsHtml()}</div></div><div class="pp-sec-head"><h3>人气排行榜 TOP ${approved.length}</h3><span>前几名实时揭晓 · 点击行查看专属场景</span></div><div class="pp-list">${popRankListHtml()}</div><p class="pp-note">排名按全服公开用户「主推伙伴人数 × 120 + 关联学习分钟数」综合计算，并叠加你与该物种伙伴的实时学习时长（含正在进行的专注）。你的参与和全服数据每 15 秒自动刷新一次。殿堂与图鉴均展示伙伴原本的品种名，主人设定的个人昵称不在此处公开。</p></div></div>`;
 }
 function popSceneViewHtml(type){
  if(!approved.includes(type))type=0;
@@ -3057,7 +3035,7 @@ function refreshTeaserLiveDom(){
   });
  }
 }
-function farmPage(){const owned=d.garden.length,cost=farmPlotCost(owned),max=owned>=FARM_MAX_PLOTS;return `<section class="farm-page-banner"><div class="farm-page-banner-main"><div class="farm-banner-top"><button class="farm-back" data-page="room">← 返回萌宠小屋</button><div class="farm-eyebrow">SUNNY ACRES · 学习农场</div></div><h2>风吹过小径，作物正在长大</h2><p>拖空白处漫游，按住小动物或小人摆放；点草地让分身走过去。点空地播种，点成熟作物收获。</p></div><div class="farm-banner-side"><button type="button" class="farm-weather" data-farm-weather-chip="1" data-action="openWeather" title="查看实时天气详情">${wxFarmChipInnerHtml(owned)}</button><div class="farm-banner-btns">${max?`<div class="farm-expand-full">土地已全部开垦（${FARM_MAX_PLOTS} 块）</div>`:`<button type="button" class="primary farm-expand-btn" data-action="expandFarm">＋ 开垦新地 · ${cost} 金币</button>`}<button type="button" class="outline farm-my-avatar-btn" data-action="openFarmerWardrobe">${mbtiFarmerSvgHtml(myFarmMbti(),20,28)} 我的分身 · ${myFarmMbti()}</button></div></div></section>${garden(d.garden,false,d.pets)}`}
+function farmPage(){const owned=d.garden.length,cost=farmPlotCost(owned),max=owned>=FARM_MAX_PLOTS;return `<section class="farm-page-banner"><div class="farm-page-banner-main"><div class="farm-banner-top"><button class="farm-back" data-page="room">← 返回萌宠小屋</button><div class="farm-eyebrow">SUNNY ACRES · 学习农场</div></div><h2>风吹过小径，作物正在长大</h2><p>按住小人或小猫可以直接拖到农田土壤或草地上摆放；点草地/小路让分身走过去，按住空白处拖动漫游农场。轻点分身切换 MBTI 专属形象，轻点小猫查看养护。</p></div><div class="farm-banner-side"><div class="farm-weather"><span class="fw-icon">☀</span><div><b>晴朗微风</b><small>现有 ${owned} 块地 · 萌宠自由放养中</small></div></div><div class="farm-banner-btns">${max?`<div class="farm-expand-full">土地已全部开垦（${FARM_MAX_PLOTS} 块）</div>`:`<button type="button" class="primary farm-expand-btn" data-action="expandFarm">＋ 开垦新地 · ${cost} 金币</button>`}<button type="button" class="outline farm-my-avatar-btn" data-action="openFarmerWardrobe">${mbtiFarmerSvgHtml(myFarmMbti(),22,31)} 我的分身 · ${myFarmMbti()}</button></div></div></section>${garden(d.garden,false,d.pets)}`}
 function barn(){const items=Object.keys(CROPS).filter(k=>(d.barn||{})[k]>0);return `<div class="panel barn"><div class="panel-head"><h3>农产品仓库</h3><button class="outline" data-page="shop">去商店买衣服 →</button></div>${items.length?`<div class="barn-list">${items.map(k=>`<div class="barn-item"><svg viewBox="0 0 32 32" class="barn-art" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><div class="barn-name"><b>${CROPS[k].name} ×${d.barn[k]}</b><small>单价 ${cropPrice(k)} 金币</small></div><button class="soft" data-action="sell" data-value="${k}" data-amount="1">卖1个</button><button class="primary" data-action="sell" data-value="${k}" data-amount="all">全卖 +${cropPrice(k)*d.barn[k]}</button></div>`).join('')}</div>`:'<p class="muted">仓库还空着。作物成熟后点击果实收获，再在这里出售换金币。</p>'}<p class="barn-tip">${FocusPet3D.iconImg('coin','px')} 现有金币 <b>${d.coins}</b> · 金币可开垦新地或给萌宠换新衣</p></div>`}
 let farmSvgSeq=0;
 const FARM_BARN_INNER=`<g transform="translate(-16 0)"><rect x="104" y="22" width="18" height="34" fill="#8d5a44"/><rect x="100" y="18" width="26" height="7" fill="#6f4635"/><rect x="110" y="6" width="12" height="8" fill="#f5f1e8" opacity=".85"/><rect x="120" y="0" width="9" height="7" fill="#ffffff" opacity=".65"/><path d="M22 70 L78 26 L134 70 Z" fill="#b95040"/><rect x="30" y="60" width="96" height="6" fill="#cf6752"/><rect x="38" y="51" width="80" height="6" fill="#cf6752"/><rect x="48" y="42" width="60" height="6" fill="#cf6752"/><rect x="16" y="66" width="124" height="8" fill="#e07a62"/><rect x="16" y="72" width="124" height="4" fill="#8f3c31"/><rect x="70" y="44" width="16" height="14" fill="#f8e6bd"/><rect x="74" y="47" width="8" height="8" fill="#79bdd4"/><rect x="30" y="76" width="96" height="62" fill="#faedc9"/><rect x="30" y="76" width="96" height="4" fill="#d9c396"/><rect x="30" y="102" width="96" height="4" fill="#9b6a44"/><rect x="30" y="76" width="5" height="62" fill="#9b6a44"/><rect x="121" y="76" width="5" height="62" fill="#9b6a44"/><rect x="64" y="96" width="28" height="42" fill="#7c4f33"/><rect x="68" y="100" width="20" height="38" fill="#a56f47"/><rect x="74" y="104" width="8" height="8" fill="#ffeaa8"/><rect x="84" y="118" width="3" height="4" fill="#f4c84f"/><rect x="58" y="136" width="40" height="6" fill="#b8ab94"/><rect x="62" y="138" width="32" height="3" fill="#d8ccb6"/><rect x="38" y="86" width="20" height="20" fill="#fff6dc"/><rect x="41" y="89" width="14" height="14" fill="#82c6e0"/><rect x="48" y="89" width="2" height="14" fill="#fff6dc"/><rect x="41" y="95" width="14" height="2" fill="#fff6dc"/><rect x="96" y="86" width="20" height="20" fill="#fff6dc"/><rect x="99" y="89" width="14" height="14" fill="#82c6e0"/><rect x="106" y="89" width="2" height="14" fill="#fff6dc"/><rect x="99" y="95" width="14" height="2" fill="#fff6dc"/><rect x="36" y="106" width="24" height="7" fill="#9b623b"/><rect x="39" y="103" width="5" height="4" fill="#f28ca8"/><rect x="46" y="102" width="5" height="5" fill="#ffd45c"/><rect x="53" y="103" width="5" height="4" fill="#f28ca8"/><rect x="94" y="106" width="24" height="7" fill="#9b623b"/><rect x="97" y="103" width="5" height="4" fill="#ffd45c"/><rect x="104" y="102" width="5" height="5" fill="#f28ca8"/><rect x="111" y="103" width="5" height="4" fill="#ffd45c"/><rect x="28" y="134" width="102" height="6" fill="#b5a78f"/></g>`;
@@ -3338,7 +3316,7 @@ $('modal').addEventListener('close',()=>{$('modal').classList.remove('farmer-war
 
 let myFarmerSt=null,npcFarmerSt=null,farmerWardrobeTab='char',fwStagePose='idle',fwBubbleText='',fwBubbleTimer=0;
 const farmFramesCache=new Map(),farmActors=new Map();
-const farmCam={x:0,y:0,tx:0,ty:0,s:1,ts:1,homeS:1,homeX:0,homeY:0,follow:false,initW:0,initH:0,initVW:0,initVH:0,settled:false,manualUntil:0};
+const farmCam={x:0,y:0,tx:0,ty:0,s:1,ts:1,homeS:1,homeX:0,homeY:0,follow:true,initW:0,initH:0,initVW:0,initVH:0,settled:false,manualUntil:0,_pct:-1};
 let farmRaf=0,farmSceneRef=null;
 
 let farmFxSeq=0;
@@ -3455,7 +3433,7 @@ function garden(plots,guest,pets){
  if(farmPlot!==null&&(!Number.isInteger(farmPlot)||farmPlot<0||farmPlot>=plots.length))farmPlot=null;
  const owned=plots.length,buySlot=!guest&&owned<FARM_MAX_PLOTS;
  const cols=guest&&owned<=3?3:(owned<6?4:owned<=15?5:6),cellCount=owned+(buySlot?1:0),rows=Math.max(1,Math.ceil(cellCount/cols));
- const gx=8,gy=8,pad=10,cellW=172,cellH=158,meadowCount=Math.max(0,rows*cols-cellCount),landLeft=212,landTop=220,landW=cols*cellW+(cols-1)*gx+pad*2,landH=rows*cellH+(rows-1)*gy+pad*2;
+ const gx=10,gy=10,pad=12,cellW=206,cellH=196,meadowCount=Math.max(0,rows*cols-cellCount),landLeft=236,landTop=232,landW=cols*cellW+(cols-1)*gx+pad*2,landH=rows*cellH+(rows-1)*gy+pad*2;
  const worldW=landLeft+landW+356,worldH=landTop+landH+256,landRight=landLeft+landW,landBottom=landTop+landH;
  const cells=plots.map((g,i)=>{
   const m=plotLiveModel(g||null,i,nowMs,guest);
@@ -3468,7 +3446,7 @@ function garden(plots,guest,pets){
  const roamPets=(pets||[]).filter(p=>p&&approved.includes(p.type)),roamName=p=>guest?(species[p.type]?.name||'伙伴'):(p.name||species[p.type]?.name||'伙伴');
  return `<div class="farm farm-big"><div class="farm-viewport" data-w="${worldW}" data-h="${worldH}" data-land="${landLeft},${landTop},${landRight},${landBottom}">
  <div class="farm-pan-layer" style="width:${worldW}px;height:${worldH}px">${farmWorldSvg(worldW,worldH,landLeft,landTop,landRight,landBottom)}<div class="farm-land cols-${cols}" style="left:${landLeft}px;top:${landTop}px;width:${landW}px;height:${landH}px;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},${cellH}px);gap:${gy}px ${gx}px;padding:${pad}px">${cells}${expandCell}${meadows}</div><div class="farm-roam-layer">${roamPets.map(p=>`<button type="button" class="farm-roamer" data-look="${p.type}|${esc(p.outfit||"")}|${esc(p.head||"")}" data-action="farmPetOpen" data-value="${esc(p.id)}" title="按住拖动移动位置 · 点击查看养护" aria-label="查看${esc(roamName(p))}"><span class="fr-name">${esc(roamName(p))}</span><img alt="${esc(roamName(p))}" draggable="false"></button>`).join('')}${farmerHtml(0)}${farmerHtml(1)}</div></div>
- <div class="farm-cam-tools"><button type="button" class="${farmCam.follow?'active':''}" data-action="farmFollow">${farmCam.follow?'鼠标跟随：开':'鼠标跟随：关'}</button><button type="button" data-action="farmCamZoomOut" title="缩小视野" aria-label="缩小视野">－</button><button type="button" data-action="farmCamZoomIn" title="放大视野" aria-label="放大视野">＋</button><button type="button" data-action="farmCamReset">回到农田</button><span class="farm-cam-badge">田地 ${owned}/${FARM_MAX_PLOTS}</span></div>
+ <div class="farm-cam-tools"><button type="button" class="${farmCam.follow?'active':''}" data-action="farmFollow">${farmCam.follow?'鼠标跟随：开':'鼠标跟随：关'}</button><span class="farm-zoom-ctl" role="group" aria-label="界面大小缩放"><span class="farm-zoom-tag">大小</span><button type="button" data-action="farmCamZoomOut" title="缩小界面" aria-label="缩小界面">缩小</button><button type="button" class="farm-zoom-pct" data-action="farmCamZoom100" data-farm-zoom-pct="1" title="点击恢复 100%" aria-label="当前缩放 ${Math.round(farmCam.ts*100)}%，点击恢复 100%">${Math.round(farmCam.ts*100)}%</button><button type="button" data-action="farmCamZoomIn" title="放大界面" aria-label="放大界面">放大</button></span><button type="button" data-action="farmCamReset">回到农田</button><span class="farm-cam-badge">田地 ${owned}/${FARM_MAX_PLOTS}</span></div>
  <span class="farm-map-hint">${guest?'拜访好友农场 · 移动鼠标或拖动画面逛逛':'按住小人/小猫可拖到农田或草地 · 点草地让分身走过去 · 拖空白处漫游农场'}</span>
  </div></div>${guest?'':tray+barn()}`;
 }
@@ -3625,17 +3603,26 @@ function farmComputeHome(vp){
 }
 function farmCamResetView(){
  const vp=document.querySelector('#content .farm-viewport');if(!vp)return;
- const home=farmComputeHome(vp);
- farmCam.ts=home.s;farmCam.tx=home.hx;farmCam.ty=home.hy;farmCam.homeS=home.s;farmCam.homeX=home.hx;farmCam.homeY=home.hy;
- farmCam.manualUntil=performance.now()+1500;
+ const w=+vp.dataset.w||1600,h=+vp.dataset.h||1100,parts=(vp.dataset.land||'0,0,1,1').split(',').map(Number),ll=parts[0]||0,lt=parts[1]||0;
+ const maxX=Math.max(0,w-vp.clientWidth),maxY=Math.max(0,h-vp.clientHeight);
+ farmCam.ts=1;farmCam.tx=Math.max(0,Math.min(maxX,ll-236));farmCam.ty=Math.max(0,Math.min(maxY,lt-170));
+ farmCam.homeS=1;farmCam.homeX=farmCam.tx;farmCam.homeY=farmCam.ty;
+ farmCam.manualUntil=performance.now()+1200;
+ syncFarmZoomPct();
 }
 function farmCamZoomBy(f){
- const vp=document.querySelector('#content .farm-viewport');if(!vp)return;
+ const vp=document.querySelector('#content .farm-viewport');if(!vp||!isFinite(f)||f<=0)return;
  const w=+vp.dataset.w||1600,h=+vp.dataset.h||1100,vw=Math.max(1,vp.clientWidth),vh=Math.max(1,vp.clientHeight);
- const ns=Math.max(0.5,Math.min(1.6,farmCam.ts*f)),k=ns/Math.max(0.01,farmCam.ts);
+ const ns=Math.max(0.45,Math.min(1.8,farmCam.ts*f)),k=ns/Math.max(0.01,farmCam.ts);
  farmCam.tx=Math.max(0,Math.min(Math.max(0,w*ns-vw),(farmCam.tx+vw/2)*k-vw/2));
  farmCam.ty=Math.max(0,Math.min(Math.max(0,h*ns-vh),(farmCam.ty+vh/2)*k-vh/2));
- farmCam.ts=ns;farmCam.manualUntil=performance.now()+2500;
+ farmCam.ts=ns;farmCam.manualUntil=performance.now()+2000;
+ syncFarmZoomPct();
+}
+function syncFarmZoomPct(){
+ const pct=Math.round(farmCam.ts*100);
+ if(farmCam._pct===pct)return;farmCam._pct=pct;
+ document.querySelectorAll('[data-farm-zoom-pct]').forEach(b=>{const t=pct+'%';if(b.textContent!==t)b.textContent=t});
 }
 
 function mountFarmScene(){
@@ -3688,10 +3675,11 @@ function mountFarmScene(){
   st.path=(st.path||[]).filter(pt=>!inBlock(pt.x,pt.y,-4));
   return{el,img,pet,st,frames:null,framesKey:''};
  });
- const maxTX=()=>Math.max(0,w*farmCam.ts-vp.clientWidth),maxTY=()=>Math.max(0,h*farmCam.ts-vp.clientHeight),clampCam=()=>{farmCam.ts=Math.max(0.5,Math.min(1.6,farmCam.ts));farmCam.tx=Math.max(0,Math.min(maxTX(),farmCam.tx));farmCam.ty=Math.max(0,Math.min(maxTY(),farmCam.ty))};
- const home0=farmComputeHome(vp);farmCam.homeS=home0.s;farmCam.homeX=home0.hx;farmCam.homeY=home0.hy;
- if(farmCam.initW!==w||farmCam.initH!==h||farmCam.initVW!==vp.clientWidth||farmCam.initVH!==vp.clientHeight){farmCam.ts=home0.s;farmCam.tx=home0.hx;farmCam.ty=home0.hy;if(!farmCam.settled){farmCam.s=farmCam.ts;farmCam.x=farmCam.tx;farmCam.y=farmCam.ty}farmCam.initW=w;farmCam.initH=h;farmCam.initVW=vp.clientWidth;farmCam.initVH=vp.clientHeight}
+ const maxTX=()=>Math.max(0,w*farmCam.ts-vp.clientWidth),maxTY=()=>Math.max(0,h*farmCam.ts-vp.clientHeight),clampCam=()=>{farmCam.ts=Math.max(0.45,Math.min(1.8,farmCam.ts));farmCam.tx=Math.max(0,Math.min(maxTX(),farmCam.tx));farmCam.ty=Math.max(0,Math.min(maxTY(),farmCam.ty))};
+ const maxX0=Math.max(0,w-vp.clientWidth),maxY0=Math.max(0,h-vp.clientHeight);farmCam.homeS=1;farmCam.homeX=Math.max(0,Math.min(maxX0,landLeft-236));farmCam.homeY=Math.max(0,Math.min(maxY0,landTop-170));
+ if(farmCam.initW!==w||farmCam.initH!==h||farmCam.initVW!==vp.clientWidth||farmCam.initVH!==vp.clientHeight){farmCam.ts=1;farmCam.tx=farmCam.homeX;farmCam.ty=farmCam.homeY;if(!farmCam.settled){farmCam.s=1;farmCam.x=farmCam.tx;farmCam.y=farmCam.ty}farmCam.initW=w;farmCam.initH=h;farmCam.initVW=vp.clientWidth;farmCam.initVH=vp.clientHeight}
  clampCam();
+ syncFarmZoomPct();
  pan.style.transformOrigin='0 0';{const tf0=`translate3d(${(-farmCam.x).toFixed(1)}px,${(-farmCam.y).toFixed(1)}px,0) scale(${farmCam.s.toFixed(3)})`;pan.style.transform=tf0;pan._lastTf=tf0}
  const scene={vp,pan,w,h,roams,route,landBox:[landLeft,landTop,landRight,landBottom],fx:[],fxLayer};farmSceneRef=scene;
  let drag=null;
@@ -3711,6 +3699,8 @@ function mountFarmScene(){
  });
  vp.addEventListener('pointermove',e=>{if(drag||e.pointerType==='touch')return;if(farmCam.follow&&!e.target.closest('.farm-cam-tools,button')&&performance.now()>farmCam.manualUntil){const r=vp.getBoundingClientRect();if(r.width>0&&r.height>0){farmCam.tx=((e.clientX-r.left)/r.width)*maxTX();farmCam.ty=((e.clientY-r.top)/r.height)*maxTY();clampCam()}}});
  vp.addEventListener('pointerleave',()=>{farmCam.manualUntil=performance.now()+300});
+ const onFarmWheel=e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();const dy=Math.max(-120,Math.min(120,e.deltaY||0));if(dy)farmCamZoomBy(dy<0?1.08:1/1.08)};
+ vp.addEventListener('wheel',onFarmWheel,{passive:false});
  vp.addEventListener('pointerdown',e=>{if(!e.target.closest('.farm-farmer-me'))closeFarmFarmerPop()});
  vp.addEventListener('click',e=>{
   if(farmCam.suppress||page!=='farm'||!myFarmerSt||!nodes.length)return;
@@ -3782,7 +3772,7 @@ function mountFarmScene(){
  const loop=now=>{
   if(!vp.isConnected||farmSceneRef!==scene){farmRaf=0;return}
   const dt=Math.min(.06,Math.max(.001,(now-last)/1000));last=now;
-  const k=Math.min(1,dt*9);farmCam.x+=(farmCam.tx-farmCam.x)*k;farmCam.y+=(farmCam.ty-farmCam.y)*k;farmCam.s+=(farmCam.ts-farmCam.s)*k;if(Math.abs(farmCam.tx-farmCam.x)<0.2)farmCam.x=farmCam.tx;if(Math.abs(farmCam.ty-farmCam.y)<0.2)farmCam.y=farmCam.ty;if(Math.abs(farmCam.ts-farmCam.s)<0.002)farmCam.s=farmCam.ts;
+  const k=Math.min(1,dt*9);farmCam.x+=(farmCam.tx-farmCam.x)*k;farmCam.y+=(farmCam.ty-farmCam.y)*k;farmCam.s+=(farmCam.ts-farmCam.s)*k;if(Math.abs(farmCam.tx-farmCam.x)<0.2)farmCam.x=farmCam.tx;if(Math.abs(farmCam.ty-farmCam.y)<0.2)farmCam.y=farmCam.ty;if(Math.abs(farmCam.ts-farmCam.s)<0.002)farmCam.s=farmCam.ts;syncFarmZoomPct();
   const ptf=`translate3d(${(-farmCam.x).toFixed(1)}px,${(-farmCam.y).toFixed(1)}px,0) scale(${farmCam.s.toFixed(3)})`;if(ptf!==pan._lastTf){pan._lastTf=ptf;pan.style.transform=ptf}
   for(const r of roams){
    const st=r.st;
@@ -3889,7 +3879,7 @@ async function social(){const p=page,el=$('socialBody');if(!el)return;try{
   const x=await api('rank?period='+rankPeriod);if(page!==p||!el.isConnected)return;
   const my=x.me||{score:0,bonus:0,seconds:0},myIdx=x.rows.findIndex(r=>r.id===user),myPt=(d.pets[0]&&d.pets[0].type)||0,maxScore=x.rows.length?Math.max(1,x.rows[0].score):1;
   const hero=`<div class="rank-my-score rk-hero"><div class="rk-hero-left">${socialAvatarHtml({avatar:d.avatar,petType:myPt})}<div><small>我的当前积分（${rankPeriod==='week'?'近7天':'累计'}） · ${myIdx>=0?'当前第 '+(myIdx+1)+' 名':'暂未上榜'}</small><strong>${my.score}<em> 分</em></strong></div></div><div class="rk-hero-stats"><div><b>${duration(my.seconds)}</b><small>专注时长</small></div><div><b>${my.plansDone||0} 次</b><small>规划完成</small></div><div><b>+${my.bonus}</b><small>规划加分</small></div></div></div>`;
-  const medal=i=>i===0?'<svg viewBox="0 0 32 32" width="26" height="26" shape-rendering="crispEdges"><path fill="#f6c84b" d="M4 8h4v4h4V8h8v4h4V8h4v12H4z"/><path fill="#c98a2a" d="M6 20h20v4H6z"/></svg>':'';
+  const medal=i=>i===0?'<svg viewBox="0 0 32 32" width="26" height="26" shape-rendering="crispEdges"><path fill="#3f7fd9" d="M4 8h4v4h4V8h8v4h4V8h4v12H4z"/><path fill="#232848" d="M6 20h20v4H6z"/></svg>':'';
   const pod=x.rows.slice(0,3).map((r,i)=>`<div class="pod-card pod-${i+1} ${r.id===user?'me':''}"><div class="pod-crown">${i===0?medal(0):`<span class="pod-rank-num r${i+1}">TOP ${i+1}</span>`}</div><div class="pod-ava">${socialAvatarHtml(r)}</div><b class="pod-name">${esc(r.name)}${adminBadgeHtml(r.id)}${r.id===user?'<em class="me-tag">我</em>':''}</b><div class="pod-score"><strong>${r.score}</strong><small>积分</small></div><div class="pod-meta">学习 ${r.count} 次 · 规划加分 +${r.bonus||0}</div><div class="pod-pedestal">${i+1}</div></div>`).join('');
   const rest=x.rows.slice(3).map((r,idx)=>{const i=idx+3,pct=Math.max(3,Math.round(r.score/maxScore*100));return `<div class="rk-row ${r.id===user?'me':''}"><span class="rk-no">${String(i+1).padStart(2,'0')}</span>${socialAvatarHtml(r)}<div class="rk-info"><b>${esc(r.name)}${adminBadgeHtml(r.id)}${r.id===user?'<em class="me-tag">我</em>':''}</b><small>${r.count} 次学习 · 规划加分 <b>+${r.bonus||0}</b></small></div><div class="rk-bar"><i style="width:${pct}%"></i></div><div class="rk-score"><div><strong>${r.score}</strong><span>分</span></div><small>${duration(r.seconds)}</small></div></div>`}).join('');
   el.innerHTML=hero+(pod?`<div class="rank-podium">${pod}</div>`:'')+(rest?`<div class="rk-list-head"><span>全部上榜伙伴</span><small>积分条按榜首比例显示</small></div><div class="rk-list">${rest}</div>`:'')+(!x.rows.length?'<p class="empty">暂时没有排行数据</p>':'');
@@ -5070,17 +5060,17 @@ function shop(){
  const catCount=c=>shopItems.filter(x=>eligible(x)&&x.kind===catKind[c]).length;
  const todayMin=Math.floor(today()/60),goalMin=Math.max(1,Number(d.goal)||60),goalPct=Math.min(100,Math.round(todayMin/goalMin*100));
  const affordOutfits=shopItems.filter(x=>eligible(x)&&x.kind==='outfit'&&!d.inventory.includes(x.id)&&x.price<=d.coins).length;
- return `<div class="shop-hero shop-hero-v2">${shopHeroBgSvg()}<div class="sh-left"><div class="sh-badge">${FocusPet3D.iconImg('shop')}<span>PET MARKET · 萌宠百货</span></div><h2>萌宠百货商店</h2><p class="sh-desc">装扮支持免费试穿，满意再兑换；农作物种子与萌系气泡也能用学习金币直接购买。</p><div class="sh-perks"><span class="sp-pink">${FocusPet3D.iconImg('heart')}免费试穿搭配</span><span class="sp-mint">${FocusPet3D.iconImg('coin')}专注学习赚金币</span><span class="sp-sky">${FocusPet3D.iconImg('sprout')}种子 · 服饰 · 气泡一站购</span></div></div><button type="button" class="shop-wallet wallet-v2" data-resource="coins" aria-label="查看金币详情" aria-haspopup="dialog"><span class="w-top"><span class="w-coin-ico">${FocusPet3D.iconImg('coin')}</span><span class="w-title"><small>我的学习金币</small><b><em>✦</em>${d.coins}</b></span><span class="w-go">明细 ↗</span></span><span class="w-goal"><span class="w-goal-lab"><span>今日专注赚币</span><b>${todayMin} / ${goalMin} 分钟</b></span><span class="w-bar"><i style="width:${goalPct}%"></i></span></span><span class="w-stats"><span class="w-stat"><b>${affordOutfits}</b><small>件新装可兑换</small></span><i class="w-div"></i><span class="w-stat"><b class="w-rate">1 分钟 ≈ 1 币</b><small>纯学习赚取 · 无充值</small></span></span><span class="w-foot">点击查看金币明细与获取攻略 →</span></button></div>${isAdmin()?'<div class="mg-shop-privilege-bar"><b>管理者自由衣橱特权</b><span>您可以直接购买并装备商店全部在售单品、免费领取种子：不消耗学习金币、不受伙伴等级限制，购买与装备结果实时保存至您的账号库存。</span></div>':''}<div class="wardrobe-layout shop8"><section class="panel fitting"><div class="panel-head"><h3>试衣间</h3><span class="tag">${hasTrial?'试穿预览中':'当前已装备'}</span></div><select id="shopPet">${demo?approved.map(i=>`<option value="demo:${i}" ${i===shopDemoType?'selected':''}>${esc(species[i].name)} · 试穿样模</option>`).join(''):d.pets.map(p=>`<option value="${esc(p.id)}" ${p.id===pet.id?'selected':''}>${esc(p.name)} · Lv.${level(p)}</option>`).join('')}</select>${demo?'<p class="muted">未领养也可浏览和试穿；种子商品无需领养即可购买。</p><button class="outline full" data-page="focus">开始学习 · 领养伙伴</button>':''}<div class="scene">${art(pet.type,pet.seconds,true,preview)}</div><h3>${esc(pet.name)} · Lv.${level(pet)}</h3>${!demo?`<button type="button" class="link rename-shop-link" data-action="rename" data-value="${esc(pet.id)}">修改昵称（仅自己可见）</button>`:''}${hasTrial?`<p class="trial-now">试穿预览 · ${trialNames}</p><small class="muted trial-tip">预览只改变上方展示，不影响已装备外观</small><button type="button" class="outline full" data-action="clearPreview">取消全部试穿</button>`:'<p class="muted">点击卡片「试穿」只在上方预览，点「装备」才保存到伙伴身上；切换分类不会丢失试穿。</p>'}<div class="wear-slots">${[['outfit','服装'],['head','饰品'],['background','背景']].map(([k,n])=>{const nm=wearName(k);return `<div class="wear-slot"><span class="slot-tag">${n}</span><b title="${esc(nm)}">${esc(nm)}</b><button type="button" class="link wear-reset" data-action="unequip" data-value="${k}" ${demo||!pet[k]?'disabled':''}>卸下</button></div>`}).join('')}</div><small class="muted fitting-note">试穿与装备互不干扰：装备只替换对应部位并清除该部位试穿。</small></section><section><div class="panel default-suit ds-strip"><div class="ds-main"><span class="ds-ico">${shopCatIconSvg('服装')}</span><div class="ds-txt"><div class="ds-title"><b>初始造型还原</b><span class="ds-tag">保留舞台背景</span></div><p class="muted">初始造型不额外穿戴服装与头饰；一键卸下当前服装和头饰，不影响舞台背景与其他伙伴。</p></div></div><div class="ds-side"><button type="button" class="outline ds-reset" data-action="unequipOutfitHead" ${demo||(!pet.outfit&&!pet.head&&!trial.outfit&&!trial.head)?'disabled':''}>卸下服装与头饰</button></div></div><div class="shop-filter"><div class="tabs shop-cat-tabs">${catMeta.map(c=>`<button type="button" data-action="shopCategory" data-value="${c}" class="${shopCategory===c?'selected':''}">${shopCatIconSvg(c)}<span>${c}</span><em class="cat-cnt">${catCount(c)}</em></button>`).join('')}</div><div class="sf-right"><span class="sf-count">共 ${available.length} 件${shopOwned?'收藏':''}</span><button class="outline ${shopOwned?'selected':''}" data-action="shopOwned">${shopOwned?'✓ 我的收藏':'我的收藏'}</button></div></div>${shopCategory==='气泡'?`<div class="bubble-shop-tip"><div><b>抖音风新气泡上新！</b> 狗头保命、流汗黄豆、摸鱼、吃瓜、卡皮巴拉、珍珠奶茶、线条修勾…… 商店款装备后同步桌面小猫；衣橱内另有 <b>13 款免费气泡</b>与飘屏混搭。</div><button type="button" class="primary bubble-shop-open-btn" data-action="bubbleStudio">打开气泡衣橱</button></div><div class="bubble-group-tabs">${[['all','全部气泡'],['funny','搞怪有梗'],['cute','软萌可爱'],['fancy','颜值典藏']].map(([g,n])=>{const cnt=g==='all'?groupBase.length:groupBase.filter(x=>(x.group||'cute')===g).length;return `<button type="button" class="bg-tab g-${g} ${shopBubbleGroup===g?'selected':''}" data-action="shopBubbleGroup" data-value="${g}">${n}<span>${cnt}</span></button>`}).join('')}</div>`:''}${shopCategory==='背景'?shopBgApplyPanelHtml():''}${shopCategory==='背景'?shopBgGroupBarHtml():''}${shopCategory==='背景'?shopDailyBgBarHtml():''}<div class="shop-items">${shopCategory==='气泡'&&shopBubbleGroup==='all'?shopBubbleDefaultCard():''}${available.map(z=>{if(z.kind==='seed')return shopCropCard(z);if(z.kind==='bubble')return shopBubbleCard(z);const owned=d.inventory.includes(z.id),on=!demo&&pet[z.kind]===z.id,trialing=trial[z.kind]===z.id,locked=!demo&&level(pet)<z.level,adm=isAdmin();let actsHtml='';if(adm){actsHtml=demo?`<button type="button" class="primary mg-shop-real-btn" data-mgshop="buyOnly" data-value="${esc(z.id)}">购买收藏</button>`:(on?`<button type="button" class="outline mg-shop-real-btn equipped-btn" disabled>已装备</button>`:`<button type="button" class="primary mg-shop-real-btn" data-mgshop="buyEquip" data-value="${esc(z.id)}" data-pet="${esc(pet.id)}">${owned?'装备':'购买并装备'}</button>`)}else if(on)actsHtml=`<button type="button" class="outline equipped-btn" disabled>已装备</button>`;else if(demo)actsHtml=`<button type="button" class="outline" disabled>领养后购买</button>`;else if(locked||(!owned&&d.coins<z.price))actsHtml=`<button type="button" class="outline lv-locked-btn" data-lg="guide" data-value="${esc(z.id)}">${locked?'等级不足':'金币不足'}</button>`;else actsHtml=`<button type="button" class="primary" data-action="${owned?'equip':'buy'}" data-value="${z.id}">${owned?'装备':'购买并装备'}</button>`;return `<article class="panel shop-card ${trialing?'previewed':''}">${(trialing||on)?`<div class="sc-badges">${trialing?'<em class="sc-badge trialing">试穿中</em>':''}${on?'<em class="sc-badge equipped">已装备</em>':''}</div>`:''}<button type="button" class="shop-sample theme-${z.id}" data-action="previewItem" data-value="${z.id}" aria-label="${trialing?'取消试穿':'试穿'}${esc(z.name)}" aria-pressed="${trialing}">${garmentArt(z)}</button><div class="shop-info"><small>${z.zodiac?'星座背景 · '+esc(z.zodiac):z.category} · Lv.${z.level}</small><h3>${z.name}</h3><p>${z.desc}</p></div><div class="shop-price">${adm?`<span class="mg-shop-price-l">${owned?'已收藏':`✦ ${z.price} 金币`}</span>`:(owned?'已收藏':`✦ ${z.price} 金币`)}${adm?'<small class="mg-free-tag">管理者免费</small>':''}</div><div class="shop-actions"><button type="button" class="${trialing?'primary':'outline'} shop-try-btn" data-action="previewItem" data-value="${z.id}" aria-pressed="${trialing}">${trialing?'取消试穿':'试穿'}</button>${actsHtml}</div>${z.kind==='background'?`<div class="shop-card-extra"><button type="button" class="outline shop-apply-ui-btn" data-action="uiBgCardApply" data-value="${z.id}">设为全部网页背景</button></div>`:''}</article>`}).join('')||'<div class="panel empty">此分类暂时没有可用商品。</div>'}</div>${archived.length?`<div class="panel"><h3>旧版收藏（保留）</h3><p class="muted">旧版贴图商品暂时归档，购买记录仍保留。</p><p>${archived.map(x=>esc(x.name)).join(' · ')}</p></div>`:''}</section></div>`;
+ return `<div class="shop-hero shop-hero-v2">${shopHeroBgSvg()}<div class="sh-left"><div class="sh-badge">${FocusPet3D.iconImg('shop')}<span>PET MARKET · 萌宠百货</span></div><h2>萌宠百货商店</h2><p class="sh-desc">装扮支持免费试穿，满意再兑换；农作物种子与萌系气泡也能用学习金币直接购买。</p><div class="sh-perks"><span class="sp-pink">${FocusPet3D.iconImg('heart')}免费试穿搭配</span><span class="sp-mint">${FocusPet3D.iconImg('coin')}专注学习赚金币</span><span class="sp-sky">${FocusPet3D.iconImg('sprout')}种子 · 服饰 · 气泡一站购</span></div></div><button type="button" class="shop-wallet wallet-v2" data-resource="coins" aria-label="查看金币详情" aria-haspopup="dialog"><span class="w-top"><span class="w-coin-ico">${FocusPet3D.iconImg('coin')}</span><span class="w-title"><small>我的学习金币</small><b><em>✦</em>${d.coins}</b></span><span class="w-go">明细 ↗</span></span><span class="w-goal"><span class="w-goal-lab"><span>今日专注赚币</span><b>${todayMin} / ${goalMin} 分钟</b></span><span class="w-bar"><i style="width:${goalPct}%"></i></span></span><span class="w-stats"><span class="w-stat"><b>${affordOutfits}</b><small>件新装可兑换</small></span><i class="w-div"></i><span class="w-stat"><b class="w-rate">1 分钟 ≈ 1 币</b><small>纯学习赚取 · 无充值</small></span></span><span class="w-foot">点击查看金币明细与获取攻略 →</span></button></div>${isAdmin()?'<div class="mg-shop-privilege-bar"><b>管理者自由衣橱特权</b><span>您可以直接购买并装备商店全部在售单品、免费领取种子：不消耗学习金币、不受伙伴等级限制，购买与装备结果实时保存至您的账号库存。</span></div>':''}<div class="wardrobe-layout shop8"><section class="panel fitting"><div class="panel-head"><h3>试衣间</h3><span class="tag">${hasTrial?'试穿预览中':'当前已装备'}</span></div><select id="shopPet">${demo?approved.map(i=>`<option value="demo:${i}" ${i===shopDemoType?'selected':''}>${esc(species[i].name)} · 试穿样模</option>`).join(''):d.pets.map(p=>`<option value="${esc(p.id)}" ${p.id===pet.id?'selected':''}>${esc(p.name)} · Lv.${level(p)}</option>`).join('')}</select>${demo?'<p class="muted">未领养也可浏览和试穿；种子商品无需领养即可购买。</p><button class="outline full" data-page="focus">开始学习 · 领养伙伴</button>':''}<div class="scene">${art(pet.type,pet.seconds,true,preview)}</div><h3>${esc(pet.name)} · Lv.${level(pet)}</h3>${!demo?`<button type="button" class="link rename-shop-link" data-action="rename" data-value="${esc(pet.id)}">修改昵称（仅自己可见）</button>`:''}${hasTrial?`<p class="trial-now">试穿预览 · ${trialNames}</p><small class="muted trial-tip">预览只改变上方展示，不影响已装备外观</small><button type="button" class="outline full" data-action="clearPreview">取消全部试穿</button>`:'<p class="muted">点击卡片「试穿」只在上方预览，点「装备」才保存到伙伴身上；切换分类不会丢失试穿。</p>'}<div class="wear-slots">${[['outfit','服装'],['head','饰品'],['background','背景']].map(([k,n])=>{const nm=wearName(k);return `<div class="wear-slot"><span class="slot-tag">${n}</span><b title="${esc(nm)}">${esc(nm)}</b><button type="button" class="link wear-reset" data-action="unequip" data-value="${k}" ${demo||!pet[k]?'disabled':''}>卸下</button></div>`}).join('')}</div><small class="muted fitting-note">试穿与装备互不干扰：装备只替换对应部位并清除该部位试穿。</small></section><section><div class="panel default-suit ds-strip"><div class="ds-main"><span class="ds-ico">${shopCatIconSvg('服装')}</span><div class="ds-txt"><div class="ds-title"><b>初始造型还原</b><span class="ds-tag">保留舞台背景</span></div><p class="muted">初始造型不额外穿戴服装与头饰；一键卸下当前服装和头饰，不影响舞台背景与其他伙伴。</p></div></div><div class="ds-side"><button type="button" class="outline ds-reset" data-action="unequipOutfitHead" ${demo||(!pet.outfit&&!pet.head&&!trial.outfit&&!trial.head)?'disabled':''}>卸下服装与头饰</button></div></div><div class="shop-filter"><div class="tabs shop-cat-tabs">${catMeta.map(c=>`<button type="button" data-action="shopCategory" data-value="${c}" class="${shopCategory===c?'selected':''}">${shopCatIconSvg(c)}<span>${c}</span><em class="cat-cnt">${catCount(c)}</em></button>`).join('')}</div><div class="sf-right"><span class="sf-count">共 ${available.length} 件${shopOwned?'收藏':''}</span><button class="outline ${shopOwned?'selected':''}" data-action="shopOwned">${shopOwned?'✓ 我的收藏':'我的收藏'}</button></div></div>${shopCategory==='气泡'?`<div class="bubble-shop-tip"><div><b>抖音风新气泡上新！</b> 狗头保命、流汗黄豆、摸鱼、吃瓜、卡皮巴拉、珍珠奶茶、线条修勾…… 商店款装备后同步桌面小猫；衣橱内另有 <b>13 款免费气泡</b>与飘屏混搭。</div><button type="button" class="primary bubble-shop-open-btn" data-action="bubbleStudio">打开气泡衣橱</button></div><div class="bubble-group-tabs">${[['all','全部气泡'],['funny','搞怪有梗'],['cute','软萌可爱'],['fancy','颜值典藏']].map(([g,n])=>{const cnt=g==='all'?groupBase.length:groupBase.filter(x=>(x.group||'cute')===g).length;return `<button type="button" class="bg-tab g-${g} ${shopBubbleGroup===g?'selected':''}" data-action="shopBubbleGroup" data-value="${g}">${n}<span>${cnt}</span></button>`}).join('')}</div>`:''}${shopCategory==='背景'?shopBgApplyPanelHtml():''}${shopCategory==='背景'?shopBgGroupBarHtml():''}${shopCategory==='背景'?shopDailyBgBarHtml():''}<div class="shop-items">${shopCategory==='气泡'&&shopBubbleGroup==='all'?shopBubbleDefaultCard():''}${available.map(z=>{if(z.kind==='seed')return shopCropCard(z);if(z.kind==='bubble')return shopBubbleCard(z);const owned=d.inventory.includes(z.id),on=!demo&&pet[z.kind]===z.id,trialing=trial[z.kind]===z.id,locked=!demo&&level(pet)<z.level,adm=isAdmin();let actsHtml='';if(adm){actsHtml=demo?`<button type="button" class="primary mg-shop-real-btn" data-mgshop="buyOnly" data-value="${esc(z.id)}">购买收藏</button>`:(on?`<button type="button" class="outline mg-shop-real-btn equipped-btn" disabled>已装备</button>`:`<button type="button" class="primary mg-shop-real-btn" data-mgshop="buyEquip" data-value="${esc(z.id)}" data-pet="${esc(pet.id)}">${owned?'装备':'购买并装备'}</button>`)}else if(on)actsHtml=`<button type="button" class="outline equipped-btn" disabled>已装备</button>`;else if(demo)actsHtml=`<button type="button" class="outline" disabled>领养后购买</button>`;else if(locked||(!owned&&d.coins<z.price))actsHtml=`<button type="button" class="outline lv-locked-btn" data-lg="guide" data-value="${esc(z.id)}">${locked?'等级不足':'金币不足'}</button>`;else actsHtml=`<button type="button" class="primary" data-action="${owned?'equip':'buy'}" data-value="${z.id}">${owned?'装备':'购买并装备'}</button>`;return `<article class="panel shop-card ${trialing?'previewed':''}">${(trialing||on)?`<div class="sc-badges">${trialing?'<em class="sc-badge trialing">试穿中</em>':''}${on?'<em class="sc-badge equipped">已装备</em>':''}</div>`:''}<button type="button" class="shop-sample theme-${z.id}" data-action="previewItem" data-value="${z.id}" aria-label="${trialing?'取消试穿':'试穿'}${esc(z.name)}" aria-pressed="${trialing}">${garmentArt(z)}</button><div class="shop-info"><small>${z.zodiac?'星座背景 · '+esc(z.zodiac):z.category} · Lv.${z.level}</small><h3>${z.name}</h3><p>${z.desc}</p></div><div class="shop-price">${adm?`<span class="mg-shop-price-l">${owned?'已收藏':`✦ ${z.price} 金币`}</span>`:(owned?'已收藏':`✦ ${z.price} 金币`)}${adm?'<small class="mg-free-tag">管理者免费</small>':''}</div><div class="shop-actions"><button type="button" class="${trialing?'primary':'outline'} shop-try-btn" data-action="previewItem" data-value="${z.id}" aria-pressed="${trialing}">${trialing?'取消试穿':'试穿'}</button>${actsHtml}</div>${z.kind==='background'?`<div class="shop-card-extra"><button type="button" class="outline shop-apply-ui-btn" data-action="uiBgCardApply" data-value="${z.id}" title="${esc(shopBgCardApplyMeta().title)}">${esc(shopBgCardApplyMeta().label)}</button></div>`:''}</article>`}).join('')||'<div class="panel empty">此分类暂时没有可用商品。</div>'}</div>${archived.length?`<div class="panel"><h3>旧版收藏（保留）</h3><p class="muted">旧版贴图商品暂时归档，购买记录仍保留。</p><p>${archived.map(x=>esc(x.name)).join(' · ')}</p></div>`:''}</section></div>`;
 }
 function download(name,body,mime){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:mime}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 document.addEventListener('click',e=>{const resource=e.target.closest('[data-resource]');if(resource&&d&&!resource.closest('#modal')){showResource(resource.dataset.resource);return}if(d){const inPop=e.target.closest('#farmSeedPop'),pickSoil=e.target.closest('[data-action="farmPlot"]'),inTip=e.target.closest('#seedTip'),inCrop=e.target.closest('#farmCropPop'),cropSoil=e.target.closest('[data-action="cropInfo"]'),inFarmerPop=e.target.closest('#farmFarmerPop'),farmerBtn=e.target.closest('[data-action="myFarmer"],[data-action="npcFarmer"],[data-action="openFarmerWardrobe"]');if(!inPop&&!pickSoil&&!inTip)closeFarmSeedPop();if(!inCrop&&!cropSoil&&!inTip)closeFarmCropPop();if(!inFarmerPop&&!farmerBtn)closeFarmFarmerPop()}const b=e.target.closest('button');if(!b||!d)return;if(b.dataset.page){page=b.dataset.page;render();return}const a=b.dataset.action,v=b.dataset.value;if(!a)return;if(a==='closePlanCelebration'){$('planCelebration')?.remove();return}if(a==='openIntro'){showIntroDialog();return}if(a==='closeIntro'){closeIntroDialog();return}if(a==='introStart'){closeIntroDialog();page='focus';render();window.scrollTo(0,0);return}if(a==='bubbleStudio'){showBubbleStudio();return}if(a==='close'){$('modal').close();return}if(a==='roomHeroNext'){const list=d.pets.filter(x=>!x.archived);if(list.length>1){const cur=list.find(x=>x.id===roomHeroPetId)||list.find(x=>x.id===choice)||list[0];roomHeroPetId=list[(list.indexOf(cur)+1)%list.length].id;const box=$('roomHeroStage');if(box)box.innerHTML=roomHeroStageHtml()}return}if(a==='editGoal'){showGoalEditor();return}if(a==='planViewFilter'){planViewFilter=v;render();return}if(a==='ciMode'){ciMode=v;ciDictErr='';ciDictHint=false;ciDictPeek=false;refreshCiDialog(v==='dict');return}if(a==='poemQuizOpen'){ciPreviewDate='';ciReciteOpen=new Set();ciReciteFull=false;showCheckinDialog('recite');return}if(a==='recitePeekLine'){const idx=Number(v);if(ciReciteOpen.has(idx))ciReciteOpen.delete(idx);else ciReciteOpen.add(idx);refreshCiDialog(false);return}if(a==='reciteToggleAll'){ciReciteFull=!ciReciteFull;refreshCiDialog(false);return}if(a==='dictHintLine'){ciDictHint=!ciDictHint;refreshCiDialog(true);return}if(a==='dictPeekLine'){ciDictPeek=!ciDictPeek;refreshCiDialog(true);return}if(a==='dictPrevLine'){if(ciDictDraft&&ciDictDraft.idx>0){const inp=$('poemDictInput');if(inp)ciDictDraft.answers[ciDictDraft.idx]=inp.value;ciDictDraft.idx--;ciDictErr='';ciDictHint=false;ciDictPeek=false;refreshCiDialog(true)}return}if(a==='dictPractice'){const poem=ciCache?.todayPoem;ciPracticing=true;ciDictDraft=poem?{date:isoDayKey(),poemId:poem.id,idx:0,answers:[]}:null;ciDictErr='';ciMode='dict';refreshCiDialog(true);return}if(a==='openProfile'){if($('modal').open)$('modal').close();openProfilePage(v);return}if(a==='profileBack'){page=profileBack||'journal';render();return}if(a==='profileEditOpen'){openProfileEditDialog();return}if(a==='journalMood'){journalMood=v;document.querySelectorAll('.j-mood').forEach(x=>x.classList.toggle('selected',x.dataset.value===v));return}if(a==='journalTagPick'){if(journalTags.includes(v))journalTags=journalTags.filter(t=>t!==v);else if(journalTags.length>=3){toast('一篇记录最多选 3 个话题');return}else journalTags.push(v);document.querySelectorAll('.j-tagpick').forEach(x=>x.classList.toggle('selected',journalTags.includes(x.dataset.value)));return}run(async()=>{switch(a){case'mode':mode=v;render();break;case'start':minutes=Math.max(1,Math.min(720,Math.round(Number($('minutes').value)||25)));subject=$('subject').value.trim()||'自主学习';await act('start',null,{choice,mode,minutes,subject});render();break;case'pause':await act(a);render();break;case'finish':{const old=d.active?.choice;await act(a);choice=old?.startsWith('new:')?(d.pets.at(-1)?.id||'new:0'):old||'new:0';render();break}case'cancel':if(confirm('放弃本次学习？')){await act(a);render()}break;case'continue':case'new':if(d.active)return toast('请先结束当前学习');{const own=a==='new'?d.pets.find(x=>x.type===+v&&!x.archived):null;choice=a==='new'?(own?own.id:'new:'+v):v}page='focus';render();break;case'pet':showPet(v);break;case'checkinDialog':ciPreviewDate='';await showCheckinDialog('read');break;case'checkin':{ciPreviewDate='';const ck=await hubApiFresh('hub/daily/checkin',{});if(ck&&ck.data){d=ck.data;if(ck.serverNow)serverOffset=ck.serverNow-Date.now();toast(ck.message||'签到成功')}else{await act('checkin')}ciCache=null;ciMode='read';ciReciteOpen=new Set();ciReciteFull=false;ciDictDraft=null;ciDictErr='';ciDictHint=false;ciDictPeek=false;ciPracticing=false;header();render();await showCheckinDialog('read');break}case'checkinMonth':shiftCiMonth(Number(v));renderCheckinDialog();break;case'checkinDay':case'checkinHistory':ciPreviewDate=v;ciMode='read';ciDictErr='';renderCheckinDialog();break;case'checkinTodayPoem':ciPreviewDate='';ciMode='read';ciDictErr='';renderCheckinDialog();break;case'profile':showProfile();break;case'heroBubble':{const el=document.querySelector('.hero-bubble');if(el){let t=APP_SOUP_QUOTES[Math.floor(Math.random()*APP_SOUP_QUOTES.length)];if(t===el.dataset.quote)t=APP_SOUP_QUOTES[(APP_SOUP_QUOTES.indexOf(t)+1)%APP_SOUP_QUOTES.length];el.dataset.quote=t;applyBubbleSkin()}}break;case'cropDetail':showCrop(v);break;case'close':$('modal').close();break;case'resourceGo':closeIntroDialog();$('modal').close();page=v;render();window.scrollTo(0,0);break;case'wardrobe':shopPreview='';trial={};shopCategory='服装';shopPet=v;$('modal').close();page='shop';render();break;case'shopCategory':shopCategory=v;shopBubbleGroup='all';shopBgGroup='all';syncShopPreviewId();render();break;case'shopBgGroup':shopBgGroup=v;render();break;case'shopBubbleGroup':shopBubbleGroup=v;render();break;case'shopOwned':shopOwned=!shopOwned;render();break;case'previewItem':{const it=shopItems.find(t=>t.id===v);if(!it)break;if(trial[it.kind]===v){delete trial[it.kind];syncShopPreviewId();render();toast('已取消该件试穿，恢复显示已装备款')}else{trial[it.kind]=v;shopPreview=v;render();toast('试穿预览中 · 不影响已装备外观')}break}case'clearPreview':shopPreview='';for(const k of Object.keys(trial))delete trial[k];render();toast('已结束全部试穿预览，已装备外观保持不变');break;case'uiBgTabPick':{if(['all','zodiac','classic','daily'].includes(v)){uiBgTab=v;uiBgGridMore=false;refreshUiBgPanelDom()}break}
 case'uiBgGridMore':{uiBgGridMore=!uiBgGridMore;refreshUiBgPanelDom();break}
-case'uiBgDest':{if(v==='ui'||v==='pet'){uiBgDest=v;uiBgGridMore=false;uiBgPickedScene=null;refreshUiBgPanelDom()}break}
+case'uiBgDest':{if(v==='ui'||v==='pet'){uiBgDest=v;uiBgPickedScene=null;if(uiBgDest==='pet'){const cp=uiBgCurrentPet();if(cp)uiBgStagePetId=cp.id}render()}break}
 case'uiBgScopeChip':{if(v==='global'||(typeof v==='string'&&v.startsWith('page:')&&Object.prototype.hasOwnProperty.call(UI_BG_PAGES,v.slice(5)))){uiBgScope=v;uiBgPickedScene=null;refreshUiBgPanelDom()}break}
 case'uiBgPick':{uiBgPickedScene=v||null;refreshUiBgPanelDom();break}
 case'uiBgStagePetPick':{uiBgStagePetId=v||'';uiBgPickedScene=null;refreshUiBgPanelDom();break}
 case'uiBgApplyPanel':{
- const scope=(uiBgScope==='global'||(uiBgScope.startsWith('page:')&&Object.prototype.hasOwnProperty.call(UI_BG_PAGES,uiBgScope.slice(5))))?uiBgScope:'global';
+ const scope=uiBgScopeNorm(uiBgScope);
  const val=uiBgWizardSelection(uiBgWizardPet());
  await applyUiBgValue(scope,val);
  render();
@@ -5089,9 +5079,15 @@ case'uiBgApplyPanel':{
 case'uiBgCardApply':{
  if(!v||!shopItems.some(x=>x.id===v&&x.kind==='background'))break;
  uiBgPickedScene=v;
- await savePrefs({uiBgGlobal:v,uiBgPages:{},dailyPageBg:true},{silent:true});
- applyDailyPageBg();render();
- toast('已将全部网页界面背景设为：'+uiBgSceneLabel(v));
+ if(uiBgDest==='pet'){
+  const p=uiBgCurrentPet();
+  if(!p){toast('请先领养一只伙伴');uiBgPickedScene=null;break}
+  uiBgStagePetId=p.id;
+  await runStageBgPlan(uiBgStageApplyPlan(v,p),p);
+ }else{
+  await applyUiBgValue(uiBgScopeNorm(uiBgScope),v);
+ }
+ uiBgPickedScene=null;applyDailyPageBg();render();
  break
 }
 case'uiBgClearPage':{
@@ -5155,7 +5151,8 @@ case'unequip':{if(!['outfit','head','background'].includes(v))break;delete trial
     }catch{}
     if(page==='visit'){refreshFarmLiveDom();refreshVisitGiftBtns();const ib=document.querySelector('.vh-inter-body');if(ib)ib.innerHTML=visitInterStateHtml()}
     break;
-   }case'farmPlot':farmPlot=Number(v);render();openFarmSeedPop(farmPlot,e.clientX,e.clientY);break;case'closeSeedPop':closeFarmSeedPop();break;case'renderRetry':hideSeedTip();closeFarmSeedPop();closeFarmCropPop();render();break;case'farmCamZoomIn':farmCamZoomBy(1.2);break;case'farmCamZoomOut':farmCamZoomBy(1/1.2);break;case'closeCropPop':closeFarmCropPop();break;
+   }case'farmPlot':farmPlot=Number(v);render();openFarmSeedPop(farmPlot,e.clientX,e.clientY);break;case'closeSeedPop':closeFarmSeedPop();break;case'renderRetry':hideSeedTip();closeFarmSeedPop();closeFarmCropPop();render();break;case'farmCamZoomIn':farmCamZoomBy(1.2);break;
+case'farmCamZoom100':farmCamZoomBy(1/Math.max(0.01,farmCam.ts));break;case'farmCamZoomOut':farmCamZoomBy(1/1.2);break;case'closeCropPop':closeFarmCropPop();break;
 case'myFarmer':openFarmFarmerPop(e.clientX,e.clientY);break;
 case'npcFarmer':npcDoEmote();break;
 case'closeFarmerPop':closeFarmFarmerPop();break;
@@ -5190,6 +5187,7 @@ document.addEventListener('change',e=>{
  if(e.target.id==='planSelect')run(async()=>{await act('planSelect',e.target.value);render()});
  if(e.target.id==='planDateInput'&&e.target.value){planDate=e.target.value;render()}
  if(e.target.id==='shopPet'){if(e.target.value.startsWith('demo:')){shopDemoType=Number(e.target.value.slice(5));shopPet=''}else shopPet=e.target.value;const npType=shopPet?(d.pets.find(p=>p.id===shopPet)?.type??shopDemoType):shopDemoType;for(const k of ['outfit','head']){const z=shopItems.find(x=>x.id===trial[k]);if(z&&z.petType!==undefined&&z.petType!==npType)delete trial[k]}syncShopPreviewId();render()}
+ if(e.target.id==='uiBgPageScope'){uiBgScope=uiBgScopeNorm(e.target.value);uiBgPickedScene=null;render()}
  if(e.target.id==='visibility')run(async()=>{await act('visibility',e.target.checked);render()})
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('planCelebration')?.remove();if(e.key==='Enter'&&!e.shiftKey&&e.target.dataset&&e.target.dataset.jcomment){e.preventDefault();run(()=>sendJournalComment(e.target.dataset.jcomment))}});
@@ -5975,29 +5973,15 @@ function resolveStageBg(pet,i){
  if(stageBgMode()==='shop')return owned.background||'default';
  return dailyBgTodayId()||owned.background||'default';
 }
-function showcaseBgId(){
- const pg=page||'dex';
- try{
-  if(d&&d.uiBgPages&&Object.prototype.hasOwnProperty.call(d.uiBgPages,pg)){
-   const ov=resolveUiBgScene(d.uiBgPages[pg]);
-   if(ov)return ov;
-  }
- }catch{}
- if(stageBgMode()==='shop'&&d){
-  const list=safePets(),p=list.find(x=>x.id===choice&&!x.archived)||list.find(x=>!x.archived);
-  return (p&&p.background)||'default';
- }
- if(uiBgRawValue(pg)!=='off'){const ui=resolveUiBgScene(uiBgRawValue(pg));if(ui)return ui}
- return dailyBgTodayId()||'default';
-}
+function showcaseBgId(){return dailyBgTodayId()||'sky';}
 function popStageBgId(){return showcaseBgId()}
 function syncShowcaseScenes(){
  try{
   if(typeof showcaseBgId!=='function')return;
   const sbg=showcaseBgId(),lbl=uiBgSceneLabel(sbg);
   document.querySelectorAll('canvas.pp-stage-canvas[data-live-scene],canvas.dhx-mini-stage-canvas[data-live-scene]').forEach(c=>{if(c.dataset.liveScene!==sbg)c.dataset.liveScene=sbg});
-  document.querySelectorAll('[data-pp-bg-label]').forEach(el=>{const t='明星舞台 · '+lbl;if(el.textContent!==t)el.textContent=t});
-  document.querySelectorAll('[data-dhx-bg-label]').forEach(el=>{const t='舞台背景 · '+lbl;if(el.textContent!==t)el.textContent=t});
+  document.querySelectorAll('[data-pp-bg-label]').forEach(el=>{const t='每日天幕 · '+lbl;if(el.textContent!==t)el.textContent=t});
+  document.querySelectorAll('[data-dhx-bg-label]').forEach(el=>{const t='每日天幕 · '+lbl;if(el.textContent!==t)el.textContent=t});
  }catch(e){console.error('syncShowcaseScenes',e)}
 }
 function refreshDexShowcaseDom(){
