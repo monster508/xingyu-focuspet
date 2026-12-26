@@ -3,22 +3,13 @@
 像素风学习养宠与专注陪伴软件。支持专注计时、像素宠物养成与换装、房间布置、农场种植与好友互访、每日签到与图鉴、天气氛围、管理员后台与意见反馈，以及可选的 AI 对话陪伴。
 
 - **纯 Python 标准库 + SQLite 后端**：运行不需要 `pip install` 任何第三方包，Python 3.10+ 即可启动。
-- **两种用法**：下载打包好的桌面安装包（普通用户最省事），或自己部署 Python 网页版（让任何人点开一个网址直接玩，不分 Windows / macOS / 手机）。
+- **全量源码开源，自己本地部署**：作者不再对外提供成品安装包下载。大家在本地电脑或自己的服务器拉取源码启动网页版，朋友或同学访问你部署出来的网址即可使用（不分 Windows / macOS / 手机）。
 
 ## 界面预览
 
-![专注主页](https://github.com/monster508/xingyu-downloads/releases/download/v0.15.0/screenshot-focus-home.png)
-![房间与农场](https://github.com/monster508/xingyu-downloads/releases/download/v0.15.0/screenshot-room-farm.png)
-![AI 对话设置](https://github.com/monster508/xingyu-downloads/releases/download/v0.15.0/screenshot-ai-settings.png)
-
-## 不想自己部署？直接下载安装包
-
-普通用户可以直接下载作者构建好的单机本地安装包（数据存在各自电脑本地，不用服务器）：
-
-- 图文下载页（自动识别系统）：https://monster508.github.io/xingyu-downloads/
-- GitHub Releases：https://github.com/monster508/xingyu-downloads/releases
-
-单机本地版支持用户各自填写自己的 AI API Key（或选本机 Ollama），适合个人独立使用。如果你希望朋友点开网址就直接玩、不装软件，请按下面任一方式自行部署网页版。
+![专注主页](docs/images/screenshot-focus-home.png)
+![房间与农场](docs/images/screenshot-room-farm.png)
+![AI 对话设置](docs/images/screenshot-ai-settings.png)
 
 ---
 
@@ -109,9 +100,9 @@ curl -b fp_cookies.txt -H "Content-Type: application/json" -d "{\"code\":\"MyCla
 
 > 提醒：千万不要把你私有的 `config.json`、`data/` 目录或 `.sqlite3` 文件提交或上传到公开仓库。`.gitignore` 和 `.dockerignore` 已默认排除它们。
 
-## 自己用 GitHub Actions 构建桌面安装包
+## 补充：桌面安装包构建脚本（仅供 Fork 者自行打包）
 
-仓库 `.github/workflows/build-desktop.yml` 可构建 Windows NSIS 安装包（`.exe`）以及 macOS Apple 芯片（arm64）与 Intel（x64）DMG 安装包，并内置桌面猫与本地后端自检。Fork 本仓库后，在自己的 GitHub 仓库 `Actions` 页手动触发该工作流即可免费构建（公开仓库使用 GitHub 托管 Runner 不扣费）。构建产物可在 Release 工作流中打包发布。
+作者不再发布或托管成品桌面安装包。如果你自己还想在桌面客户端里运行，仓库保留了 `.github/workflows/build-desktop.yml`：可在你的 Fork 仓库 `Actions` 页手动触发，自行构建 Windows `.exe` 与 macOS `.dmg`（公开 Fork 仓库使用 GitHub 托管 Runner 不扣费）。只部署网页版的话完全不需要这一步，直接用上面的 Python 或 Docker 方式即可。
 
 ## 目录结构
 
