@@ -209,10 +209,6 @@ def unique_wx_name(c,base,exclude_id=None):
 def create(c,login,name,p,role='user',wx_openid=None,wx_name=None):
  i=ident(); s=secrets.token_hex(16); fpid=new_fpid(c)
  c.execute('INSERT INTO users(id,login,name,salt,pw,role,created,data,disabled,fpid,wx_openid,wx_name,last_seen) VALUES(?,?,?,?,?,?,?,?,0,?,?,?,?)',(i,login,name,s,hashpw(p,s),role,now(),json.dumps(fresh(),ensure_ascii=False),fpid,wx_openid,wx_name,now()))
- if LOCAL_BUNDLE and role=='user' and not str(login or '').startswith(('demo:','wx:')) and not str(os.environ.get('FOCUSPET_SUPER_UID') or '').strip():
-  ensure_manager_tables(c)
-  if not c.execute("SELECT 1 FROM app_meta WHERE key='super_uid'").fetchone():
-   c.execute("INSERT OR IGNORE INTO app_meta(key,value) VALUES('super_uid',?)",(i,));_SUPER_CACHE['t']=0.0;_SUPER_CACHE['uid']=None
  return i
 
 def data(u):
@@ -1153,7 +1149,6 @@ def pet_chat_llm(b):
   print('LLM request failed:',type(e).__name__,flush=True)
   return dict(ok=False,configured=True,error='连接模型超时或失败')
 
-DEFAULT_ADMIN_UID='65e3a747ff26a96eca9b'
 _SUPER_CACHE={'t':0.0,'uid':None}
 _MANAGER_UIDS_CACHE={'t':0.0,'uids':set()}
 _MGR_TABLE_READY=False
@@ -1180,7 +1175,7 @@ def super_uid(c=None):
  def _q(cc):
   ensure_manager_tables(cc)
   r=cc.execute("SELECT value FROM app_meta WHERE key='super_uid'").fetchone()
-  return (str(r[0]).strip() if r and str(r[0]).strip() else DEFAULT_ADMIN_UID)
+  return (str(r[0]).strip() if r and str(r[0]).strip() else '')
  u=_q(c) if c is not None else None
  if u is None:
   with connect() as cc:u=_q(cc)
@@ -1713,58 +1708,26 @@ class Handler(BaseHTTPRequestHandler):
     if method=='POST' and path!='/api/desktop-pet':user_store.begin_immediate(c)
     u=self.user(c,admin)
     if u and now()-(u['last_seen'] or 0)>15000:c.execute('UPDATE users SET last_seen=? WHERE id=?',(now(),u['id']))
-    if path=='/api/config' and method=='GET':return self.reply(dict(wechat=WXOK,wechatLocal=not WXOK,hubNative=True,superManagerId=super_uid(),localBundle=LOCAL_BUNDLE))
+    if path=='/api/config' and method=='GET':return self.reply(dict(wechat=False,wechatLocal=False,hubNative=True,superManagerId=super_uid(),localBundle=LOCAL_BUNDLE))
     if path=='/api/local-ai/config' and method=='POST':
      if not LOCAL_BUNDLE:return self.reply({'error':'页面不存在'},404)
      if not u or u['role']!='user':return self.reply({'error':'请先登录普通用户账号'},401)
      return self.reply(local_ai_save_cfg(b))
-    if path=='/api/wechat/start' and method=='GET':
-     require(WXOK,'微信登录尚未配置');state=secrets.token_urlsafe(24);c.execute('INSERT INTO oauth VALUES(?,?)',(state,now()+600000));c.commit();return self.redirect('https://open.weixin.qq.com/connect/qrconnect?'+urllib.parse.urlencode(dict(appid=WX['appid'],redirect_uri=WX['redirect_uri'],response_type='code',scope='snsapi_login',state=state))+'#wechat_redirect','fp_wx_state='+state+'; Path=/api/wechat/callback; Max-Age=600; HttpOnly; SameSite=Lax; Secure')
-    if path=='/api/wechat/callback' and method=='GET':
-     require(WXOK,'微信登录尚未配置');state=q.get('state',[''])[0];code=q.get('code',[''])[0];co=SimpleCookie(self.headers.get('Cookie',''));require('fp_wx_state' in co and hmac.compare_digest(co['fp_wx_state'].value,state),'微信授权会话不匹配');require(code and c.execute('SELECT 1 FROM oauth WHERE state=? AND expires>?',(state,now())).fetchone(),'微信授权已过期');c.execute('DELETE FROM oauth WHERE state=?',(state,));c.commit()
-     try:
-      with urllib.request.urlopen('https://api.weixin.qq.com/sns/oauth2/access_token?'+urllib.parse.urlencode(dict(appid=WX['appid'],secret=WX['secret'],code=code,grant_type='authorization_code')),timeout=10) as r: wx=json.load(r)
-      require(wx.get('openid') and wx.get('access_token'),'微信授权失败')
-      nick=''
-      try:
-       with urllib.request.urlopen('https://api.weixin.qq.com/sns/userinfo?'+urllib.parse.urlencode(dict(access_token=wx['access_token'],openid=wx['openid'])),timeout=8) as r2: ui=json.load(r2)
-       nick=str(ui.get('nickname') or '')[:24]
-      except Exception: nick=''
-     except Exception: raise ValueError('无法连接微信服务器，请稍后再试')
-     wxid=wx['openid'];login='wx:'+wxid;existing=c.execute('SELECT * FROM users WHERE wx_openid=? OR login=?',(wxid,login)).fetchone();require(not existing or not existing['disabled'],'账户已停用')
-     if existing:
-      i=existing['id']
-      if nick:c.execute('UPDATE users SET wx_name=?,last_seen=? WHERE id=?',(nick,now(),i))
-     else:
-      name=unique_wx_name(c,nick or ('微信旅人'+str(secrets.randbelow(9000)+1000)))
-      i=create(c,login,name,secrets.token_urlsafe(18),'user',wxid,nick or name)
-     cookie=self.session(c,i);c.commit();return self.redirect('/',cookie)
+    if path in ('/api/wechat/start','/api/wechat/callback') and method=='GET':
+     return self.reply({'error':'微信登录已关闭，请使用账号密码登录'},403)
     if path=='/api/wechat/ticket' and method=='POST':
      t=secrets.token_urlsafe(24);c.execute('INSERT INTO oauth VALUES(?,?)',(t,now()+300000));c.commit();return self.reply(dict(ticket=t,expiresIn=300))
     if path=='/api/wechat/confirm' and method=='POST':
+     if not (b.get('bind') and u and u['role']=='user'):return self.reply({'error':'微信登录已关闭，请使用账号密码登录'},403)
      ticket=str(b.get('ticket') or '');require(c.execute('SELECT 1 FROM oauth WHERE state=? AND expires>?',(ticket,now())).fetchone(),'二维码已过期，请重新获取');c.execute('DELETE FROM oauth WHERE state=?',(ticket,))
      wx_key=str(b.get('wxKey') or '');require(8<=len(wx_key)<=128,'微信身份参数无效')
      wx_openid='localwx:'+hashlib.sha256(wx_key.encode()).hexdigest()[:24]
      nick=str(b.get('nickname') or '').strip()[:24]
-     if b.get('bind') and u and u['role']=='user':
-      other=c.execute('SELECT id FROM users WHERE wx_openid=?',(wx_openid,)).fetchone()
-      require(not other or other['id']==u['id'],'该微信已绑定其他账号')
-      wx_name=unique_wx_name(c,nick,u['id']) if nick else (u['wx_name'] or u['name'])
-      c.execute('UPDATE users SET wx_openid=?,wx_name=? WHERE id=?',(wx_openid,wx_name,u['id']));c.commit()
-      return self.reply(dict(ok=True,bound=True,fpid=u['fpid'],wxName=wx_name,message='已绑定微信身份，会出现在「微信好友在用」列表中'))
-     require(not WXOK,'当前已配置官方微信登录，请使用官方扫码入口')
-     ex=c.execute('SELECT * FROM users WHERE wx_openid=?',(wx_openid,)).fetchone();renamed=False
-     if ex:
-      require(not ex['disabled'],'账户已停用');i=ex['id'];name=ex['name']
-     else:
-      base=nick if 2<=len(nick)<=24 else ('微信旅人'+str(secrets.randbelow(9000)+1000))
-      name=unique_wx_name(c,base);renamed=(name!=base)
-      i=create(c,'wx:'+wx_openid,name,secrets.token_urlsafe(18),'user',wx_openid,name)
-     cookie=self.session(c,i,bool(b.get('remember',True)));c.commit()
-     u2=c.execute('SELECT * FROM users WHERE id=?',(i,)).fetchone()
-     msg=f'微信登录成功，欢迎「{name}」'
-     if renamed:msg=f'昵称已被占用，已分配唯一昵称「{name}」，并生成专属 ID {u2["fpid"]}'
-     return self.reply(dict(ok=True,name=name,fpid=u2['fpid'],renamed=renamed,message=msg),cookie=cookie)
+     other=c.execute('SELECT id FROM users WHERE wx_openid=?',(wx_openid,)).fetchone()
+     require(not other or other['id']==u['id'],'该微信已绑定其他账号')
+     wx_name=unique_wx_name(c,nick,u['id']) if nick else (u['wx_name'] or u['name'])
+     c.execute('UPDATE users SET wx_openid=?,wx_name=? WHERE id=?',(wx_openid,wx_name,u['id']));c.commit()
+     return self.reply(dict(ok=True,bound=True,fpid=u['fpid'],wxName=wx_name,message='已绑定微信身份，会出现在「微信好友在用」列表中'))
     if path in ('/api/register','/api/login','/api/demo') and method=='POST':
      if path=='/api/demo':i=create(c,'demo:'+ident(),'试玩旅人'+ident()[:4],secrets.token_urlsafe(24));
      else:
@@ -1815,17 +1778,7 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/manager/me' and method=='GET':
      return self.reply(dict(ok=True,isManager=is_manager_uid(u['id'],c),isSuperManager=is_super_uid(u['id'],c),superManagerId=super_uid(c)))
     if path=='/api/manager/claim' and method=='POST':
-     if (os.environ.get('FOCUSPET_SUPER_UID') or str(CONFIG.get('super_manager_uid') or '')).strip():return self.reply({'error':'服务器已通过环境变量指定超级管理者'},403)
-     ensure_manager_tables(c)
-     if c.execute("SELECT 1 FROM app_meta WHERE key='super_uid'").fetchone():return self.reply({'error':'超级管理者已完成设置'},403)
-     expected=os.environ.get('FOCUSPET_MANAGER_CLAIM_CODE') or str(CONFIG.get('manager_claim_code') or '')
-     if not expected:return self.reply({'error':'服务器未开启认领密码，请在环境变量 FOCUSPET_MANAGER_CLAIM_CODE 中设置'},403)
-     code=str(b.get('code') or '')
-     if not code or not hmac.compare_digest(code,expected):return self.reply({'error':'认领密码不正确'},403)
-     require(not str(u['login'] or '').startswith('demo:'),'试玩账号不能设为超级管理者')
-     c.execute("INSERT OR REPLACE INTO app_meta(key,value) VALUES('super_uid',?)",(u['id'],));c.execute('DELETE FROM managers WHERE uid=?',(u['id'],));c.commit()
-     with _MGR_GUARD:_SUPER_CACHE['t']=0.0;_MANAGER_UIDS_CACHE['t']=0.0
-     return self.reply(dict(ok=True,isManager=True,isSuperManager=True,superManagerId=u['id']))
+     return self.reply({'error':'超级管理者不开放认领，仅限作者本人指定账号'},403)
     if path=='/api/manager/team' and method=='GET':
      if not is_manager_uid(u['id'],c):return self.reply({'error':'仅管理者可查看管理员团队'},403)
      ensure_manager_tables(c)

@@ -1026,12 +1026,7 @@ function mgTeamTabHtml(){
    <button type="button" class="mg-blue-btn" data-mg="teamLookup">查找账号</button>
   </div><div id="mgTeamLookupBox">${mgTeamLookupHtml()}</div>`:''}
  </section>
- <div id="mgTeamDynamic">${mgTeamDynamicHtml()}</div>
- <details style="margin-top:14px;padding:12px 16px;border-radius:12px;border:1.5px solid #dbe9fb;background:#fff;font-size:12.5px;color:#5b6b8c">
-  <summary style="cursor:pointer;font-weight:700;color:#1f2b5c">首次部署超级管理者认领（仅全新部署使用）</summary>
-  <p style="margin:10px 0 8px;line-height:1.7">全新服务器首次部署时，部署者在服务端环境变量 FOCUSPET_MANAGER_CLAIM_CODE 设置认领密码后，在这里输入该密码即可把当前登录账号设为超级管理者。已完成设置或已由环境变量指定时不可重复认领。</p>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="mgClaimCode" type="password" class="mg-input" style="flex:1;min-width:200px" placeholder="输入服务器认领密码" autocomplete="off"><button type="button" class="mg-soft-btn sm" data-mg="claimSuper">认领超级管理者</button></div>
- </details>`;
+ <div id="mgTeamDynamic">${mgTeamDynamicHtml()}</div>`;
 }
 function mgArmConfirm(btn,key,nextText){
  if(!btn)return false;
@@ -1100,19 +1095,7 @@ async function mgTeamLookup(presetQ){
   mgTeamLookupLoading=false;renderMgTeamDynamic();
  }
 }
-async function mgClaimSuper(){
- const inp=$('mgClaimCode'),code=inp?inp.value:'';
- if(!code){toast('请输入服务器认领密码');return}
- try{
-  const r=await api('manager/claim',{code});
-  if(r.superManagerId){managerSuperId=r.superManagerId;ADMIN_ACCOUNT_ID=r.superManagerId}
-  isManagerFlag=true;isSuperManagerFlag=true;if(inp)inp.value='';
-  toast('超级管理者设置成功，你的账号已拥有最高权限');
-  syncManagerUi();render();await loadManagerTeam(true);loadManagerUsers(true);
- }catch(e){toast(e.message||'认领未完成')}
-}
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target&&e.target.id==='mgTeamQ'){e.preventDefault();mgTeamLookup()}});
-document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target&&e.target.id==='mgClaimCode'){e.preventDefault();mgClaimSuper()}});
 function syncMgUserFilterBtns(){document.querySelectorAll('#mgUserScopeBtns [data-scope]').forEach(b=>b.classList.toggle('on',b.dataset.scope===mgUserFilter))}
 
 /* ---------- 管理者中心：意见反馈信箱 ---------- */
@@ -1528,7 +1511,6 @@ document.addEventListener('click',e=>{
  if(a==='teamGrant'){mgGrantUid(mg.dataset.uid,mg);return}
  if(a==='teamRevoke'){mgRevokeUid(mg.dataset.uid,mg);return}
  if(a==='teamToggle'){mgToggleUid(mg.dataset.uid,mg);return}
- if(a==='claimSuper'){mgClaimSuper();return}
  if(a==='useItem'){managerUseCardItem(mg.dataset.id);return}
  if(a==='applyTrialToPet'){managerApplyTrialToPet();return}
  if(a==='fbFilter'){mgFbFilter=mg.dataset.f;syncMgFbFilterBtns();renderMgFbDynamic();return}
@@ -1674,10 +1656,8 @@ function setRegister(v){if(register!==v)authMode()}
 $('switchAuth').onclick=authMode;
 $('loginForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';try{const p=$('password').value;if(register&&(!p||p.length<6||!/[A-Za-z]/.test(p)||!/[0-9]/.test(p)))throw Error('密码需至少 6 位，且必须同时包含字母和数字');if(register&&p!==$('confirmPass').value)throw Error('两次密码不一致');await api(register?'register':'login',{name:$('username').value.trim(),password:p,remember:$('remember').checked});await loadMe()}catch(e){$('authError').textContent=e.message}};
 $('demo').onclick=()=>run(async()=>{await api('demo',{});await loadMe()});
-let wxOfficial=false,localBundleOn=false,localAiStatus=null,localAiTried=false,localAiStatusLoading=false;
-$('wechat').onclick=async()=>{try{const c=await api('config');if(c.wechat){location.href='/api/wechat/start';return}}catch{}openWxSetupModal()};
-function updateWxLoginHint(){const el=$('wxLoginHint');if(!el)return;el.textContent=wxOfficial?'已接入微信开放平台官方扫码':''}
-api('config').then(c=>{wxOfficial=!!c.wechat;localBundleOn=!!c.localBundle;hubNativePreferred=!!c.hubNative;if(c.superManagerId)managerSuperId=c.superManagerId;if(localBundleOn&&page==='settings')render();updateWxLoginHint()}).catch(()=>{updateWxLoginHint()});
+let localBundleOn=false,localAiStatus=null,localAiTried=false,localAiStatusLoading=false;
+api('config').then(c=>{localBundleOn=!!c.localBundle;hubNativePreferred=!!c.hubNative;if(c.superManagerId)managerSuperId=c.superManagerId;if(localBundleOn&&page==='settings')render()}).catch(()=>{});
 $('logout').onclick=()=>run(async()=>{try{await api('logout',{})}catch{}resetAccountScope();setRegister(false);user=null;isManagerFlag=false;isSuperManagerFlag=false;managerTeamCache=null;mgTeamCandidates=null;d=null;dailyHub=null;fbReplyUnread=0;applyDailyPageBg();applyBubbleDensity();if(typeof syncFbReplyDot==='function')syncFbReplyDot();$('app').hidden=true;$('auth').hidden=false;$('password').value='';$('confirmPass').value=''});
 function elapsed(a=d.active){return a?Math.max(0,Math.floor(a.elapsed+(a.started?(Date.now()+serverOffset-a.started)/1000:0))):0}
 function selected(){const c=String(d.active?.choice||choice||'new:0'),pets=safePets();const pet=pets.find(p=>p.id===c);if(pet)return pet;const idx=Number(c.split(':')[1])||0;const sp=species[idx]||species[0]||{name:'学习伙伴'};return{type:idx,seconds:0,name:sp.name}}
@@ -1788,32 +1768,6 @@ $('modal').addEventListener('close',()=>{const m=$('modal');if(!m.open)m.classLi
 async function copyText(t){
  try{await navigator.clipboard.writeText(t)}catch{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch{}ta.remove()}
  toast('已复制专属 ID：'+t);
-}
-const WX_CFG_TPL='{"wechat":{\n  "appid":"你的AppID",\n  "secret":"你的AppSecret",\n  "redirect_uri":"https://你的备案域名/api/wechat/callback"\n}}';
-function closeWxLayer(){const l=$('wxLayer');if(l)l.hidden=true}
-function mountWxLayer(html){
- let layer=$('wxLayer');if(!layer){layer=document.createElement('div');layer.id='wxLayer';layer.className='wx-layer';layer.hidden=true;document.body.appendChild(layer)}
- layer.innerHTML=html;layer.hidden=false;
- layer.querySelectorAll('[data-wx-close]').forEach(b=>b.onclick=closeWxLayer);
- if(!layer.dataset.bound){layer.dataset.bound='1';layer.addEventListener('mousedown',e=>{if(e.target===layer)closeWxLayer()});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeWxLayer()})}
- return layer;
-}
-function openWxSetupModal(){
- mountWxLayer(`<div class="wx-setup-card" role="dialog" aria-modal="true" aria-label="开通真实微信扫码登录">
-  <div class="wx-setup-head"><h3>开通真实微信扫码登录</h3><button type="button" class="wx-setup-close" data-wx-close aria-label="关闭">×</button></div>
-  <div class="wx-body wx-setup-body">
-   <p class="wx-setup-lead">之前弹窗里的图案只是本地画的示意图案，不是微信官方二维码，所以手机扫了没有反应。现在已彻底移除假二维码和模拟登录；服务端的真实微信官方 OAuth 接口已经写好，但还差微信官方要求的外部资质和域名才能跑通。</p>
-   <ol class="wx-setup-list">
-    <li><b>微信开放平台「网站应用」</b>：在 <a href="https://open.weixin.qq.com" target="_blank" rel="noopener">open.weixin.qq.com</a> 用<b>企业/组织等非个人主体</b>完成开发者资质认证（个人主体不能注册网站应用），创建「网站应用」审核通过后拿到 <b>AppID / AppSecret</b>，并开通 <code>snsapi_login</code>（网页扫码）权限。</li>
-    <li><b>ICP 备案域名 + HTTPS</b>：准备一个已备案（备案主体与开放平台主体一致）并支持 HTTPS 的域名，填进应用「授权回调域」，并让该域名指向本服务。微信官方不允许填 <code>127.0.0.1</code>、IP 或带端口的地址。</li>
-    <li><b>写入配置并重启服务</b>：在项目根目录新建 <code>config.json</code>（路径与「授权回调域」须保持一致），保存后重启 <code>server.py</code>。</li>
-   </ol>
-   <pre class="wx-cfg-pre">${esc(WX_CFG_TPL)}</pre>
-   <p class="wx-setup-note">配好后，点「微信扫码登录」会直接跳转到微信官方 <code>open.weixin.qq.com/connect/qrconnect</code> 真二维码页面，手机扫码确认即登录。注意：扫码成功后浏览器落在该备案域名上，之后请用 <b>https://你的域名</b> 访问网站（不要用 127.0.0.1），否则带不上登录 Cookie。若域名指向别的公网服务器，还需做端口转发/反向代理把请求转回本服务。</p>
-   <p class="wx-setup-note">提示：微信官方扫码只能获取你的 openid 与昵称，拿不到微信好友列表。你可以把已有的 AppID、AppSecret 和备案域名发给我，我直接帮你写好配置并重启验证。</p>
-   <div class="wx-setup-actions"><button type="button" class="primary" id="wxCopyCfg">复制配置模板</button><a class="outline wx-link-btn" href="https://open.weixin.qq.com" target="_blank" rel="noopener">打开微信开放平台</a><button type="button" class="soft" data-wx-close>知道了</button></div>
-  </div></div>`);
- $('wxCopyCfg').onclick=async()=>{try{await navigator.clipboard.writeText(WX_CFG_TPL)}catch{const ta=document.createElement('textarea');ta.value=WX_CFG_TPL;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}toast('已复制 config.json 配置模板')};
 }
 function wxStatusHtml(r){
  if(r.active)return `<span class="wx-badge focus">● 专注中 · ${esc(r.subject)}</span>`;
