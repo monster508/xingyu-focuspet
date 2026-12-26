@@ -41,6 +41,7 @@ if (ROOT/'config.json').exists(): CONFIG=json.loads((ROOT/'config.json').read_te
 WX={k:os.environ.get('WECHAT_'+k.upper(),CONFIG.get('wechat',{}).get(k,'')) for k in ('appid','secret','redirect_uri')}
 WXOK=all(WX.values()) and WX['redirect_uri'].startswith('https://')
 SECURE=os.environ.get('FOCUSPET_SECURE_COOKIE','0')=='1' or WXOK
+CLOUD_MODE=os.environ.get('FOCUSPET_CLOUD_MODE','0')=='1'
 
 def now(): return int(time.time()*1000)
 def ident(): return secrets.token_hex(10)
@@ -1160,6 +1161,152 @@ def load_feedback_hub():
  feedback_hub.ADMIN_ACCOUNT_ID=super_uid()
  return feedback_hub
 
+def _cloud_safe_float(v,default=0.0):
+ try:return float(v)
+ except (TypeError,ValueError):return default
+
+def _cloud_fr_root():
+ return Path(load_feedback_hub()._desktop_paths()[1])
+
+def _cloud_target_brief(d,fh):
+ pets_raw=[p for p in (d.get('pets') or []) if isinstance(p,dict) and not p.get('archived')]
+ bp_id=str(d.get('buddyPetId') or '')
+ bq=next((p for p in pets_raw if p.get('id')==bp_id),None) if bp_id else None
+ if bq is not None:
+  pt,slot,head=fh._desktop_norm_look(d,bq)
+  return {'id':str(bq['id'])[:40],'type':pt,'name':str(bq.get('name') or '伙伴')[:16],'outfit':slot,'head':head},bq
+ bbt=d.get('buddyBreedType');bt=bbt if isinstance(bbt,int) and not isinstance(bbt,bool) else -1
+ if bt in fh.DESKTOP_TYPES:
+  return {'id':'','type':int(bt),'name':fh.DESKTOP_BREED_NAMES.get(int(bt),'伙伴'),'outfit':'','head':''},None
+ ac=d.get('active') if isinstance(d.get('active'),dict) else {}
+ q=next((p for p in pets_raw if ac.get('choice') and p.get('id')==ac.get('choice')),None) or (pets_raw[0] if pets_raw else None)
+ if q is not None:
+  pt,slot,head=fh._desktop_norm_look(d,q)
+  return {'id':str(q['id'])[:40],'type':pt,'name':str(q.get('name') or '伙伴')[:16],'outfit':slot,'head':head},q
+ return {'id':'','type':0,'name':fh.DESKTOP_BREED_NAMES.get(0,'雪球'),'outfit':'','head':''},None
+
+def cloud_pet_state(u,d=None):
+ """按登录用户本人的数据纯计算桌面猫状态，绝不读写全局 desktop-pet-live.json，也不启停进程。"""
+ fh=load_feedback_hub()
+ if d is None:d=data(u)
+ tb,target_raw=_cloud_target_brief(d,fh)
+ out_pt=int(tb['type']);out_out=tb['outfit'];out_head=tb['head']
+ fr_root=_cloud_fr_root()
+ out_dir=fh._desktop_dir_name(out_pt,out_out,out_head);out_fdir=fr_root/out_dir
+ if fh._desktop_has_real_frames(out_fdir,out_pt,out_out,out_head,fr_root):
+  use_look=out_dir;frame_token=out_dir
+ else:
+  ndir=Path(fh._desktop_naked_dir(out_pt,fr_root))
+  use_look=out_dir+'_n'
+  try:ndir_res=ndir.resolve();fr_res=fr_root.resolve()
+  except Exception:ndir_res=ndir;fr_res=fr_root
+  if ndir_res.parent==fr_res and re.fullmatch(r'[0-9a-f]{16}',ndir.name):frame_token=ndir.name
+  else:frame_token='buddy'
+ act_d=d.get('active') if isinstance(d.get('active'),dict) else None
+ if isinstance(act_d,dict):
+  el=_cloud_safe_float(act_d.get('elapsed'))+(max(0,now()-_cloud_safe_float(act_d.get('started')))/1000.0 if act_d.get('started') else 0)
+  focus_out=dict(active=True,running=bool(act_d.get('started')),mode=str(act_d.get('mode') or 'down')[:8],elapsed=max(0.0,el),target=_cloud_safe_float(act_d.get('target')),subject=str(act_d.get('subject') or '')[:24])
+ else:
+  focus_out=dict(active=False,running=False,mode='down',elapsed=0.0,target=0.0,subject='')
+ care_out=dict(kind='',time=0.0)
+ if target_raw is not None:
+  cl=target_raw.get('careLog') if isinstance(target_raw.get('careLog'),list) else []
+  if cl and isinstance(cl[-1],dict):care_out=dict(kind=str(cl[-1].get('kind') or '')[:16],time=_cloud_safe_float(cl[-1].get('time')))
+ frame_files=[f'{out_pt}_{p}_{i}.png' for p,cnt in fh.DESKTOP_POSE_COUNTS.items() for i in range(cnt)]
+ payload=dict(
+  version=1,updatedAt=now(),lookKey=use_look,frameDir=str(fr_root/out_dir),frameToken=frame_token,frameFiles=frame_files,
+  pet=tb,focus=focus_out,care=care_out,hint=None,pets=fh._desktop_pets_brief(d.get('pets')),uid=str(u['id']),
+  bubbleStyle=str(d.get('bubbleStyle') or ''),bubbleSkin=str(d.get('bubbleSkin') or ''),
+ )
+ return payload
+
+def _cloud_write_look_frames(out_pt,out_out,out_head,out_fdir,frames,fh):
+ out_fdir=Path(out_fdir);decoded={}
+ for pname,cnt in fh.DESKTOP_POSE_COUNTS.items():
+  lst=frames.get(pname) if isinstance(frames,dict) else None
+  if not isinstance(lst,list) or len(lst)!=cnt:raise ValueError('陪伴帧数量不完整，请重新同步')
+  decoded[pname]=[]
+  for item in lst:
+   if not isinstance(item,str) or len(item)>140000:raise ValueError('陪伴帧格式有误')
+   try:raw=base64.b64decode(item.encode('ascii'),validate=True)
+   except Exception:raise ValueError('陪伴帧编码无效')
+   if raw[:8]!=b'\x89PNG\r\n\x1a\n' or len(raw)>=102400:raise ValueError('陪伴帧图片无效')
+   decoded[pname].append(raw)
+ out_fdir.mkdir(parents=True,exist_ok=True)
+ for pname,lst in decoded.items():
+  for i,raw in enumerate(lst):
+   dest=out_fdir/f'{int(out_pt)}_{pname}_{i}.png'
+   tmp=out_fdir/(dest.name+f'.tmp.{os.getpid()}.{threading.get_ident()}')
+   with open(tmp,'wb') as fh_w:fh_w.write(raw)
+   os.replace(tmp,dest)
+ try:os.utime(out_fdir,None)
+ except Exception:pass
+
+def cloud_desktop_api(u,b):
+ """云端多用户模式下的桌面同步/切换：按用户隔离，绝不触碰全局状态文件、不清理共享帧目录、不启停本机进程。"""
+ if not isinstance(b,dict):return {'error':'请求格式有误'},400
+ fh=load_feedback_hub();act_name=str(b.get('action') or 'status')[:24]
+ if act_name=='status':
+  return {'ok':True,'running':False,'supported':False,'cloudManaged':True},200
+ if act_name in ('start','stop'):
+  return {'ok':True,'running':False,'supported':False,'cloudManaged':True,'message':'桌面小猫由客户端软件托管，可在客户端菜单中开启或关闭'},200
+ if act_name not in ('sync','switchBuddy'):
+  return {'error':'不支持的桌面宠物操作'},400
+ with LOCK,connect() as c:
+  user_store.begin_immediate(c)
+  u2=c.execute('SELECT * FROM users WHERE id=? AND disabled=0',(str(u['id']),)).fetchone()
+  if not u2 or u2['role']!='user':return {'error':'请先登录'},401
+  d=data(u2)
+  if act_name=='switchBuddy':
+   pet_id=str(b.get('petId') or '')[:40];breed_in=b.get('breedType')
+   if pet_id:
+    q=next((p for p in (d.get('pets') or []) if isinstance(p,dict) and p.get('id')==pet_id and not p.get('archived')),None)
+    if not q:return {'error':'未找到该伙伴或伙伴已归档'},404
+    d['buddyPetId']=pet_id;d['buddyBreedType']=None
+   elif breed_in is not None:
+    if not isinstance(breed_in,int) or isinstance(breed_in,bool) or breed_in not in fh.DESKTOP_TYPES:return {'error':'暂不支持这只小猫'},400
+    d['buddyBreedType']=int(breed_in);d['buddyPetId']=''
+   else:return {'error':'缺少伙伴标识'},400
+   save(c,u2,d);c.commit()
+   st_p=cloud_pet_state(u2,d)
+   return {'ok':True,'synced':True,'petId':st_p['pet']['id'],'breedType':(None if st_p['pet']['id'] else st_p['pet']['type']),'needFrames':st_p['lookKey'].endswith('_n'),'lookKey':st_p['lookKey'],'pet':st_p['pet'],'serverNow':now()},200
+  tb,_=_cloud_target_brief(d,fh)
+  pet_in=b.get('pet') if isinstance(b.get('pet'),dict) else {}
+  has_pets=any(isinstance(p,dict) and not p.get('archived') for p in (d.get('pets') or []))
+  if not has_pets:
+   pt0=_cloud_safe_int(pet_in.get('type'),0)
+   if pt0 not in fh.DESKTOP_TYPES:pt0=0
+   pt_n,slot_n,head_n=fh._desktop_norm_look(d,{'type':pt0,'outfit':pet_in.get('outfit'),'head':pet_in.get('head')})
+   tb={'id':'','type':pt_n,'name':str(pet_in.get('name') or fh.DESKTOP_BREED_NAMES.get(pt_n,'伙伴'))[:16],'outfit':slot_n,'head':head_n}
+  out_pt=int(tb['type']);fr_root=_cloud_fr_root()
+  out_dir=fh._desktop_dir_name(out_pt,tb['outfit'],tb['head']);out_fdir=fr_root/out_dir
+  frames=b.get('frames')
+  if isinstance(frames,dict) and _cloud_safe_int(pet_in.get('type'),-1)==out_pt and str(pet_in.get('outfit') or '')[:32]==tb['outfit'] and str(pet_in.get('head') or '')[:32]==tb['head']:
+   _cloud_write_look_frames(out_pt,tb['outfit'],tb['head'],out_fdir,frames,fh)
+  need=not fh._desktop_has_real_frames(out_fdir,out_pt,tb['outfit'],tb['head'],fr_root)
+  st_p=cloud_pet_state(u2,d)
+  pid_out=str(tb['id'])
+  return {'ok':True,'running':False,'supported':False,'synced':True,'needFrames':need,'petId':pid_out,'breedType':(None if pid_out else out_pt),'lookKey':st_p['lookKey'],'pet':st_p['pet'],'serverNow':now()},200
+
+def _cloud_safe_int(v,default=-1):
+ try:
+  if isinstance(v,bool):return default
+  return int(v)
+ except Exception:return default
+
+def cloud_pet_frame_path(token,fname):
+ """校验后的帧 token 与文件名映射到服务端只读路径；不合法返回 None。"""
+ if not re.fullmatch(r'(?:[0-9a-f]{16}|buddy)',token or ''):return None
+ m=re.fullmatch(r'([0-9]{1,2})_(idle|walk|sleep|dance|touch)_([0-9])\.png',fname or '')
+ if not m:return None
+ fh=load_feedback_hub()
+ pt=int(m.group(1));pose=m.group(2);idx=int(m.group(3))
+ if pt not in fh.DESKTOP_TYPES or idx>=fh.DESKTOP_POSE_COUNTS.get(pose,0):return None
+ base=(PUB/'buddy').resolve() if token=='buddy' else (_cloud_fr_root().resolve()/token).resolve()
+ fp=(base/fname).resolve()
+ if not fp.is_relative_to(base) or not fp.is_file():return None
+ return fp
+
 def manager_brief(x,c):
  pu=public(x)
  return dict(id=x['id'],name=x['name'],fpid=(x['fpid'] or ''),disabled=bool(x['disabled']),created=x['created'],lastSeen=(x['last_seen'] or 0),isSuper=is_super_uid(x['id'],c),isManager=is_manager_uid(x['id'],c),isDemo=str(x['login'] or '').startswith('demo:'),systemRole=x['role'],seconds=pu['seconds'],count=pu['count'],avatar=pu['avatar'],petType=pu['petType'])
@@ -1449,6 +1596,18 @@ class Handler(BaseHTTPRequestHandler):
    if method=='POST':
     origin=self.headers.get('Origin');require(not origin or urllib.parse.urlsplit(origin).netloc==self.headers.get('Host'),'请求来源不合法')
    b=self.body() if method=='POST' else {};q=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query);admin=self.headers.get('X-FocusPet-Admin')=='1' or b.get('scope')=='admin'
+   if path.startswith('/api/cloud-pet/frame/') and method=='GET':
+    if not re.fullmatch(r'/api/cloud-pet/frame/(?:[0-9a-f]{16}|buddy)/[0-9]{1,2}_(?:idle|walk|sleep|dance|touch)_[0-9]\.png',path):return self.reply({'error':'帧地址不合法'},404)
+    with connect() as cc:fu=self.user(cc)
+    if not fu:return self.reply({'error':'请先登录'},401)
+    if fu['role']!='user':return self.reply({'error':'请使用普通用户账号'},403)
+    parts=path.split('/');fp=cloud_pet_frame_path(parts[4],parts[5])
+    if fp is None:return self.reply({'error':'帧不存在'},404)
+    raw=fp.read_bytes()
+    self.send_response(200);self.send_header('Content-Type','image/png');self.send_header('Content-Length',str(len(raw)));self.send_header('Cache-Control','private, max-age=3600');self.send_header('X-Content-Type-Options','nosniff');self.end_headers()
+    try:self.wfile.write(raw)
+    except (BrokenPipeError,ConnectionResetError):pass
+    return
    if path=='/api/pet-chat':
     if method=='GET':
      cfg=llm_config();return self.reply(dict(ok=True,configured=bool(cfg['api_key']) or cfg['provider']=='ollama',provider=cfg['provider'],model=cfg['model']))
@@ -1460,6 +1619,12 @@ class Handler(BaseHTTPRequestHandler):
      with connect() as cc:authed=self.user(cc) is not None
     require(authed,'聊天凭证无效')
     return self.reply(pet_chat_llm(b))
+   if CLOUD_MODE and path in ('/api/hub/desktop-pet','/api/desktop-pet') and method=='POST':
+    with connect() as cc:cu=self.user(cc)
+    if not cu:return self.reply({'error':'请先登录'},401)
+    if cu['role']!='user':return self.reply({'error':'请使用普通用户账号'},403)
+    obj_c,st_c=cloud_desktop_api(cu,b if isinstance(b,dict) else {})
+    return self.reply(obj_c,st_c)
    if path in ('/api/hub/ping','/api/hub/summary','/api/hub/users','/api/feedback','/api/feedback/read','/api/feedback/mine','/api/hub/daily','/api/hub/daily/plan','/api/hub/daily/rebind-poem','/api/hub/daily/weather','/api/hub/desktop-pet','/api/hub/manager/shop','/api/hub/user-detail','/api/hub/profile','/api/hub/profile/prefs','/api/hub/shop/buy-equip','/api/hub/daily/poems','/api/hub/daily/poems/add','/api/hub/daily/checkin','/api/hub/daily/checkin-state','/api/hub/daily/dictation','/api/feedback/reply','/api/feedback/reply-read','/api/feedback/adopt-poem','/api/hub/visit/state'):
     feedback_hub=load_feedback_hub()
     st,obj=feedback_hub.handle_api(method,path,q,b if method=='POST' else {},self.headers.get('Cookie',''),native=True)
@@ -1570,6 +1735,21 @@ class Handler(BaseHTTPRequestHandler):
      if path=='/api/admin/password' and method=='POST':
       old=str(b.get('old',''));p=str(b.get('password',''));require(hmac.compare_digest(u['pw'],hashpw(old,u['salt'])) and 8<=len(p)<=128,'原密码错误或新密码不符合要求');s=secrets.token_hex(16);c.execute('UPDATE users SET salt=?,pw=? WHERE id=?',(s,hashpw(p,s),u['id']));c.commit();return self.reply(dict(ok=True))
     if u['role']!='user':return self.reply({'error':'请使用普通用户账号'},403)
+    if path=='/api/cloud-pet/state' and method=='GET':
+     return self.reply(dict(ok=True,state=cloud_pet_state(u),serverNow=now()))
+    if path=='/api/cloud-pet/switch' and method=='POST':
+     pet_id=str(b.get('petId') or '')[:40];breed_in=b.get('breedType');d_sw=data(u)
+     if pet_id:
+      q=next((p for p in (d_sw.get('pets') or []) if isinstance(p,dict) and p.get('id')==pet_id and not p.get('archived')),None)
+      if not q:return self.reply({'error':'未找到该伙伴或伙伴已归档'},404)
+      d_sw['buddyPetId']=pet_id;d_sw['buddyBreedType']=None
+     elif breed_in is not None:
+      if not isinstance(breed_in,int) or isinstance(breed_in,bool) or breed_in not in load_feedback_hub().DESKTOP_TYPES:return self.reply({'error':'暂不支持这只小猫'},400)
+      d_sw['buddyBreedType']=int(breed_in);d_sw['buddyPetId']=''
+     else:return self.reply({'error':'缺少伙伴标识'},400)
+     save(c,u,d_sw);c.commit()
+     st_sw=cloud_pet_state(u,d_sw)
+     return self.reply(dict(ok=True,petId=d_sw.get('buddyPetId') or '',breedType=d_sw.get('buddyBreedType'),lookKey=st_sw['lookKey'],state=st_sw,serverNow=now()))
     if path=='/api/manager/me' and method=='GET':
      return self.reply(dict(ok=True,isManager=is_manager_uid(u['id'],c),isSuperManager=is_super_uid(u['id'],c),superManagerId=super_uid(c)))
     if path=='/api/manager/claim' and method=='POST':
