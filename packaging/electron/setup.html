@@ -26,8 +26,8 @@
 <body>
 <div class="wrap">
   <div class="card">
-    <h1>连接星屿伴读云端服务</h1>
-    <p class="tip">填写你已经部署好的星屿伴读网址（例如 https://study.example.com）。保存后会在主窗口打开登录页，并在本机显示属于你的桌面小猫。</p>
+    <h1 id="headTitle">连接星屿伴读云端服务</h1>
+    <p class="tip" id="tipText">填写你已经部署好的星屿伴读网址（例如 https://study.example.com）。保存后会在主窗口打开登录页，并在本机显示属于你的桌面小猫。</p>
     <label for="origin">服务器地址</label>
     <input id="origin" type="url" placeholder="https://你的域名" autocomplete="off" spellcheck="false">
     <div class="err" id="err"></div>
@@ -43,24 +43,35 @@
   const saveBtn = document.getElementById('saveBtn');
   const cancelBtn = document.getElementById('cancelBtn');
 
+  let restarting = false;
   window.focuspetShell.getConfig().then((cfg) => {
     if (cfg && cfg.cloudOrigin) {
       input.value = cfg.cloudOrigin;
+      cancelBtn.style.display = '';
+    } else if (cfg && cfg.localBundleMode) {
+      document.getElementById('headTitle').textContent = '连接云端服务器（可选）';
+      document.getElementById('tipText').textContent = '当前为本机模式，数据保存在这台电脑上，无需填写任何地址。以后如果部署了云端服务器并希望多设备互通，可在这里填入云端网址。';
       cancelBtn.style.display = '';
     }
     input.focus();
   });
 
   async function save() {
+    if (restarting) return;
     errEl.textContent = '';
     saveBtn.disabled = true;
     try {
       const res = await window.focuspetShell.saveCloudOrigin(input.value);
+      if (res && res.ok && res.restarting) {
+        restarting = true;
+        errEl.textContent = '正在重启并切换到云端服务器…';
+        return;
+      }
       if (!res || !res.ok) errEl.textContent = (res && res.error) || '保存失败，请检查地址格式';
     } catch (e) {
       errEl.textContent = '保存失败：' + ((e && e.message) || e);
     } finally {
-      saveBtn.disabled = false;
+      if (!restarting) saveBtn.disabled = false;
     }
   }
   saveBtn.addEventListener('click', save);

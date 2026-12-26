@@ -42,6 +42,7 @@ WX={k:os.environ.get('WECHAT_'+k.upper(),CONFIG.get('wechat',{}).get(k,'')) for 
 WXOK=all(WX.values()) and WX['redirect_uri'].startswith('https://')
 SECURE=os.environ.get('FOCUSPET_SECURE_COOKIE','0')=='1' or WXOK
 CLOUD_MODE=os.environ.get('FOCUSPET_CLOUD_MODE','0')=='1'
+LOCAL_BUNDLE=os.environ.get('FOCUSPET_LOCAL_BUNDLE','0')=='1'
 
 def now(): return int(time.time()*1000)
 def ident(): return secrets.token_hex(10)
@@ -203,7 +204,12 @@ def unique_wx_name(c,base,exclude_id=None):
 
 def create(c,login,name,p,role='user',wx_openid=None,wx_name=None):
  i=ident(); s=secrets.token_hex(16); fpid=new_fpid(c)
- c.execute('INSERT INTO users(id,login,name,salt,pw,role,created,data,disabled,fpid,wx_openid,wx_name,last_seen) VALUES(?,?,?,?,?,?,?,?,0,?,?,?,?)',(i,login,name,s,hashpw(p,s),role,now(),json.dumps(fresh(),ensure_ascii=False),fpid,wx_openid,wx_name,now())); return i
+ c.execute('INSERT INTO users(id,login,name,salt,pw,role,created,data,disabled,fpid,wx_openid,wx_name,last_seen) VALUES(?,?,?,?,?,?,?,?,0,?,?,?,?)',(i,login,name,s,hashpw(p,s),role,now(),json.dumps(fresh(),ensure_ascii=False),fpid,wx_openid,wx_name,now()))
+ if LOCAL_BUNDLE and role=='user' and not str(login or '').startswith(('demo:','wx:')) and not str(os.environ.get('FOCUSPET_SUPER_UID') or '').strip():
+  ensure_manager_tables(c)
+  if not c.execute("SELECT 1 FROM app_meta WHERE key='super_uid'").fetchone():
+   c.execute("INSERT OR IGNORE INTO app_meta(key,value) VALUES('super_uid',?)",(i,));_SUPER_CACHE['t']=0.0;_SUPER_CACHE['uid']=None
+ return i
 
 def data(u):
  d=fresh(); d.update(json.loads(u['data'])); d.setdefault('seeds',0); d.setdefault('seedBag',{}); d.setdefault('barn',{}); d.setdefault('plans',[]); d.setdefault('activePlan',''); d.setdefault('planChecks',{}); d.setdefault('planRewards',{}); d.setdefault('checkins',{}); d.setdefault('poemHistory',[]); d.setdefault('poemDict',{})
@@ -1033,6 +1039,54 @@ def llm_config():
  if not key and provider=='deepseek':key=(env.get('DEEPSEEK_API_KEY') or '').strip()
  if not key and provider in ('openai','ollama'):key=(env.get('OPENAI_API_KEY') or key).strip()
  return dict(provider=provider,base_url=base,model=model,api_key=key)
+def local_ai_file_path():
+ return Path(os.environ.get('FOCUSPET_LOCAL_AI_FILE') or str(DB.parent/'local-ai.json'))
+def local_ai_load():
+ if not LOCAL_BUNDLE:return
+ try:saved_ai=json.loads(local_ai_file_path().read_text(encoding='utf-8'))
+ except Exception:return
+ if not isinstance(saved_ai,dict):return
+ for k,ek in (('provider','FOCUSPET_LLM_PROVIDER'),('baseUrl','FOCUSPET_LLM_BASE_URL'),('model','FOCUSPET_LLM_MODEL')):
+  v=str(saved_ai.get(k) or '').strip()
+  if v and not os.environ.get(ek):os.environ[ek]=v
+ kv=saved_ai.get('apiKey')
+ if isinstance(kv,str) and kv and not os.environ.get('FOCUSPET_LLM_API_KEY'):os.environ['FOCUSPET_LLM_API_KEY']=kv
+local_ai_load()
+def local_ai_public_info(cfg=None):
+ c=cfg or llm_config()
+ return dict(ok=True,configured=bool(c['api_key']) or c['provider']=='ollama',hasKey=bool(c['api_key']),provider=c['provider'],model=c['model'],baseUrl=c['base_url'],localBundle=LOCAL_BUNDLE)
+def local_ai_save_cfg(b):
+ if not isinstance(b,dict):b={}
+ cur=llm_config()
+ provider=str(b.get('provider') or cur['provider'] or 'deepseek').strip().lower()
+ require(provider in LLM_PROVIDERS,'不支持的模型服务商')
+ p_base,p_model=LLM_PROVIDERS[provider]
+ base=(str(b['baseUrl']).strip().rstrip('/') if 'baseUrl' in b else (cur['base_url'] if provider==cur['provider'] else '')) or p_base
+ require(len(base)<=200 and base.startswith(('https://','http://')) and bool(urllib.parse.urlsplit(base).netloc) and not any(ch.isspace() for ch in base),'接口地址格式不正确')
+ model=(str(b['model']).strip()[:80] if 'model' in b else (cur['model'] if provider==cur['provider'] else '')) or p_model
+ require(not any(ch.isspace() for ch in model),'模型名称不能包含空格')
+ if b.get('clearKey') is True:key=''
+ elif str(b.get('apiKey') or '').strip():key=str(b.get('apiKey')).strip()
+ else:key=str(cur['api_key'] or '').strip()
+ require(len(key)<=200 and not any(ch.isspace() for ch in key),'API Key 格式不正确')
+ dest=local_ai_file_path();dest.parent.mkdir(parents=True,exist_ok=True)
+ blob=json.dumps({'provider':provider,'baseUrl':base,'model':model,'apiKey':key},ensure_ascii=False).encode('utf-8')
+ tmp=dest.with_name(dest.name+f'.tmp.{os.getpid()}.{threading.get_ident()}')
+ fd=os.open(str(tmp),os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+ try:
+  with os.fdopen(fd,'wb') as fh:fh.write(blob)
+  os.replace(tmp,dest)
+ except Exception:
+  try:os.unlink(tmp)
+  except OSError:pass
+  raise
+ try:os.chmod(dest,0o600)
+ except OSError:pass
+ os.environ['FOCUSPET_LLM_PROVIDER']=provider
+ os.environ['FOCUSPET_LLM_BASE_URL']=base
+ os.environ['FOCUSPET_LLM_MODEL']=model
+ os.environ['FOCUSPET_LLM_API_KEY']=key
+ return local_ai_public_info(llm_config())
 def llm_ssl_context():
  # python.org Python 未运行 Install Certificates.command 时默认 CA 库为空，回退到系统 CA bundle（仍完整校验证书）
  default=ssl.create_default_context()
@@ -1053,7 +1107,7 @@ def pet_chat_llm(b):
  require(msg,'说点什么吧')
  cfg=llm_config()
  if not cfg['api_key'] and cfg['provider']!='ollama':
-  return dict(ok=False,configured=False,error='尚未配置大模型 API Key')
+  return dict(ok=False,configured=False,error=('尚未配置大模型 API Key，可在「设置」页的「AI 对话设置」中填写' if LOCAL_BUNDLE else '尚未配置大模型 API Key'))
  pet_name=str(b.get('petName') or '雪球').strip()[:16] or '雪球'
  sys_prompt=(
   f'你是用户电脑里的像素小猫伙伴「{pet_name}」，也是用户贴心的学习搭子。'
@@ -1089,7 +1143,7 @@ def pet_chat_llm(b):
   try:detail=e.read(300).decode('utf-8','ignore')
   except Exception:detail=''
   print('LLM HTTP error',e.code,detail[:200],flush=True)
-  friendly={401:'API Key 无效或已过期，请检查 config.json',402:'DeepSeek 账户余额不足，请到开放平台充值',429:'模型当前繁忙或限流，稍后再发一句试试'}.get(e.code)
+  friendly={401:('API Key 无效或已过期，请在「设置」页的「AI 对话设置」中检查' if LOCAL_BUNDLE else 'API Key 无效或已过期，请检查 config.json'),402:'DeepSeek 账户余额不足，请到开放平台充值',429:'模型当前繁忙或限流，稍后再发一句试试'}.get(e.code)
   return dict(ok=False,configured=True,error=friendly or f'模型接口返回 {e.code}')
  except Exception as e:
   print('LLM request failed:',type(e).__name__,flush=True)
@@ -1610,7 +1664,7 @@ class Handler(BaseHTTPRequestHandler):
     return
    if path=='/api/pet-chat':
     if method=='GET':
-     cfg=llm_config();return self.reply(dict(ok=True,configured=bool(cfg['api_key']) or cfg['provider']=='ollama',provider=cfg['provider'],model=cfg['model']))
+     cfg=llm_config();return self.reply(local_ai_public_info(cfg))
     tok=self.headers.get('X-Chat-Token') or ''
     authed=False
     try:authed=hmac.compare_digest(tok,pet_chat_token())
@@ -1619,7 +1673,7 @@ class Handler(BaseHTTPRequestHandler):
      with connect() as cc:authed=self.user(cc) is not None
     require(authed,'聊天凭证无效')
     return self.reply(pet_chat_llm(b))
-   if CLOUD_MODE and path in ('/api/hub/desktop-pet','/api/desktop-pet') and method=='POST':
+   if (CLOUD_MODE or LOCAL_BUNDLE) and path in ('/api/hub/desktop-pet','/api/desktop-pet') and method=='POST':
     with connect() as cc:cu=self.user(cc)
     if not cu:return self.reply({'error':'请先登录'},401)
     if cu['role']!='user':return self.reply({'error':'请使用普通用户账号'},403)
@@ -1655,7 +1709,11 @@ class Handler(BaseHTTPRequestHandler):
     if method=='POST' and path!='/api/desktop-pet':user_store.begin_immediate(c)
     u=self.user(c,admin)
     if u and now()-(u['last_seen'] or 0)>15000:c.execute('UPDATE users SET last_seen=? WHERE id=?',(now(),u['id']))
-    if path=='/api/config' and method=='GET':return self.reply(dict(wechat=WXOK,wechatLocal=not WXOK,hubNative=True,superManagerId=super_uid()))
+    if path=='/api/config' and method=='GET':return self.reply(dict(wechat=WXOK,wechatLocal=not WXOK,hubNative=True,superManagerId=super_uid(),localBundle=LOCAL_BUNDLE))
+    if path=='/api/local-ai/config' and method=='POST':
+     if not LOCAL_BUNDLE:return self.reply({'error':'页面不存在'},404)
+     if not u or u['role']!='user':return self.reply({'error':'请先登录普通用户账号'},401)
+     return self.reply(local_ai_save_cfg(b))
     if path=='/api/wechat/start' and method=='GET':
      require(WXOK,'微信登录尚未配置');state=secrets.token_urlsafe(24);c.execute('INSERT INTO oauth VALUES(?,?)',(state,now()+600000));c.commit();return self.redirect('https://open.weixin.qq.com/connect/qrconnect?'+urllib.parse.urlencode(dict(appid=WX['appid'],redirect_uri=WX['redirect_uri'],response_type='code',scope='snsapi_login',state=state))+'#wechat_redirect','fp_wx_state='+state+'; Path=/api/wechat/callback; Max-Age=600; HttpOnly; SameSite=Lax; Secure')
     if path=='/api/wechat/callback' and method=='GET':
@@ -1957,7 +2015,11 @@ if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('--host',default='127.0.0.1');p.add_argument('--port',type=int,default=8765);p.add_argument('--no-browser',action='store_true');p.add_argument('--studio',action='store_true');args=p.parse_args()
  try:server=ThreadingHTTPServer((args.host,args.port),Handler)
  except OSError as exc:raise SystemExit(f'无法打开端口 {args.port}。请先关闭旧版学宠伴读的终端，或用 python3 server.py --port 8766 启动。') from exc
- pet_chat_token();init();url=f'http://127.0.0.1:{args.port}';print('用户端 '+url+'  管理端 '+url+'/admin',flush=True)
+ pet_chat_token();init();port=server.server_address[1];url=f'http://127.0.0.1:{port}';print('用户端 '+url+'  管理端 '+url+'/admin',flush=True)
+ pf=os.environ.get('FOCUSPET_PORT_FILE')
+ if pf:
+  try:_atomic_write(Path(pf),str(port).encode('utf-8'));os.chmod(pf,0o600)
+  except OSError:pass
  if not args.no_browser:threading.Timer(.7,lambda:webbrowser.open(url+('/models-demo.html' if args.studio else ''))).start()
  try:server.serve_forever()
  except KeyboardInterrupt:pass

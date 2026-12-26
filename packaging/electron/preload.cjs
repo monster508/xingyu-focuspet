@@ -8,4 +8,5 @@ contextBridge.exposeInMainWorld('focuspetShell', {
   saveCloudOrigin: (origin) => ipcRenderer.invoke('fp:save-cloud-origin', origin),
   cancelSetup: () => ipcRenderer.invoke('fp:cancel-setup'),
   openSetup: () => ipcRenderer.invoke('fp:open-setup'),
+  retryLocalBackend: () => ipcRenderer.invoke('fp:retry-local-backend'),
 });

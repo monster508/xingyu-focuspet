@@ -1,7 +1,10 @@
 'use strict';
 
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
+const { spawn } = require('child_process');
+const { pathToFileURL } = require('url');
 const { app, BrowserWindow, Tray, Menu, ipcMain, session, shell, nativeImage } = require('electron');
 const {
   normalizeOrigin,
@@ -14,6 +17,7 @@ const {
 } = require('./pet-sync.cjs');
 
 const PARTITION = 'persist:xingyu';
+const LOCAL_PARTITION = 'persist:xingyu-local';
 const CLIENT_CONFIG_NAME = 'client-config.json';
 const PACKAGED_CLOUD_CONFIG_NAME = 'cloud-config.json';
 
@@ -29,6 +33,10 @@ let lastGoodSyncAt = 0;
 let lastSyncMessage = '等待连接';
 let activeSessionKey = null;
 let lastSpawnAttemptAt = 0;
+let localBackendChild = null;
+let localBackendOrigin = '';
+let localBackendStartPromise = null;
+let localBackendError = '';
 
 const petManager = new PetChildManager({
   logger: (msg) => {
@@ -86,6 +94,195 @@ function petCacheDir() {
   return path.join(app.getPath('userData'), 'pet-cache');
 }
 
+function isLocalBundleMode(cfg = readClientConfig()) {
+  const envFlag = String(process.env.FOCUSPET_LOCAL_BUNDLE || '').trim();
+  if (envFlag === '0') return false;
+  if (envFlag === '1') return true;
+  try {
+    if (effectiveOrigin(cfg)) return false;
+  } catch {}
+  return true;
+}
+
+function uiOrigin() {
+  if (isLocalBundleMode()) return localBackendOrigin;
+  try { return effectiveOrigin(); } catch { return ''; }
+}
+
+function uiPartition() {
+  return isLocalBundleMode() ? LOCAL_PARTITION : PARTITION;
+}
+
+function localBackendBinPath() {
+  const envBin = String(process.env.FOCUSPET_LOCAL_SERVER_BIN || '').trim();
+  if (envBin) return envBin;
+  const exe = process.platform === 'win32' ? 'focuspet-server.exe' : 'focuspet-server';
+  if (app.isPackaged) return path.join(process.resourcesPath, 'backend', exe);
+  return path.join(__dirname, '..', 'build', 'backend', 'focuspet-server', exe);
+}
+
+function localDataDir() {
+  const d = path.join(app.getPath('userData'), 'data');
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+
+function httpOk(url, timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
+    try {
+      const req = http.get(url, { timeout: timeoutMs }, (res) => {
+        res.resume();
+        res.on('end', () => done((res.statusCode || 0) === 200));
+        res.on('error', () => done(false));
+      });
+      req.on('timeout', () => { req.destroy(); done(false); });
+      req.on('error', () => done(false));
+    } catch {
+      done(false);
+    }
+  });
+}
+
+function sleepMs(ms) {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    if (t.unref) t.unref();
+  });
+}
+
+async function stopLocalBackend(timeoutMs = 4000) {
+  const child = localBackendChild;
+  localBackendChild = null;
+  localBackendOrigin = '';
+  if (!child || child.exitCode !== null || child.signalCode !== null) {
+    return { stopped: true, alreadyExited: true };
+  }
+  await new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    child.once('exit', finish);
+    try { child.kill('SIGTERM'); } catch { finish(); }
+    const t1 = setTimeout(() => {
+      if (settled) return;
+      try { child.kill('SIGKILL'); } catch {}
+      const t2 = setTimeout(finish, 1200);
+      if (t2.unref) t2.unref();
+    }, timeoutMs);
+    if (t1.unref) t1.unref();
+  });
+  return { stopped: true };
+}
+
+function startLocalBackend() {
+  if (localBackendChild && localBackendChild.exitCode === null && localBackendOrigin) {
+    return Promise.resolve(localBackendOrigin);
+  }
+  if (localBackendStartPromise) return localBackendStartPromise;
+  localBackendStartPromise = (async () => {
+    const bin = localBackendBinPath();
+    if (!fs.existsSync(bin)) throw new Error('未找到本机服务程序，请重新安装星屿伴读');
+    const userData = app.getPath('userData');
+    const dataDir = localDataDir();
+    const cacheDir = petCacheDir();
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const portFile = path.join(userData, 'local-server.port');
+    try { fs.unlinkSync(portFile); } catch {}
+    const logsDir = path.join(userData, 'logs');
+    fs.mkdirSync(logsDir, { recursive: true });
+    const logPath = path.join(logsDir, 'local-backend.log');
+    let logFd = null;
+    try { logFd = fs.openSync(logPath, 'a'); } catch {}
+
+    const env = Object.assign({}, process.env);
+    for (const k of [
+      'FOCUSPET_CLOUD_MODE', 'FOCUSPET_SECURE_COOKIE', 'FOCUSPET_SUPER_UID',
+      'FOCUSPET_MANAGER_CLAIM_CODE', 'FOCUSPET_CLOUD_ORIGIN',
+      'FOCUSPET_LLM_PROVIDER', 'FOCUSPET_LLM_BASE_URL', 'FOCUSPET_LLM_MODEL',
+      'FOCUSPET_LLM_API_KEY', 'DEEPSEEK_API_KEY', 'OPENAI_API_KEY',
+    ]) delete env[k];
+    Object.assign(env, {
+      FOCUSPET_LOCAL_BUNDLE: '1',
+      PYTHONUTF8: '1',
+      PYTHONIOENCODING: 'utf-8',
+      PYTHONDONTWRITEBYTECODE: '1',
+      FOCUSPET_DB: path.join(dataDir, 'focuspet.sqlite3'),
+      FOCUSPET_FEEDBACK_DB: path.join(dataDir, 'focuspet-feedback.sqlite3'),
+      FOCUSPET_DESKTOP_STATE: path.join(cacheDir, 'hub-desktop-state.json'),
+      FOCUSPET_DESKTOP_FRAMES: path.join(dataDir, 'hub-desktop-frames'),
+      FOCUSPET_LOCAL_AI_FILE: path.join(userData, 'local-ai.json'),
+      FOCUSPET_PORT_FILE: portFile,
+    });
+
+    let child;
+    try {
+      child = spawn(bin, ['--host', '127.0.0.1', '--port', '0', '--no-browser'], {
+        cwd: path.dirname(bin),
+        env,
+        stdio: logFd !== null ? ['ignore', logFd, logFd] : ['ignore', 'ignore', 'ignore'],
+        detached: false,
+        windowsHide: true,
+      });
+    } finally {
+      if (logFd !== null) { try { fs.closeSync(logFd); } catch {} }
+    }
+    localBackendChild = child;
+    child.on('exit', () => {
+      if (localBackendChild !== child) return;
+      localBackendChild = null;
+      if (localBackendOrigin) {
+        localBackendOrigin = '';
+        lastSyncMessage = '本机服务已停止';
+        refreshTrayMenuSoon();
+      }
+    });
+
+    const deadline = Date.now() + 60000;
+    while (Date.now() < deadline) {
+      if (isQuitting) throw new Error('应用正在退出');
+      if (child.exitCode !== null || child.signalCode !== null) {
+        throw new Error(`本机服务启动失败（退出码 ${child.exitCode ?? '未知'}）`);
+      }
+      let port = 0;
+      try {
+        const raw = fs.readFileSync(portFile, 'utf8').trim();
+        if (/^\d+$/.test(raw)) port = Number(raw);
+      } catch {}
+      if (port > 0 && port <= 65535) {
+        const origin = `http://127.0.0.1:${port}`;
+        if (await httpOk(origin + '/', 1500)) {
+          if (localBackendChild !== child || child.exitCode !== null) {
+            throw new Error('本机服务启动后意外退出');
+          }
+          localBackendOrigin = origin;
+          localBackendError = '';
+          lastSyncMessage = petManager.isRunning() ? '桌面猫运行中' : '本机模式运行中';
+          refreshTrayMenuSoon();
+          return origin;
+        }
+      }
+      await sleepMs(200);
+    }
+    throw new Error('本机服务启动超时，请重启软件重试');
+  })().catch(async (err) => {
+    localBackendError = (err && err.message) || String(err);
+    await stopLocalBackend(2000);
+    throw err;
+  }).finally(() => {
+    localBackendStartPromise = null;
+  });
+  return localBackendStartPromise;
+}
+
 function iconPath() {
   if (app.isPackaged) return path.join(process.resourcesPath, 'icons', '1024.png');
   return path.join(__dirname, '..', 'icons', '1024.png');
@@ -120,7 +317,7 @@ function isSafeExternalHttp(url) {
 function attachNavigationGuards(win) {
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isSafeExternalHttp(url)) {
-      const origin = effectiveOrigin();
+      const origin = uiOrigin();
       try {
         if (origin && new URL(url).origin === new URL(origin).origin) {
           return { action: 'allow' };
@@ -135,7 +332,7 @@ function attachNavigationGuards(win) {
       event.preventDefault();
       return;
     }
-    const origin = effectiveOrigin();
+    const origin = uiOrigin();
     try {
       if (origin && new URL(url).origin === new URL(origin).origin) return;
     } catch {}
@@ -163,7 +360,7 @@ function createMainWindow(origin) {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
-      partition: PARTITION,
+      partition: uiPartition(),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -223,20 +420,23 @@ async function syncTick() {
     if (petManager.isRunning()) await stopAndClearPet('桌面猫已隐藏');
     return;
   }
-  let origin = '';
-  try {
-    origin = effectiveOrigin(cfg);
-  } catch {
-    origin = '';
+  const localMode = isLocalBundleMode(cfg);
+  let origin = localBackendOrigin;
+  if (!localMode) {
+    try {
+      origin = effectiveOrigin(cfg);
+    } catch {
+      origin = '';
+    }
   }
   if (!origin) {
-    if (petManager.isRunning()) await stopAndClearPet('未设置服务器地址');
+    if (!localMode && petManager.isRunning()) await stopAndClearPet('未设置服务器地址');
     return;
   }
 
   syncInFlight = true;
   try {
-    const ses = session.fromPartition(PARTITION);
+    const ses = session.fromPartition(localMode ? LOCAL_PARTITION : PARTITION);
     const cookies = await ses.cookies.get({ url: origin, name: 'fp_session' });
     const token = pickSessionToken(cookies);
     if (!token) {
@@ -280,7 +480,7 @@ async function syncTick() {
       }
       lastSyncMessage = '登录已失效';
     } else {
-      lastSyncMessage = petManager.isRunning() ? '桌面猫运行中（同步稍后重试）' : '连接云端稍后重试';
+      lastSyncMessage = petManager.isRunning() ? '桌面猫运行中（同步稍后重试）' : (localMode ? '本机模式运行中' : '连接云端稍后重试');
     }
     refreshTrayMenuSoon();
   } finally {
@@ -290,7 +490,8 @@ async function syncTick() {
 
 function buildTrayMenu() {
   const cfg = readClientConfig();
-  const origin = effectiveOrigin(cfg) || '未设置';
+  const localMode = isLocalBundleMode(cfg);
+  const origin = localMode ? (localBackendOrigin || '本机服务启动中') : (effectiveOrigin(cfg) || '未设置');
   return Menu.buildFromTemplate([
     {
       label: '显示桌面猫',
@@ -304,18 +505,18 @@ function buildTrayMenu() {
       },
     },
     { label: '打开主界面', click: () => {
-      const o = effectiveOrigin();
+      const o = uiOrigin();
       if (o) createMainWindow(o);
-      else openSetupWindow();
+      else if (!localMode) openSetupWindow();
     } },
-    { label: '设置服务器地址…', click: () => openSetupWindow() },
+    { label: localMode ? '连接云端服务器…' : '设置服务器地址…', click: () => openSetupWindow() },
     { label: '在浏览器打开', click: () => {
-      const o = effectiveOrigin();
+      const o = uiOrigin();
       if (o) shell.openExternal(o + '/index.html');
     } },
     { type: 'separator' },
     { label: `状态：${lastSyncMessage}`, enabled: false },
-    { label: `服务器：${origin}`, enabled: false },
+    { label: localMode ? `本机服务：${origin}` : `服务器：${origin}`, enabled: false },
     { type: 'separator' },
     { label: '退出星屿伴读', click: () => { isQuitting = true; app.quit(); } },
   ]);
@@ -335,7 +536,12 @@ function refreshTrayMenuSoon() {
 function registerIpc() {
   ipcMain.handle('fp:get-config', () => {
     const cfg = readClientConfig();
-    return { cloudOrigin: effectiveOrigin(cfg) || '', petEnabled: cfg.petEnabled, hasExplicitOrigin: !!cfg.cloudOrigin };
+    return {
+      cloudOrigin: effectiveOrigin(cfg) || '',
+      petEnabled: cfg.petEnabled,
+      hasExplicitOrigin: !!cfg.cloudOrigin,
+      localBundleMode: isLocalBundleMode(cfg),
+    };
   });
 
   ipcMain.handle('fp:save-cloud-origin', async (event, rawOrigin) => {
@@ -349,12 +555,31 @@ function registerIpc() {
     } catch (e) {
       return { ok: false, error: e.message || '地址格式不正确' };
     }
+    const wasLocal = isLocalBundleMode();
     writeClientConfig({ cloudOrigin: origin, petEnabled: true });
     if (setupWindow && !setupWindow.isDestroyed()) setupWindow.close();
+    if (wasLocal) {
+      setTimeout(() => { app.relaunch(); app.quit(); }, 150).unref?.();
+      return { ok: true, cloudOrigin: origin, restarting: true };
+    }
     createMainWindow(origin);
     lastSyncMessage = '正在同步桌面猫';
     syncTick();
     return { ok: true, cloudOrigin: origin };
+  });
+
+  ipcMain.handle('fp:retry-local-backend', async (event) => {
+    const senderUrl = event.senderFrame ? event.senderFrame.url : '';
+    if (!senderUrl.startsWith('file://') || !isLocalBundleMode()) return { ok: false, error: '当前不是本机模式' };
+    await stopLocalBackend(2000);
+    try {
+      const origin = await startLocalBackend();
+      createMainWindow(origin);
+      syncTick();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: (e && e.message) || '本机服务启动失败' };
+    }
   });
 
   ipcMain.handle('fp:cancel-setup', (event) => {
@@ -370,7 +595,7 @@ function registerIpc() {
 }
 
 function setupSessionWatch() {
-  const ses = session.fromPartition(PARTITION);
+  const ses = session.fromPartition(uiPartition());
   let debounceTimer = null;
   ses.cookies.on('changed', (_event, cookie, cause) => {
     if (!cookie || cookie.name !== 'fp_session') return;
@@ -393,7 +618,7 @@ app.whenReady().then(() => {
   tray = new Tray(trayIcon());
   tray.setToolTip('星屿伴读');
   tray.on('click', () => {
-    const o = effectiveOrigin();
+    const o = uiOrigin();
     if (o) {
       if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) mainWindow.focus();
       else createMainWindow(o);
@@ -402,8 +627,23 @@ app.whenReady().then(() => {
   refreshTrayMenuSoon();
   setupSessionWatch();
 
-  const origin = effectiveOrigin();
-  if (origin) {
+  const localMode = isLocalBundleMode();
+  const origin = localMode ? localBackendOrigin : effectiveOrigin();
+  if (localMode) {
+    lastSyncMessage = '本机服务启动中';
+    refreshTrayMenuSoon();
+    const win = createMainWindow();
+    win.loadFile(path.join(__dirname, 'local-loading.html'), { query: { icon: pathToFileURL(iconPath()).href } });
+    startLocalBackend().then((o) => {
+      createMainWindow(o);
+      syncTick();
+    }).catch((e) => {
+      localBackendError = (e && e.message) || String(e);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.loadFile(path.join(__dirname, 'local-loading.html'), { query: { icon: pathToFileURL(iconPath()).href, error: localBackendError } });
+      }
+    });
+  } else if (origin) {
     createMainWindow(origin);
   } else {
     openSetupWindow();
@@ -415,8 +655,9 @@ app.whenReady().then(() => {
 });
 
 app.on('activate', () => {
-  const o = effectiveOrigin();
+  const o = uiOrigin();
   if (o) createMainWindow(o);
+  else if (!isLocalBundleMode()) openSetupWindow();
 });
 
 app.on('window-all-closed', (event) => {
@@ -430,5 +671,5 @@ app.on('before-quit', (event) => {
   quittingCleaned = true;
   if (syncTimer) clearInterval(syncTimer);
   if (statusTimer) clearInterval(statusTimer);
-  petManager.stop(3500).finally(() => app.quit());
+  Promise.all([petManager.stop(3500), stopLocalBackend(4000)]).finally(() => app.quit());
 });

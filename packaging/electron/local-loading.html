@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'self' data: file:">
+<title>星屿伴读正在启动</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #eef6ff; color: #232848;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    display: flex; align-items: center; justify-content: center; }
+  .card { width: min(90vw, 440px); background: #ffffff; border: 3px solid #232848; border-radius: 16px;
+    box-shadow: 8px 8px 0 #232848; padding: 28px 26px; text-align: center; }
+  .logo { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; border: 2px solid #dbe9fb; }
+  h1 { margin: 16px 0 8px; font-size: 20px; color: #232848; }
+  p { margin: 6px 0; font-size: 13px; line-height: 1.7; color: #5b6b8c; }
+  .err { color: #2458a6; font-weight: 600; word-break: break-word; }
+  button { margin-top: 16px; cursor: pointer; font-size: 14px; font-weight: 600; padding: 10px 22px;
+    border-radius: 8px; border: 2px solid #3f7fd9; background: #3f7fd9; color: #ffffff; }
+  button:disabled { opacity: .6; cursor: default; }
+  .bar { width: 160px; height: 8px; margin: 18px auto 0; background: #dbe9fb; border-radius: 4px; overflow: hidden; }
+  .bar i { display: block; width: 40%; height: 100%; background: #3f7fd9; animation: slide 1.2s ease-in-out infinite; }
+  @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
+</style>
+</head>
+<body>
+<div class="card">
+  <img class="logo" id="logoImg" alt="星屿伴读" style="display:none">
+  <h1 id="title">正在启动本机星屿伴读服务</h1>
+  <p id="tip">数据保存在这台电脑上，无需填写服务器地址，首次启动请稍候几秒。</p>
+  <p class="err" id="err"></p>
+  <div class="bar" id="bar"><i></i></div>
+  <button type="button" id="retryBtn" style="display:none">重新启动本机服务</button>
+</div>
+<script>
+  const params = new URLSearchParams(location.search);
+  const err = params.get('error') || '';
+  const retryBtn = document.getElementById('retryBtn');
+  const errEl = document.getElementById('err');
+  const bar = document.getElementById('bar');
+  const logoImg = document.getElementById('logoImg');
+  const iconUrl = params.get('icon') || '';
+  if (iconUrl) {
+    logoImg.onload = () => { logoImg.style.display = ''; };
+    logoImg.onerror = () => { logoImg.style.display = 'none'; };
+    logoImg.src = iconUrl;
+  }
+  if (err) {
+    errEl.textContent = err;
+    bar.style.display = 'none';
+    retryBtn.style.display = '';
+  }
+  retryBtn.addEventListener('click', async () => {
+    retryBtn.disabled = true;
+    errEl.textContent = '';
+    bar.style.display = '';
+    try {
+      const r = await window.focuspetShell.retryLocalBackend();
+      if (!r || !r.ok) {
+        errEl.textContent = (r && r.error) || '本机服务启动失败，请重启软件重试';
+        bar.style.display = 'none';
+        retryBtn.disabled = false;
+      }
+    } catch (e) {
+      errEl.textContent = (e && e.message) || '本机服务启动失败';
+      bar.style.display = 'none';
+      retryBtn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

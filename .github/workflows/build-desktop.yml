@@ -10,7 +10,7 @@ name: build-desktop-installers
   workflow_dispatch:
     inputs:
       cloud_origin:
-        description: '可选：预置到安装包的云端地址（如 https://你的域名；留空则首次启动时填写）'
+        description: '可选：预置云端服务器地址（留空则构建单机本地版，内置本机后端无需服务器）'
         required: false
         default: ''
         type: string
@@ -21,6 +21,8 @@ name: build-desktop-installers
       - 'packaging/**'
       - 'desktop-pet/DesktopCat.swift'
       - '.github/workflows/build-desktop.yml'
+      - 'server.py'
+      - 'public/**'
 
 permissions:
   contents: read
@@ -42,7 +44,7 @@ jobs:
 
       - name: Install PyInstaller
         shell: pwsh
-        run: python -m pip install --upgrade pip pyinstaller
+        run: python -m pip install --upgrade pip pyinstaller certifi
 
       - name: Build Windows desktop pet (FocusPetCat.exe)
         working-directory: packaging
@@ -54,6 +56,23 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name FocusPetCat --icon $iconPath --distpath build/desktop-pet --workpath build/pyinstaller-work --specpath build win_pet.py
           if (-not (Test-Path "build/desktop-pet/FocusPetCat.exe")) { throw "FocusPetCat.exe was not produced" }
           Get-Item build/desktop-pet/FocusPetCat.exe | Select-Object Name, Length
+
+      - name: Build and smoke-test local backend (focuspet-server.exe)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repoRoot = (Get-Location).Path
+          $pubDir = Join-Path $repoRoot 'public'
+          $distPath = Join-Path $repoRoot 'packaging/build/backend'
+          $workPath = Join-Path $repoRoot 'packaging/build/pyinstaller-server-work'
+          $specPath = Join-Path $repoRoot 'packaging/build'
+          $entry = Join-Path $repoRoot 'server.py'
+          python -m PyInstaller --noconfirm --clean --onedir --console --name focuspet-server --distpath $distPath --workpath $workPath --specpath $specPath --paths $repoRoot --add-data "$pubDir;public" --hidden-import user_store --hidden-import feedback_hub --hidden-import certifi $entry
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller focuspet-server failed with exit code $LASTEXITCODE" }
+          $bin = Join-Path $distPath 'focuspet-server/focuspet-server.exe'
+          if (-not (Test-Path $bin)) { throw "focuspet-server.exe not found at $bin" }
+          python -B packaging/smoke_local_backend.py $bin
+          if ($LASTEXITCODE -ne 0) { throw "smoke_local_backend.py failed with exit code $LASTEXITCODE" }
 
       - uses: actions/setup-node@v4
         with:
@@ -89,14 +108,22 @@ jobs:
           retention-days: 30
 
   build-macos:
-    runs-on: macos-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        arch: [arm64, x64]
+        include:
+          - arch: arm64
+            runner: macos-latest
+          - arch: x64
+            runner: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
       - uses: actions/setup-node@v4
         with:
@@ -116,6 +143,28 @@ jobs:
           rm -f build/desktop-pet/FocusPetCat-arm64 build/desktop-pet/FocusPetCat-x86_64
           chmod +x build/desktop-pet/FocusPetCat
           lipo -info build/desktop-pet/FocusPetCat
+
+      - name: Build and smoke-test local backend (focuspet-server ${{ matrix.arch }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip pyinstaller certifi
+          want="$([[ '${{ matrix.arch }}' == 'arm64' ]] && echo arm64 || echo x86_64)"
+          got="$(python -c 'import platform; print(platform.machine())')"
+          echo "runner python machine=$got expected=$want"
+          [ "$got" = "$want" ] || { echo "python architecture mismatch" >&2; exit 1; }
+          repoRoot="$(pwd)"
+          python -m PyInstaller --noconfirm --clean --onedir --console --name focuspet-server \
+            --distpath "$repoRoot/packaging/build/backend" \
+            --workpath "$repoRoot/packaging/build/pyinstaller-server-work" \
+            --specpath "$repoRoot/packaging/build" \
+            --paths "$repoRoot" \
+            --add-data "$repoRoot/public:public" \
+            --hidden-import user_store --hidden-import feedback_hub --hidden-import certifi \
+            "$repoRoot/server.py"
+          bin="$repoRoot/packaging/build/backend/focuspet-server/focuspet-server"
+          [ -f "$bin" ] || { echo "focuspet-server binary missing at $bin" >&2; exit 1; }
+          python -B packaging/smoke_local_backend.py "$bin"
 
       - name: Install Electron dependencies
         working-directory: packaging
