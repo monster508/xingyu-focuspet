@@ -8669,3 +8669,34 @@ body[data-page="farm"] .farm-page-banner .farm-banner-side{position:relative;z-i
 .intro-dialog .intro-close-x,.intro-dialog .intro-close-x:hover,.intro-dialog .intro-close-x:focus{background:#ffffff!important;border-color:#232848!important;color:#1f4f9e!important;box-shadow:2px 2px 0 #232848!important}
 .intro-dialog .intro-close-x:hover{background:#e3f1fd!important}
 /* T41_UI_END */
+
+/* T42_MBTI_START */
+svg[data-mbti-art="ref16"]{image-rendering:auto;shape-rendering:auto;overflow:visible}
+.farm-farmer .ff-svg-wrap svg[data-mbti-art="ref16"]{position:absolute;left:50%;margin-left:-36px;bottom:0;width:72px;height:63px;max-width:none}
+.farm-farmer.walking svg[data-mbti-art="ref16"] .mbti-bob{animation:mbtiRef16Walk .28s steps(2) infinite}
+@keyframes mbtiRef16Walk{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+.mbti-cur-ava svg[data-mbti-art="ref16"]{width:86px;height:76px;max-width:100%;image-rendering:auto}
+.mbti-card-ava{height:88px}
+.mbti-card-ava svg[data-mbti-art="ref16"]{width:98px;height:85px;max-width:100%;image-rendering:auto}
+.top-right .wtb-ava svg[data-mbti-art="ref16"]{width:26px;height:23px;max-width:none;image-rendering:auto}
+.farmer-pop-ava{background:#f2f8ff;border-color:#9cc8f0}
+.farmer-pop-ava svg[data-mbti-art="ref16"]{width:48px;height:42px;shape-rendering:auto;image-rendering:auto}
+.fo-farmer-art svg[data-mbti-art="ref16"]{width:62px;height:54px;max-width:none;image-rendering:auto}
+.farm-my-avatar-btn svg[data-mbti-art="ref16"],body[data-page="farm"] .farm-page-banner .farm-my-avatar-btn svg[data-mbti-art="ref16"]{width:30px;height:27px;shape-rendering:auto;image-rendering:auto}
+.farm-farmer-me.farm-farmer-pop-open .ff-name{box-shadow:0 0 0 3px rgba(63,127,217,.35),0 2px 0 rgba(31,43,92,.18)}
+#farmFarmerPop{background:#ffffff;border-color:#3f7fd9;box-shadow:0 0 0 3px #eaf4ff,6px 8px 0 rgba(31,43,92,.2);color:#1f2b5c}
+#farmFarmerPop .farmer-pop-title b{color:#1f2b5c}
+#farmFarmerPop .farmer-pop-title small{color:#2c4a7c}
+#farmFarmerPop .farmer-pop-tip{color:#2c4a7c}
+#farmFarmerPop .crop-pop-close{background:#f2f8ff;border-color:#3f7fd9;color:#1f4f9e}
+#farmFarmerPop .farmer-emote-btn,#farmFarmerPop .farmer-emote-btn.fe-wave,#farmFarmerPop .farmer-emote-btn.fe-dance,#farmFarmerPop .farmer-emote-btn.fe-love{background:#eaf4ff;border-color:#9cc8f0;color:#1f4f9e;box-shadow:0 3px 0 #9cc8f0;font-weight:600}
+#farmFarmerPop .farmer-emote-btn:hover{background:#dbe9fb}
+#farmFarmerPop .farmer-emote-btn:active{box-shadow:0 1px 0 #9cc8f0}
+#farmFarmerPop .farmer-pop-wardrobe,#farmFarmerPop button.primary.farmer-pop-wardrobe{background:#3f7fd9;border-color:#2b62b8;color:#ffffff;box-shadow:0 3px 0 #1f3f73;font-weight:600}
+#farmFarmerPop .farmer-pop-wardrobe:hover{background:#3470c9;color:#ffffff}
+@media (max-width:600px){
+.mbti-card-ava{height:74px}
+.mbti-card-ava svg[data-mbti-art="ref16"]{width:84px;height:72px;max-width:100%}
+.mbti-cur-ava svg[data-mbti-art="ref16"]{width:70px;height:62px;max-width:100%}
+}
+/* T42_MBTI_END */
