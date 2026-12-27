@@ -1055,38 +1055,72 @@ local_ai_load()
 def local_ai_public_info(cfg=None):
  c=cfg or llm_config()
  return dict(ok=True,configured=bool(c['api_key']) or c['provider']=='ollama',hasKey=bool(c['api_key']),provider=c['provider'],model=c['model'],baseUrl=c['base_url'],localBundle=LOCAL_BUNDLE)
-def local_ai_save_cfg(b):
- if not isinstance(b,dict):b={}
- cur=llm_config()
- provider=str(b.get('provider') or cur['provider'] or 'deepseek').strip().lower()
- require(provider in LLM_PROVIDERS,'不支持的模型服务商')
- p_base,p_model=LLM_PROVIDERS[provider]
- base=(str(b['baseUrl']).strip().rstrip('/') if 'baseUrl' in b else (cur['base_url'] if provider==cur['provider'] else '')) or p_base
- require(len(base)<=200 and base.startswith(('https://','http://')) and bool(urllib.parse.urlsplit(base).netloc) and not any(ch.isspace() for ch in base),'接口地址格式不正确')
- model=(str(b['model']).strip()[:80] if 'model' in b else (cur['model'] if provider==cur['provider'] else '')) or p_model
- require(not any(ch.isspace() for ch in model),'模型名称不能包含空格')
- if b.get('clearKey') is True:key=''
- elif str(b.get('apiKey') or '').strip():key=str(b.get('apiKey')).strip()
- else:key=str(cur['api_key'] or '').strip()
- require(len(key)<=200 and not any(ch.isspace() for ch in key),'API Key 格式不正确')
- dest=local_ai_file_path();dest.parent.mkdir(parents=True,exist_ok=True)
- blob=json.dumps({'provider':provider,'baseUrl':base,'model':model,'apiKey':key},ensure_ascii=False).encode('utf-8')
- tmp=dest.with_name(dest.name+f'.tmp.{os.getpid()}.{threading.get_ident()}')
- fd=os.open(str(tmp),os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+_LOCAL_AI_USER_LOCK=threading.RLock()
+def local_ai_users_file():
+ return Path(os.environ.get('FOCUSPET_LOCAL_AI_USER_FILE') or str(DB.parent/'local-ai-users.json'))
+def local_ai_users_map():
+ try:raw=json.loads(local_ai_users_file().read_text(encoding='utf-8'))
+ except Exception:return {}
+ us=raw.get('users') if isinstance(raw,dict) else None
+ return us if isinstance(us,dict) else {}
+def desktop_live_uid():
  try:
-  with os.fdopen(fd,'wb') as fh:fh.write(blob)
-  os.replace(tmp,dest)
- except Exception:
-  try:os.unlink(tmp)
+  st=Path(os.environ.get('FOCUSPET_DESKTOP_STATE') or str(ROOT/'data'/'desktop-pet-live.json'))
+  o=json.loads(st.read_text(encoding='utf-8'))
+  return str(o.get('uid') or '').strip() if isinstance(o,dict) else ''
+ except Exception:return ''
+def llm_config_for_uid(uid):
+ base=llm_config();uid=str(uid or '').strip()
+ if not uid:return base
+ with _LOCAL_AI_USER_LOCK:
+  ent=local_ai_users_map().get(uid)
+ if not isinstance(ent,dict):return base
+ pv=str(ent.get('provider') or 'deepseek').strip().lower()
+ if pv not in LLM_PROVIDERS:pv='deepseek'
+ pb,pm=LLM_PROVIDERS[pv]
+ bu=str(ent.get('baseUrl') or '').strip().rstrip('/') or pb
+ md=str(ent.get('model') or '').strip() or pm
+ kv=ent.get('apiKey');key=str(kv).strip() if isinstance(kv,str) else ''
+ return dict(provider=pv,base_url=bu,model=md,api_key=key)
+def local_ai_chat_cfg(u,tok_ok):
+ if u is not None:return llm_config_for_uid(u['id'])
+ du=desktop_live_uid() if tok_ok else ''
+ return llm_config_for_uid(du) if du else llm_config()
+def local_ai_save_user_cfg(uid,b):
+ uid=str(uid or '').strip()
+ require(uid,'请先登录')
+ if not isinstance(b,dict):b={}
+ with _LOCAL_AI_USER_LOCK:
+  cur_map=local_ai_users_map()
+  cur_ent=cur_map.get(uid) if isinstance(cur_map.get(uid),dict) else None
+  eff=llm_config_for_uid(uid)
+  cur_pv=str((cur_ent or {}).get('provider') or eff['provider']).strip().lower()
+  provider=str(b.get('provider') or cur_pv or 'deepseek').strip().lower()
+  require(provider in LLM_PROVIDERS,'不支持的模型服务商')
+  p_base,p_model=LLM_PROVIDERS[provider]
+  base=(str(b['baseUrl']).strip().rstrip('/') if 'baseUrl' in b else (eff['base_url'] if provider==cur_pv else '')) or p_base
+  require(len(base)<=200 and base.startswith(('https://','http://')) and bool(urllib.parse.urlsplit(base).netloc) and not any(ch.isspace() for ch in base),'接口地址格式不正确')
+  model=(str(b['model']).strip()[:80] if 'model' in b else (eff['model'] if provider==cur_pv else '')) or p_model
+  require(not any(ch.isspace() for ch in model),'模型名称不能包含空格')
+  if b.get('clearKey') is True:key=''
+  elif str(b.get('apiKey') or '').strip():key=str(b.get('apiKey')).strip()
+  else:key=str(cur_ent.get('apiKey') or '').strip() if isinstance(cur_ent,dict) and isinstance(cur_ent.get('apiKey'),str) else ''
+  require(len(key)<=200 and not any(ch.isspace() for ch in key),'API Key 格式不正确')
+  cur_map[uid]={'provider':provider,'baseUrl':base,'model':model,'apiKey':key}
+  dest=local_ai_users_file();dest.parent.mkdir(parents=True,exist_ok=True)
+  blob=json.dumps({'users':cur_map},ensure_ascii=False).encode('utf-8')
+  tmp=dest.with_name(dest.name+f'.tmp.{os.getpid()}.{threading.get_ident()}')
+  fd=os.open(str(tmp),os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+  try:
+   with os.fdopen(fd,'wb') as fh:fh.write(blob)
+   os.replace(tmp,dest)
+  except Exception:
+   try:os.unlink(tmp)
+   except OSError:pass
+   raise
+  try:os.chmod(dest,0o600)
   except OSError:pass
-  raise
- try:os.chmod(dest,0o600)
- except OSError:pass
- os.environ['FOCUSPET_LLM_PROVIDER']=provider
- os.environ['FOCUSPET_LLM_BASE_URL']=base
- os.environ['FOCUSPET_LLM_MODEL']=model
- os.environ['FOCUSPET_LLM_API_KEY']=key
- return local_ai_public_info(llm_config())
+ return local_ai_public_info(llm_config_for_uid(uid))
 def llm_ssl_context():
  # python.org Python 未运行 Install Certificates.command 时默认 CA 库为空，回退到系统 CA bundle（仍完整校验证书）
  default=ssl.create_default_context()
@@ -1102,12 +1136,12 @@ def llm_ssl_context():
    try:return ssl.create_default_context(cafile=p)
    except Exception:pass
  return default
-def pet_chat_llm(b):
+def pet_chat_llm(b,cfg=None):
  msg=str(b.get('message') or '').strip()[:2000]
  require(msg,'说点什么吧')
- cfg=llm_config()
+ cfg=cfg or llm_config()
  if not cfg['api_key'] and cfg['provider']!='ollama':
-  return dict(ok=False,configured=False,error=('尚未配置大模型 API Key，可在「设置」页的「AI 对话设置」中填写' if LOCAL_BUNDLE else '尚未配置大模型 API Key'))
+  return dict(ok=False,configured=False,error='尚未配置大模型 API Key，请在「设置」页的「AI 对话设置」中填写自己的 Key')
  pet_name=str(b.get('petName') or '雪球').strip()[:16] or '雪球'
  sys_prompt=(
   f'你是用户电脑里的像素小猫伙伴「{pet_name}」，也是用户贴心的学习搭子。'
@@ -1132,8 +1166,13 @@ def pet_chat_llm(b):
  if cfg['api_key']:headers['Authorization']='Bearer '+cfg['api_key']
  req=urllib.request.Request(url,data=payload,headers=headers,method='POST')
  try:
-  with urllib.request.urlopen(req,timeout=40,context=llm_ssl_context()) as r:
-   out=json.loads(r.read().decode('utf-8'))
+  _host=urllib.parse.urlsplit(cfg['base_url']).hostname or ''
+  if _host in ('127.0.0.1','localhost','::1'):
+   with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=40) as r:
+    out=json.loads(r.read().decode('utf-8'))
+  else:
+   with urllib.request.urlopen(req,timeout=40,context=llm_ssl_context()) as r:
+    out=json.loads(r.read().decode('utf-8'))
   content=out.get('choices',[{}])[0].get('message',{}).get('content','')
   if isinstance(content,list):content=''.join(str(x.get('text') or '') for x in content if isinstance(x,dict))
   reply=str(content or '').strip()
@@ -1143,7 +1182,7 @@ def pet_chat_llm(b):
   try:detail=e.read(300).decode('utf-8','ignore')
   except Exception:detail=''
   print('LLM HTTP error',e.code,detail[:200],flush=True)
-  friendly={401:('API Key 无效或已过期，请在「设置」页的「AI 对话设置」中检查' if LOCAL_BUNDLE else 'API Key 无效或已过期，请检查 config.json'),402:'DeepSeek 账户余额不足，请到开放平台充值',429:'模型当前繁忙或限流，稍后再发一句试试'}.get(e.code)
+  friendly={401:'API Key 无效或已过期，请在「设置」页的「AI 对话设置」中检查',402:'DeepSeek 账户余额不足，请到开放平台充值',429:'模型当前繁忙或限流，稍后再发一句试试'}.get(e.code)
   return dict(ok=False,configured=True,error=friendly or f'模型接口返回 {e.code}')
  except Exception as e:
   print('LLM request failed:',type(e).__name__,flush=True)
@@ -1662,16 +1701,16 @@ class Handler(BaseHTTPRequestHandler):
     except (BrokenPipeError,ConnectionResetError):pass
     return
    if path=='/api/pet-chat':
-    if method=='GET':
-     cfg=llm_config();return self.reply(local_ai_public_info(cfg))
+    with connect() as _pc:cu_pc=self.user(_pc,False)
     tok=self.headers.get('X-Chat-Token') or ''
-    authed=False
-    try:authed=hmac.compare_digest(tok,pet_chat_token())
-    except Exception:authed=False
-    if not authed:
-     with connect() as cc:authed=self.user(cc) is not None
-    require(authed,'聊天凭证无效')
-    return self.reply(pet_chat_llm(b))
+    tok_ok=False
+    try:tok_ok=hmac.compare_digest(tok,pet_chat_token())
+    except Exception:tok_ok=False
+    if method=='GET':
+     cfg=local_ai_chat_cfg(cu_pc,tok_ok) if (cu_pc is not None or tok_ok) else llm_config()
+     return self.reply(local_ai_public_info(cfg))
+    require(cu_pc is not None or tok_ok,'聊天凭证无效')
+    return self.reply(pet_chat_llm(b,local_ai_chat_cfg(cu_pc,tok_ok)))
    if (CLOUD_MODE or LOCAL_BUNDLE) and path in ('/api/hub/desktop-pet','/api/desktop-pet') and method=='POST':
     with connect() as cc:cu=self.user(cc)
     if not cu:return self.reply({'error':'请先登录'},401)
@@ -1735,9 +1774,10 @@ class Handler(BaseHTTPRequestHandler):
     if u and now()-(u['last_seen'] or 0)>15000:c.execute('UPDATE users SET last_seen=? WHERE id=?',(now(),u['id']))
     if path=='/api/config' and method=='GET':return self.reply(dict(wechat=False,wechatLocal=False,hubNative=True,superManagerId=super_uid(),localBundle=LOCAL_BUNDLE))
     if path=='/api/local-ai/config' and method=='POST':
-     if not LOCAL_BUNDLE:return self.reply({'error':'页面不存在'},404)
-     if not u or u['role']!='user':return self.reply({'error':'请先登录普通用户账号'},401)
-     return self.reply(local_ai_save_cfg(b))
+     cu_ai=self.user(c,False)
+     if not cu_ai:return self.reply({'error':'请先登录'},401)
+     if cu_ai['role']!='user':return self.reply({'error':'请使用普通用户账号'},403)
+     return self.reply(local_ai_save_user_cfg(cu_ai['id'],b))
     if path in ('/api/wechat/start','/api/wechat/callback') and method=='GET':
      return self.reply({'error':'微信登录已关闭，请使用账号密码登录'},403)
     if path=='/api/wechat/ticket' and method=='POST':

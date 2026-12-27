@@ -1,5 +1,7 @@
 # 密钥与本地私有配置（不要提交）
 config.json
+local-ai.json
+local-ai-users.json
 
 # 用户数据、数据库与运行时状态
 data/

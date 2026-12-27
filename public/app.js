@@ -1571,6 +1571,7 @@ let dWriteSeq=0,dAppliedSeq=0,accountEpoch=0;
 function resetAccountScope(){
  accountEpoch++;dWriteSeq++;dAppliedSeq=dWriteSeq;journalReqSeq++;profileReqSeq++;visitLoadSeq++;
  mgResetState();
+ localAiStatus=null;localAiTried=false;localAiStatusLoading=false;if(localAiDlg&&localAiDlg.open)localAiDlg.close();
  journalDraft='';journalDirty=false;journalHydrated=false;journalTags=[];journalMood='充实';journalEditDay='';journalTodayDone=false;journalMeta=null;journalPosts=[];journalOffset=0;journalFilter='all';journalTag='';journalDayFilter='';
  profileUid='';profileData=null;profileBack='journal';
  visitId=null;lastVisitGarden=[];visitProfileCache={};visitKindsCache={};
@@ -2899,12 +2900,12 @@ async function localAiEnsureStatus(){
  if(localAiStatusLoading)return;localAiStatusLoading=true;localAiTried=true;
  try{localAiStatus=await api('pet-chat')}catch{localAiStatus=null}
  localAiStatusLoading=false;
- if(localBundleOn&&page==='settings')render();
+ if(page==='settings')render();
 }
 function localAiCardHtml(){
  const st=localAiStatus||{};const on=!!st.configured;
- const desc=localAiStatus?(on?`当前模型：${esc(st.model||'')}（${esc(localAiProviderLabel(st.provider))}），伙伴 AI 聊天已可用`:'尚未配置模型 API Key。不填 Key 也可以正常使用专注、养宠、家园、农场、商城和桌面悬浮猫。'):'正在读取本机 AI 配置状态…';
- return `<div class="panel set-card"><div class="set-head"><span class="set-badge sb-sky">${FocusPet3D.iconImg('lock')}</span><div><h3>AI 对话设置</h3><small>伙伴聊天 · 桌面猫对话</small></div><em class="set-state ${on?'on':'off'}">${on?'已配置':'未配置'}</em></div><p class="set-desc">${desc} API Key 只保存在这台电脑的用户目录中，不会写入安装包，也不会发送给模型服务商以外的服务器。</p><div class="set-dpb-actions"><button type="button" class="${on?'outline':'primary'}" data-action="openLocalAiSettings">${on?'修改 AI 设置':'填写 API Key'}</button></div></div>`;
+ const desc=localAiStatus?(on?`当前使用你自己的模型：${esc(st.model||'')}（${esc(localAiProviderLabel(st.provider))}），AI 对话已可用。`:'尚未填写你自己的 API Key。去模型开放平台申请 Key 后填到这里，即可开启 AI 对话；不填也能正常使用专注、养宠、家园、农场、商城和桌面悬浮猫。'):'正在读取本机 AI 配置状态…';
+ return `<div class="panel set-card local-ai-card"><div class="set-head"><span class="set-badge sb-sky local-ai-badge">${FocusPet3D.iconImg('lock')}</span><div><h3>AI 对话设置</h3><small>使用你自己的 Key · 伙伴与桌面猫聊天</small></div><em class="set-state ${on?'on':'off'}">${on?'已配置':'未配置'}</em></div><p class="set-desc">${desc}Key 只保存在这台电脑的本地数据目录里（不会进 Git 仓库），不同账号分开保存、互不影响，也只会发送给你选择的模型接口。</p><div class="set-dpb-actions"><button type="button" class="${on?'outline':'primary'}" data-action="openLocalAiSettings">${on?'修改我的 AI 设置':'填写我的 API Key'}</button></div></div>`;
 }
 let localAiDlg=null;
 function ensureLocalAiDialog(){
@@ -2928,13 +2929,13 @@ function openLocalAiDialog(){
  const cfg=LOCAL_AI_PROVIDERS[curPv];
  const opts=Object.keys(LOCAL_AI_PROVIDERS).map(k=>`<option value="${k}"${k===curPv?' selected':''}>${esc(LOCAL_AI_PROVIDERS[k].label)}</option>`).join('');
  dlg.innerHTML=`<div style="padding:20px 22px;max-width:560px;margin:0 auto">
-  <div class="set-head" style="margin-bottom:8px"><div><h3 style="margin:0;font-size:1.08rem">AI 对话设置</h3><small>使用你自己的模型 API Key，仅保存在这台电脑</small></div><button type="button" class="outline" data-lai="close" style="margin-left:auto">关闭</button></div>
-  <p class="set-desc">支持 DeepSeek、通义千问、智谱 GLM、Kimi 等 OpenAI 兼容接口，也可本机运行 Ollama 免 Key 使用。Key 保存在本机用户目录（权限仅本人可读），不会打进安装包，也不会发送到除模型接口以外的服务器。不填 Key 时其余功能照常使用。</p>
+  <div class="set-head" style="margin-bottom:8px"><div><h3 style="margin:0;font-size:1.08rem">AI 对话设置</h3><small>使用你自己的 Key · 按账号独立保存在本机</small></div><button type="button" class="outline" data-lai="close" style="margin-left:auto">关闭</button></div>
+  <p class="set-desc">在这里填入你自己申请的 API Key：可到 DeepSeek、通义千问（阿里云百炼）、智谱 GLM、Kimi（月之暗面）或 OpenAI 开放平台创建 Key，也可选本机 Ollama 免 Key。Key 只保存在本机 data 目录的私有文件里（已被 Git 忽略，不会提交到仓库），不同账号各存各的、互不影响，也只会发送给你填写的模型接口。不填 Key 时，专注、养宠、农场等其余功能照常使用。</p>
   <div style="display:grid;gap:12px;margin-top:12px">
    <label style="display:grid;gap:5px;font-size:.85rem;font-weight:700;color:#25325e">模型服务商<select id="localAiProvider">${opts}</select></label>
    <label style="display:grid;gap:5px;font-size:.85rem;font-weight:700;color:#25325e">接口地址（Base URL）<input id="localAiBaseUrl" type="text" autocomplete="off" spellcheck="false" value="${esc(st.baseUrl||cfg.baseUrl)}"></label>
    <label style="display:grid;gap:5px;font-size:.85rem;font-weight:700;color:#25325e">模型名称<input id="localAiModel" type="text" autocomplete="off" spellcheck="false" value="${esc(st.model||cfg.model)}"></label>
-   <label style="display:grid;gap:5px;font-size:.85rem;font-weight:700;color:#25325e">API Key<input id="localAiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="${st.hasKey?'已保存 Key；输入新 Key 可替换，留空保持不变':'粘贴你的 API Key'}"></label>
+   <label style="display:grid;gap:5px;font-size:.85rem;font-weight:700;color:#25325e">API Key<input id="localAiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="${st.hasKey?'已保存你的 Key；输入新 Key 可替换，留空保持不变':'粘贴你自己申请的 API Key'}"></label>
   </div>
   <p id="localAiMsg" role="status" style="min-height:1.3em;font-size:.8rem;margin:10px 0 0;color:#2458a6"></p>
   <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;margin-top:12px">
@@ -2952,7 +2953,6 @@ function openLocalAiDialog(){
 }
 async function saveLocalAiFromDialog(){
  const btn=$('localAiSaveBtn'),msgEl=$('localAiMsg');
- if(!localBundleOn)return;
  const body={provider:$('localAiProvider').value,baseUrl:$('localAiBaseUrl').value.trim(),model:$('localAiModel').value.trim()};
  const key=$('localAiKey').value.trim();
  if(key)body.apiKey=key;
@@ -2978,9 +2978,9 @@ async function clearLocalAiKey(){
  }catch(e){if(msgEl)msgEl.textContent=(e&&e.message)||'清除失败'}
 }
 function settings(){
- if(localBundleOn&&!localAiTried&&!localAiStatusLoading)localAiEnsureStatus();
+ if(!localAiTried&&!localAiStatusLoading)localAiEnsureStatus();
  const todayMin=Math.floor(today()/60),goalPct=Math.max(0,Math.min(100,Math.round(todayMin/Math.max(1,d.goal)*100))),bgOn=dailyPageBgOn(),bgId=dailyPageBgSceneId(),bOff=bubbleDensityMode()==='off';
- return `<div class="settings-page"><section class="settings-hero"><div class="sh-main"><span class="eyebrow">MY COZY HOME · 家园管理</span><h2>设置与数据</h2><p>你的家园，由你掌管。调整学习节奏、隐私与背景偏好，萌宠陪你按舒服的节奏进步。</p><div class="sh-tags"><span>0 广告</span><span>无充值</span><span>${localBundleOn?'数据保存在本机':'自动云端保存'}</span></div></div><div class="sh-goal"><div class="sh-goal-head"><span>今日目标进度</span><b>${todayMin} / ${d.goal} 分钟</b></div><div class="sh-bar"><i style="width:${goalPct}%"></i></div><small>${goalPct>=100?'今日目标已达成，继续保持节奏':('已完成 '+goalPct+'%，再专注 '+Math.max(0,d.goal-todayMin)+' 分钟即可达成')}</small></div></section><div class="settings-grid">${localBundleOn?localAiCardHtml():''}${uiThemeCardHtml()}
+ return `<div class="settings-page"><section class="settings-hero"><div class="sh-main"><span class="eyebrow">MY COZY HOME · 家园管理</span><h2>设置与数据</h2><p>你的家园，由你掌管。调整学习节奏、隐私与背景偏好，萌宠陪你按舒服的节奏进步。</p><div class="sh-tags"><span>0 广告</span><span>无充值</span><span>${localBundleOn?'数据保存在本机':'自动云端保存'}</span></div></div><div class="sh-goal"><div class="sh-goal-head"><span>今日目标进度</span><b>${todayMin} / ${d.goal} 分钟</b></div><div class="sh-bar"><i style="width:${goalPct}%"></i></div><small>${goalPct>=100?'今日目标已达成，继续保持节奏':('已完成 '+goalPct+'%，再专注 '+Math.max(0,d.goal-todayMin)+' 分钟即可达成')}</small></div></section><div class="settings-grid">${localAiCardHtml()}${uiThemeCardHtml()}
 <div class="panel set-card set-goal"><div class="set-head"><span class="set-badge sb-mint">${FocusPet3D.iconImg('clock')}</span><div><h3>每日目标</h3><small>设定舒服的学习节奏</small></div></div><p class="set-desc">每天累计专注达到目标，学习每 15 分钟还会掉落农场种子。</p><div class="goal-row"><label class="goal-input" for="goal"><input id="goal" type="number" min="1" max="1440" value="${d.goal}"><span>分钟</span></label><button class="primary goal-btn" data-action="goal">保存目标</button></div><div class="goal-presets"><span>快捷填入：</span><button type="button" onclick="document.getElementById('goal').value=30">30 分</button><button type="button" onclick="document.getElementById('goal').value=60">60 分</button><button type="button" onclick="document.getElementById('goal').value=90">90 分</button><button type="button" onclick="document.getElementById('goal').value=120">120 分</button></div></div>
 <div class="panel set-card set-privacy"><div class="set-head"><span class="set-badge sb-lav">${FocusPet3D.iconImg('lock')}</span><div><h3>隐私与社交</h3><small>决定谁可以看到你</small></div><em class="set-state ${d.public?'on':'off'}">${d.public?'公开中':'私密中'}</em></div><p class="set-desc">关闭后，其他伙伴的排行、搜索与伙伴广场不再展示你，他人也不能进入你的家园拜访。</p><label class="privacy-switch" for="visibility"><span><b>公开排行及好友拜访</b><small>${d.public?'好友现在可以来你的农场浇水互动':'他人无法查看你的排行与家园数据'}</small></span><span class="sw-track"><input id="visibility" type="checkbox" ${d.public?'checked':''}><i></i></span></label></div>
 <div class="panel set-card set-daily-bg"><div class="set-head"><span class="set-badge sb-sky">${FocusPet3D.iconImg('chart')}</span><div><h3>界面与舞台背景</h3><small>界面像素背景与伙伴舞台来源</small></div><em class="set-state ${bgOn?'on':'off'}">${bgOn?'已开启':'已关闭'}</em></div><div class="set-dpb-preview"><canvas class="set-bg-live-canvas" data-live-scene="${esc(bgId)}" aria-hidden="true"></canvas><span>本页背景 · ${esc(bgOn?uiBgSceneLabel(uiBgRawValue('settings')):'经典浅色')}</span></div><p class="set-desc">界面背景可在商店「背景」页按全部界面或单个页面应用；伙伴舞台可选择展示已装备背景或今日天幕。</p><div class="set-dpb-actions"><button type="button" class="${bgOn?'outline':'primary'}" data-action="dailyPageBgToggle">${bgOn?'关闭本页像素背景':'开启本页像素背景'}</button></div><div class="set-dpb-actions set-bg-quick-row"><button type="button" class="outline" data-action="uiBgQuick" data-value="daily">全部跟随今日天幕</button><button type="button" class="outline" data-action="uiBgQuick" data-value="off">全部关闭界面背景</button><button type="button" class="outline" data-page="shop">去商店按页挑选</button></div><div class="ds-mode-seg set-stage-mode-seg" role="group" aria-label="伙伴舞台背景来源"><button type="button" class="${stageBgMode()==='daily'?'on':''}" data-daily="mode" data-mode="daily">舞台：每日天幕</button><button type="button" class="${stageBgMode()==='shop'?'on':''}" data-daily="mode" data-mode="shop">舞台：我的背景</button></div></div>
