@@ -1971,7 +1971,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('--host',default='127.0.0.1');p.add_argument('--port',type=int,default=8765);p.add_argument('--no-browser',action='store_true');p.add_argument('--studio',action='store_true');args=p.parse_args()
  try:server=ThreadingHTTPServer((args.host,args.port),Handler)
- except OSError as exc:raise SystemExit(f'无法打开端口 {args.port}。请先关闭旧版学宠伴读的终端，或用 python3 server.py --port 8766 启动。') from exc
+ except OSError as exc:raise SystemExit(f'端口 {args.port} 已被占用，可能已有程序正在使用它。请复制运行下面这一行命令，改用 {args.port + 1} 端口：\npython3 server.py --port {args.port + 1}') from exc
  pet_chat_token();init();port=server.server_address[1];url=f'http://127.0.0.1:{port}';print('用户端 '+url+'  管理端 '+url+'/admin',flush=True)
  pf=os.environ.get('FOCUSPET_PORT_FILE')
  if pf:
