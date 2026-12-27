@@ -42,6 +42,8 @@ function myFarmMbti(){
  try{const cached=normFarmMbti(profileInfoCache[user]&&profileInfoCache[user].profileInfo&&profileInfoCache[user].profileInfo.mbti);if(cached)return cached}catch{}
  return 'INFP';
 }
+function normFarmMbtiGender(v){return String(v||'').toLowerCase()==='f'?'f':'m'}
+function myFarmMbtiGender(){return normFarmMbtiGender(d&&d.farmMbtiGender)}
 function visitOwnerMbti(){
  try{
   const info=visitProfileCache[visitId]&&(visitProfileCache[visitId].profileInfo||visitProfileCache[visitId]);
@@ -49,6 +51,13 @@ function visitOwnerMbti(){
   const c=profileInfoCache[visitId]&&profileInfoCache[visitId].profileInfo;
   return normFarmMbti(c&&c.mbti)||'INFP';
  }catch{return 'INFP'}
+}
+function visitOwnerMbtiGender(){
+ try{
+  const info=visitProfileCache[visitId]&&(visitProfileCache[visitId].profileInfo||visitProfileCache[visitId]);
+  const g=info&&info.farmMbtiGender;if(g==='m'||g==='f')return g;
+ }catch{}
+ return 'm';
 }
 
 const MBTI_FARMER_LOOKS={
@@ -303,33 +312,42 @@ const MBTI_HAIR_BACK={
 };
 function mbtiFillR(grid,x0,y0,w,h,c){for(let y=y0;y<y0+h;y++)for(let x=x0;x<x0+w;x++)if(x>=0&&y>=0&&y<grid.length&&x<grid[0].length)grid[y][x]=c}
 function mbtiBox(grid,x,y,w,h,c){mbtiFillR(grid,x-1,y-1,w+2,h+2,'#232848');mbtiFillR(grid,x,y,w,h,c)}
-function mbtiFarmerSvgHtml(code,w=48,h=68){
- const mc=MBTI_CODES_16.includes(code)?code:'INFP';
- return `<svg viewBox="0 0 184 160" width="${w}" height="${h}" preserveAspectRatio="xMidYMax meet" aria-hidden="true" data-mbti-svg="${mc}" data-mbti-art="ref16"><g class="mbti-bob"><image href="/mbti16/${mc}.png" x="0" y="0" width="184" height="160"/></g></svg>`;
+function mbtiFarmerSvgHtml(code,w=48,h=68,gender){
+ const mc=MBTI_CODES_16.includes(code)?code:'INFP',mg=normFarmMbtiGender(gender||myFarmMbtiGender());
+ return `<svg viewBox="0 0 184 160" width="${w}" height="${h}" preserveAspectRatio="xMidYMax meet" aria-hidden="true" data-mbti-svg="${mc}" data-mbti-gender="${mg}" data-mbti-art="ref16"><g class="mbti-bob"><image href="/mbti16/${mc}_${mg}.png" x="0" y="0" width="184" height="160"/></g></svg>`;
+}
+let mbtiCardGenderMap={};
+function mbtiCardPreviewGender(code){
+ const g=mbtiCardGenderMap[code];return g==='m'||g==='f'?g:myFarmMbtiGender();
 }
 function mbtiFarmerDialogHtml(){
- const cur=myFarmMbti(),prof=normFarmMbti(d&&d.profileInfo&&d.profileInfo.mbti);
+ const cur=myFarmMbti(),mg=myFarmMbtiGender(),gTxt=mg==='f'?'女':'男',prof=normFarmMbti(d&&d.profileInfo&&d.profileInfo.mbti);
+ MBTI_CODES_16.forEach(c=>{if(mbtiCardGenderMap[c]!=='m'&&mbtiCardGenderMap[c]!=='f')mbtiCardGenderMap[c]=mg});mbtiCardGenderMap[cur]=mg;
  const modeTxt=d&&d.farmMbti?'专属指定形象':(prof&&prof===cur?'跟随资料 MBTI':'默认推荐形象');
  return `<div class="mbti-dlg">
   <div class="mbti-dlg-head">
-   <div><span class="eyebrow">MBTI PERSONA · 16 型专属形象</span><h3>MBTI 专属农场小人</h3><p>农场分身以 16 型人格专属像素造型呈现，内置专属像素五官与衣装细节；可随时固定某一型，或跟随个人资料中的 MBTI。</p></div>
+   <div><span class="eyebrow">MBTI PERSONA · 16 型男女专属形象</span><h3>MBTI 专属农场小人</h3><p>16 型人格各有男、女两款像素造型。点击卡片选择该人格，或点卡片下方的「男 / 女」按钮单独切换该卡片男女形象并立即应用。</p></div>
    <button type="button" class="outline mbti-dlg-close" data-action="close">关闭</button>
   </div>
   <div class="mbti-current-bar">
-   <div class="mbti-cur-ava">${mbtiFarmerSvgHtml(cur,64,90)}</div>
+   <div class="mbti-cur-ava">${mbtiFarmerSvgHtml(cur,64,90,mg)}</div>
    <div class="mbti-cur-info">
     <span class="mbti-mode-pill">${modeTxt}</span>
-    <h4>${cur} · ${MBTI_FARMER_NAMES[cur]}</h4>
+    <h4>${cur} · ${MBTI_FARMER_NAMES[cur]}（${gTxt}形象）</h4>
     <p>当前农场分身、萌宠小屋预览与顶栏形象同步使用此造型。</p>
+    <div class="mbti-cur-gseg" role="group" aria-label="当前小人男女形象切换">
+     <button type="button" class="mbti-g-btn ${mg==='m'?'on':''}" data-action="farmMbtiGenderPick" data-value="m" aria-pressed="${mg==='m'}">男</button>
+     <button type="button" class="mbti-g-btn ${mg==='f'?'on':''}" data-action="farmMbtiGenderPick" data-value="f" aria-pressed="${mg==='f'}">女</button>
+    </div>
     <div class="mbti-cur-btns">
      <button type="button" class="primary" data-action="farmMbtiPick" data-value="">${prof?'跟随资料 MBTI（'+prof+'）':'跟随资料 MBTI（资料未填写时默认 INFP）'}</button>
      <button type="button" class="outline" data-action="farmMbtiEditProfile">去编辑资料 MBTI</button>
     </div>
    </div>
   </div>
-  <div class="mbti-grid-label"><b>选择固定 MBTI 形象</b><small>共 16 型 · 点击卡片立即应用并保存</small></div>
+  <div class="mbti-grid-label"><b>选择固定 MBTI 形象</b><small>共 16 型 · 每型含男女两版 · 下方男女按钮单独切换该卡</small></div>
   <div class="mbti-farmer-grid">
-   ${MBTI_CODES_16.map(code=>`<button type="button" class="mbti-card ${code===cur?'on':''}" data-action="farmMbtiPick" data-value="${code}" aria-pressed="${code===cur}"><span class="mbti-card-ava">${mbtiFarmerSvgHtml(code,52,74)}</span><span class="mbti-card-txt"><b>${code}</b><small>${MBTI_FARMER_NAMES[code]}</small></span>${code===cur?'<em class="mbti-cur-tag">使用中</em>':''}</button>`).join('')}
+   ${MBTI_CODES_16.map(code=>{const cg=mbtiCardPreviewGender(code),cgt=cg==='f'?'女':'男';return `<div class="mbti-card ${code===cur?'on':''}" data-mbti-card="${code}"><button type="button" class="mbti-card-pick" data-action="farmMbtiPick" data-value="${code}" aria-pressed="${code===cur}" title="选择 ${code} · ${MBTI_FARMER_NAMES[code]}（${cgt}形象）"><span class="mbti-card-ava">${mbtiFarmerSvgHtml(code,52,74,cg)}</span><span class="mbti-card-txt"><b>${code}</b><small>${MBTI_FARMER_NAMES[code]}</small></span></button><div class="mbti-gender-seg" role="group" aria-label="${code} 男女形象转换"><button type="button" class="mbti-g-btn ${cg==='m'?'on':''}" data-action="farmMbtiGenderPick" data-value="m" data-mbti="${code}" aria-pressed="${cg==='m'}">男</button><button type="button" class="mbti-g-btn ${cg==='f'?'on':''}" data-action="farmMbtiGenderPick" data-value="f" data-mbti="${code}" aria-pressed="${cg==='f'}">女</button></div>${code===cur?'<em class="mbti-cur-tag">使用中</em>':''}</div>`}).join('')}
   </div>
  </div>`;
 }
@@ -347,7 +365,7 @@ async function savePrefs(patch,opts={}){
  const r=await hubApi('hub/profile/prefs',patch);
  const next=Object.assign({},d);
  if(r&&r.data){
-  ['dailyPageBg','farmMbti','bubbleDensity','bubbleOff','bubbleLastDensity','bubbleRange','bubbleMix','stageBgMode','uiBgGlobal','uiBgPages','weatherCity','weatherGeo','weatherFx'].forEach(k=>{if(Object.prototype.hasOwnProperty.call(r.data,k))next[k]=r.data[k];else delete next[k];});
+  ['dailyPageBg','farmMbti','farmMbtiGender','bubbleDensity','bubbleOff','bubbleLastDensity','bubbleRange','bubbleMix','stageBgMode','uiBgGlobal','uiBgPages','weatherCity','weatherGeo','weatherFx'].forEach(k=>{if(Object.prototype.hasOwnProperty.call(r.data,k))next[k]=r.data[k];else delete next[k];});
  }else if(r&&r.prefs)Object.assign(next,r.prefs);
  d=next;
  applyDailyPageBg();applyBubbleDensity();
@@ -1681,7 +1699,7 @@ function header(){
   }
   if(avEl)avEl.title='查看资料 · 更换头像 / 进入我的主页';
   const tw=$('topWardrobeAva');
-  if(tw){const mc=myFarmMbti(),lk='mbti:'+mc;if(tw.dataset.lk!==lk){tw.dataset.lk=lk;tw.innerHTML=mbtiFarmerSvgHtml(mc,26,37)}}
+  if(tw){const mc=myFarmMbti(),mg=myFarmMbtiGender(),lk='mbti:'+mc+':'+mg;if(tw.dataset.lk!==lk){tw.dataset.lk=lk;tw.innerHTML=mbtiFarmerSvgHtml(mc,26,37,mg)}}
  });
  safeRun('header:bubble',()=>applyBubbleSkin());
  safeRun('header:dayBg',()=>applyDailyPageBg());
@@ -3207,10 +3225,10 @@ async function renderVisitHome(el,x){
   const ib=el.querySelector('.vh-inter-body');if(ib)ib.innerHTML=visitInterStateHtml();
   const hf=el.querySelector('.farm-farmer-host');
   if(hf){
-   const mc=visitOwnerMbti();
-   if(hf.dataset.mbti!==mc){
-    hf.dataset.mbti=mc;
-    const wrap=hf.querySelector('.ff-svg-wrap');if(wrap)wrap.innerHTML=mbtiFarmerSvgHtml(mc);
+   const mc=visitOwnerMbti(),mg=visitOwnerMbtiGender();
+   if(hf.dataset.mbti!==mc||hf.dataset.mbtiG!==mg){
+    hf.dataset.mbti=mc;hf.dataset.mbtiG=mg;
+    const wrap=hf.querySelector('.ff-svg-wrap');if(wrap)wrap.innerHTML=mbtiFarmerSvgHtml(mc,48,68,mg);
     const nm=hf.querySelector('.ff-name');if(nm)nm.innerHTML='<em class="ff-me-badge">房主</em>'+esc(mc);
    }
   }
@@ -3289,7 +3307,7 @@ function farmTeaser(){
     <div class="fo-world">${farmWorldSvg(1360,860,200,246,1036,586)}</div>
     <div class="fo-grid">${cells}</div>
     <div class="fo-pets-layer" id="teaserPetsLayer">${foPetsLayerHtml(roamPets)}</div>
-    <div class="fo-farmer" id="teaserMbtiWrap" data-mc="${mc}" title="MBTI 田园农夫 ${mc}"><span class="fo-farmer-tag" id="teaserMbtiTag">${mc}</span><span class="fo-farmer-art" id="teaserMbti">${mbtiFarmerSvgHtml(mc,52,72)}</span></div>
+    <div class="fo-farmer" id="teaserMbtiWrap" data-mc="${mc}:${myFarmMbtiGender()}" title="MBTI 田园农夫 ${mc}"><span class="fo-farmer-tag" id="teaserMbtiTag">${mc}</span><span class="fo-farmer-art" id="teaserMbti">${mbtiFarmerSvgHtml(mc,52,72,myFarmMbtiGender())}</span></div>
     <div class="fo-tint" aria-hidden="true"></div>
    </div>
    <div class="fo-legend">
@@ -3356,8 +3374,8 @@ function refreshTeaserLiveDom(){
   const pl=$('teaserPetsLayer'),psig=roamPets.map(p=>p.id+'|'+(p.outfit||'')+'|'+(p.head||'')).join(',');
   if(pl&&pl._psig!==psig){pl._psig=psig;pl.innerHTML=foPetsLayerHtml(roamPets);root._lastFrm=0}
  }
- const mw=$('teaserMbtiWrap'),mc=myFarmMbti();
- if(mw&&mw.dataset.mc!==mc){mw.dataset.mc=mc;const inner=$('teaserMbti');if(inner)inner.innerHTML=mbtiFarmerSvgHtml(mc,52,72);const tag=$('teaserMbtiTag');if(tag)tag.textContent=mc}
+ const mw=$('teaserMbtiWrap'),mc=myFarmMbti(),mg=myFarmMbtiGender(),mk=mc+':'+mg;
+ if(mw&&mw.dataset.mc!==mk){mw.dataset.mc=mk;const inner=$('teaserMbti');if(inner)inner.innerHTML=mbtiFarmerSvgHtml(mc,52,72,mg);const tag=$('teaserMbtiTag');if(tag)tag.textContent=mc}
  if(!root._lastFrm||now-root._lastFrm>480){
   root._lastFrm=now;root._flip=(root._flip||0)+1;
   const roamPets=(d.pets||[]).filter(p=>p&&approved.includes(p.type)).slice(0,4);
@@ -3371,7 +3389,7 @@ function refreshTeaserLiveDom(){
   });
  }
 }
-function farmPage(){farmClientClockTick(Date.now()+serverOffset);const nowMs=Date.now()+serverOffset,owned=d.garden.length,cost=farmPlotCost(owned),max=owned>=FARM_MAX_PLOTS,readyN=d.garden.filter(g=>g&&g.readyAt<=nowMs).length,emptyN=d.garden.filter(g=>!g).length,bagN=Object.values(d.seedBag||{}).reduce((a,n)=>a+(Number(n)||0),0),growingAct=!!(d.active&&d.active.started);return `<section class="farm-page-banner"><div class="farm-page-banner-main"><div class="farm-banner-top"><button class="farm-back" data-page="room">← 返回萌宠小屋</button><div class="farm-eyebrow"><span class="fb-eb-ico">${uiPix('leaf')}</span>SUNNY ACRES · 学习农场</div></div><div class="fb-title-row"><span class="fb-title-ico">${uiPix('pumpkin')}</span><h2>风吹过小径，作物正在长大</h2></div><p>按住小人或小猫可以直接拖到农田土壤或草地上摆放；点草地/小路让分身走过去，按住空白处拖动漫游农场。轻点分身切换 MBTI 专属形象，轻点小猫查看养护。</p><div class="farm-banner-tips"><span>${uiPix('dex')}拖拽摆放</span><span>${uiPix('flag')}点击寻路</span><span>${uiPix('arrow')}拖动漫游</span></div></div><div class="farm-banner-side"><div class="farm-weather"><span class="fw-icon">☀</span><div><b>晴朗微风</b><small>现有 ${owned} 块地 · 萌宠自由放养中</small></div><span class="fw-wind" aria-hidden="true"><i></i><i></i><i></i></span></div><div class="farm-banner-btns">${max?`<div class="farm-expand-full">土地已全部开垦（${FARM_MAX_PLOTS} 块）</div>`:`<button type="button" class="primary farm-expand-btn" data-action="expandFarm">＋ 开垦新地 · ${cost} 金币</button>`}<button type="button" class="outline farm-my-avatar-btn" data-action="openFarmerWardrobe">${mbtiFarmerSvgHtml(myFarmMbti(),22,31)} 我的分身 · ${myFarmMbti()}</button></div></div></section><div class="panel t46-farm-toolbar"><div class="t46-farm-toolbar-top"><div class="t46-farm-grow-pill ${growingAct?'on':''}" id="farmGrowPill">${growingAct?'专注进行中 · 作物正在生长':'未在专注学习 · 作物生长已暂停（进度保留）'}</div><div class="t46-farm-batch-btns"><button type="button" class="primary t46-batch-btn" id="farmHarvestAllBtn" data-action="farmHarvestAll" title="一次收下所有已成熟地块的作物放入仓库，不自动出售">一键收获（成熟 ${readyN}）</button><button type="button" class="soft t46-batch-btn" id="farmPlantAllBtn" data-action="farmPlantAll" title="只填空地块，优先用种子袋再用通用种子搭配不同品种，不花金币买种">一键播种（空地 ${emptyN}）</button></div></div><small class="t46-seed-stock">库存：种子袋 ${bagN} 袋 · 通用种子 ${d.seeds||0} 粒 · 一键播种优先消耗种子袋并搭配品种，不自动花金币买种</small></div>${garden(d.garden,false,d.pets)}`}
+function farmPage(){farmClientClockTick(Date.now()+serverOffset);const nowMs=Date.now()+serverOffset,owned=d.garden.length,cost=farmPlotCost(owned),max=owned>=FARM_MAX_PLOTS,readyN=d.garden.filter(g=>g&&g.readyAt<=nowMs).length,emptyN=d.garden.filter(g=>!g).length,bagN=Object.values(d.seedBag||{}).reduce((a,n)=>a+(Number(n)||0),0),growingAct=!!(d.active&&d.active.started);return `<section class="farm-page-banner"><div class="farm-page-banner-main"><div class="farm-banner-top"><button class="farm-back" data-page="room">← 返回萌宠小屋</button><div class="farm-eyebrow"><span class="fb-eb-ico">${uiPix('leaf')}</span>SUNNY ACRES · 学习农场</div></div><div class="fb-title-row"><span class="fb-title-ico">${uiPix('pumpkin')}</span><h2>风吹过小径，作物正在长大</h2></div><p>按住小人或小猫可以直接拖到农田土壤或草地上摆放；点草地/小路让分身走过去，按住空白处拖动漫游农场。轻点分身切换 MBTI 专属形象，轻点小猫查看养护。</p><div class="farm-banner-tips"><span>${uiPix('dex')}拖拽摆放</span><span>${uiPix('flag')}点击寻路</span><span>${uiPix('arrow')}拖动漫游</span></div></div><div class="farm-banner-side"><div class="farm-weather"><span class="fw-icon">☀</span><div><b>晴朗微风</b><small>现有 ${owned} 块地 · 萌宠自由放养中</small></div><span class="fw-wind" aria-hidden="true"><i></i><i></i><i></i></span></div><div class="farm-banner-btns">${max?`<div class="farm-expand-full">土地已全部开垦（${FARM_MAX_PLOTS} 块）</div>`:`<button type="button" class="primary farm-expand-btn" data-action="expandFarm">＋ 开垦新地 · ${cost} 金币</button>`}<button type="button" class="outline farm-my-avatar-btn" data-action="openFarmerWardrobe">${mbtiFarmerSvgHtml(myFarmMbti(),22,31,myFarmMbtiGender())} 我的分身 · ${myFarmMbti()}</button></div></div></section><div class="panel t46-farm-toolbar"><div class="t46-farm-toolbar-top"><div class="t46-farm-grow-pill ${growingAct?'on':''}" id="farmGrowPill">${growingAct?'专注进行中 · 作物正在生长':'未在专注学习 · 作物生长已暂停（进度保留）'}</div><div class="t46-farm-batch-btns"><button type="button" class="primary t46-batch-btn" id="farmHarvestAllBtn" data-action="farmHarvestAll" title="一次收下所有已成熟地块的作物放入仓库，不自动出售">一键收获（成熟 ${readyN}）</button><button type="button" class="soft t46-batch-btn" id="farmPlantAllBtn" data-action="farmPlantAll" title="只填空地块，优先用种子袋再用通用种子搭配不同品种，不花金币买种">一键播种（空地 ${emptyN}）</button></div></div><small class="t46-seed-stock">库存：种子袋 ${bagN} 袋 · 通用种子 ${d.seeds||0} 粒 · 一键播种优先消耗种子袋并搭配品种，不自动花金币买种</small></div>${garden(d.garden,false,d.pets)}`}
 function barn(){const items=Object.keys(CROPS).filter(k=>(d.barn||{})[k]>0);return `<div class="panel barn"><div class="panel-head"><h3>农产品仓库</h3><div class="t46-barn-head-btns">${items.length?`<button type="button" class="primary t46-sell-all-btn" data-action="farmSellAll">全部出售 +${items.reduce((a,k)=>a+cropPrice(k)*d.barn[k],0)} 金币</button>`:''}<button class="outline" data-page="shop">去商店买衣服 →</button></div></div>${items.length?`<div class="barn-list">${items.map(k=>`<div class="barn-item"><svg viewBox="0 0 32 32" class="barn-art" shape-rendering="crispEdges" aria-hidden="true">${cropArt(k,3)}</svg><div class="barn-name"><b>${CROPS[k].name} ×${d.barn[k]}</b><small>单价 ${cropPrice(k)} 金币</small></div><button class="soft" data-action="sell" data-value="${k}" data-amount="1">卖1个</button><button class="primary" data-action="sell" data-value="${k}" data-amount="all">全卖 +${cropPrice(k)*d.barn[k]}</button></div>`).join('')}</div>`:'<p class="muted">仓库还空着。作物成熟后点击果实收获，再在这里出售换金币。</p>'}<p class="barn-tip">${FocusPet3D.iconImg('coin','px')} 现有金币 <b>${d.coins}</b> · 金币可开垦新地或给萌宠换新衣<small>作物仅在专注学习时生长，暂停或结束时进度保留</small></p></div>`}
 let farmSvgSeq=0;
 const FARM_BARN_INNER=`<g transform="translate(-16 0)"><rect x="104" y="22" width="18" height="34" fill="#8d5a44"/><rect x="100" y="18" width="26" height="7" fill="#6f4635"/><rect x="110" y="6" width="12" height="8" fill="#f5f1e8" opacity=".85"/><rect x="120" y="0" width="9" height="7" fill="#ffffff" opacity=".65"/><path d="M22 70 L78 26 L134 70 Z" fill="#b95040"/><rect x="30" y="60" width="96" height="6" fill="#cf6752"/><rect x="38" y="51" width="80" height="6" fill="#cf6752"/><rect x="48" y="42" width="60" height="6" fill="#cf6752"/><rect x="16" y="66" width="124" height="8" fill="#e07a62"/><rect x="16" y="72" width="124" height="4" fill="#8f3c31"/><rect x="70" y="44" width="16" height="14" fill="#f8e6bd"/><rect x="74" y="47" width="8" height="8" fill="#79bdd4"/><rect x="30" y="76" width="96" height="62" fill="#faedc9"/><rect x="30" y="76" width="96" height="4" fill="#d9c396"/><rect x="30" y="102" width="96" height="4" fill="#9b6a44"/><rect x="30" y="76" width="5" height="62" fill="#9b6a44"/><rect x="121" y="76" width="5" height="62" fill="#9b6a44"/><rect x="64" y="96" width="28" height="42" fill="#7c4f33"/><rect x="68" y="100" width="20" height="38" fill="#a56f47"/><rect x="74" y="104" width="8" height="8" fill="#ffeaa8"/><rect x="84" y="118" width="3" height="4" fill="#f4c84f"/><rect x="58" y="136" width="40" height="6" fill="#b8ab94"/><rect x="62" y="138" width="32" height="3" fill="#d8ccb6"/><rect x="38" y="86" width="20" height="20" fill="#fff6dc"/><rect x="41" y="89" width="14" height="14" fill="#82c6e0"/><rect x="48" y="89" width="2" height="14" fill="#fff6dc"/><rect x="41" y="95" width="14" height="2" fill="#fff6dc"/><rect x="96" y="86" width="20" height="20" fill="#fff6dc"/><rect x="99" y="89" width="14" height="14" fill="#82c6e0"/><rect x="106" y="89" width="2" height="14" fill="#fff6dc"/><rect x="99" y="95" width="14" height="2" fill="#fff6dc"/><rect x="36" y="106" width="24" height="7" fill="#9b623b"/><rect x="39" y="103" width="5" height="4" fill="#f28ca8"/><rect x="46" y="102" width="5" height="5" fill="#ffd45c"/><rect x="53" y="103" width="5" height="4" fill="#f28ca8"/><rect x="94" y="106" width="24" height="7" fill="#9b623b"/><rect x="97" y="103" width="5" height="4" fill="#ffd45c"/><rect x="104" y="102" width="5" height="5" fill="#f28ca8"/><rect x="111" y="103" width="5" height="4" fill="#ffd45c"/><rect x="28" y="134" width="102" height="6" fill="#b5a78f"/></g>`;
@@ -3480,7 +3498,7 @@ function farmerSvgHtml(look,w=48,h=68){
  return `<svg viewBox="0 0 24 34" width="${w}" height="${h}" shape-rendering="crispEdges" aria-hidden="true">${hairPre}${tailSvg}<g class="fl1">${legL}</g><g class="fl2">${legR}</g>${body}${neckSvg}<g class="armL">${armLs}</g><g class="armR">${armRs}</g>${face}${hairTop}${hatSvg}</svg>`;
 }
 function farmerHtml(idx){
- const isMe=idx===0,mc=isMe?(page==='visit'?visitOwnerMbti():myFarmMbti()):'ISFJ';
+ const isMe=idx===0,mc=isMe?(page==='visit'?visitOwnerMbti():myFarmMbti()):'ISFJ',mg=isMe?(page==='visit'?visitOwnerMbtiGender():myFarmMbtiGender()):'f';
  let label,title,actName,cls,aria;
  if(isMe&&page==='visit'){
   label=`<em class="ff-me-badge">房主</em>${esc(mc)}`;
@@ -3492,8 +3510,8 @@ function farmerHtml(idx){
   label='阿禾 · ISFJ';
   title='按住拖动移动位置 · 点击打招呼';actName='npcFarmer';cls='farm-farmer-npc';aria='农场帮手阿禾（ISFJ）：按住拖动移动位置，点击打招呼';
  }
- const inner=`<span class="ff-bubble" style="display:none"></span><span class="ff-name">${label}</span><span class="ff-svg-wrap">${mbtiFarmerSvgHtml(mc)}</span>`;
- return `<button type="button" class="farm-farmer ${cls}" data-farmer="${isMe?'0':'1'}" data-mbti="${mc}" data-action="${actName}" title="${title}" aria-label="${aria}">${inner}</button>`;
+ const inner=`<span class="ff-bubble" style="display:none"></span><span class="ff-name">${label}</span><span class="ff-svg-wrap">${mbtiFarmerSvgHtml(mc,48,68,mg)}</span>`;
+ return `<button type="button" class="farm-farmer ${cls}" data-farmer="${isMe?'0':'1'}" data-mbti="${mc}" data-mbti-g="${mg}" data-action="${actName}" title="${title}" aria-label="${aria}">${inner}</button>`;
 }
 const FARMER_EMOTES={wave:{label:'挥手',pose:'wave',dur:2200,lines:['嗨！今天也要加油喵~','你来啦！看看我穿的新衣服~','欢迎光临我的小农场！']},dance:{label:'跳舞',pose:'dance',dur:3200,lines:['嘿嘿，转个圈给你看！','新衣服真好看，跳一支舞吧~']},love:{label:'比心',pose:'love',dur:2400,lines:['谢谢你一直陪着我 ♥','把小心心送给你 ♥']},confetti:{label:'撒花',pose:'love',dur:2400,lines:['农场大丰收！耶~','今天心情超棒，撒花庆祝！']}};
 
@@ -3528,9 +3546,9 @@ let farmFarmerPopOpenAt=0;
 function closeFarmFarmerPop(){$('farmFarmerPop')?.remove();document.querySelectorAll('.farm-farmer-pop-open').forEach(el=>el.classList.remove('farm-farmer-pop-open'))}
 function openFarmFarmerPop(x,y){
  closeFarmFarmerPop();closeFarmCropPop();closeFarmSeedPop();hideSeedTip();
- const mc=myFarmMbti();
+ const mc=myFarmMbti(),mg=myFarmMbtiGender();
  const pop=document.createElement('div');pop.id='farmFarmerPop';pop.className='farm-crop-pop farm-farmer-pop';pop.dataset.opened=String(Date.now());pop.setAttribute('role','dialog');pop.setAttribute('aria-label','我的农场分身互动');
- pop.innerHTML=`<div class="farmer-pop-head"><div class="farmer-pop-ava">${mbtiFarmerSvgHtml(mc,40,56)}</div><div class="farmer-pop-title"><b>${esc(userName||'我')}的农场分身</b><small>MBTI 专属形象 · ${mc} ${MBTI_FARMER_NAMES[mc]||''}</small></div><button type="button" class="crop-pop-close" data-action="closeFarmerPop" aria-label="关闭">×</button></div>
+ pop.innerHTML=`<div class="farmer-pop-head"><div class="farmer-pop-ava">${mbtiFarmerSvgHtml(mc,40,56,mg)}</div><div class="farmer-pop-title"><b>${esc(userName||'我')}的农场分身</b><small>MBTI 专属形象 · ${mc} ${MBTI_FARMER_NAMES[mc]||''}（${mg==='f'?'女':'男'}）</small></div><button type="button" class="crop-pop-close" data-action="closeFarmerPop" aria-label="关闭">×</button></div>
  <div class="farmer-pop-emotes">${Object.entries(FARMER_EMOTES).map(([k,v])=>`<button type="button" class="farmer-emote-btn fe-${k}" data-action="farmerEmote" data-value="${k}">${v.label}</button>`).join('')}</div>
  <button type="button" class="primary farmer-pop-wardrobe" data-action="openFarmerWardrobe">切换 MBTI 专属形象</button>
  <p class="farmer-pop-tip">小提示：按住分身可以直接拖到田地或草地上摆放；点草地让分身走过去，点击此处可切换 16 型 MBTI 专属形象</p>`;
@@ -3613,6 +3631,7 @@ function refreshFwSurfaces(){
 function refreshFarmerWardrobe(){refreshFwSurfaces()}
 function showFarmerWardrobe(){
  closeFarmFarmerPop();closeFarmCropPop();closeFarmSeedPop();hideSeedTip();
+ mbtiCardGenderMap={};
  const dlg=$('modal');
  dlg.classList.remove('care-dialog','resource-dialog','checkin-dialog','farmer-wardrobe-dialog','bubble-studio-dialog');
  dlg.classList.add('mbti-farmer-dialog');delete dlg.dataset.resource;delete dlg.dataset.petId;
@@ -4149,8 +4168,8 @@ function mountFarmScene(){
      const goal=randomGoal(st);st.path=route(st.x,st.y,goal.x,goal.y);st.speed=54+Math.random()*16;
      st.until=now+3500+Math.random()*4500;if(!st.path.length)st.until=now+1200;
     }
-    const mc=f.el.dataset.mbti||myFarmMbti(),lk='mbti:'+mc;
-    if(f.lookKey!==lk){f.svgWrap.innerHTML=mbtiFarmerSvgHtml(mc);f.lookKey=lk}
+    const mc=f.el.dataset.mbti||myFarmMbti(),mg=f.el.dataset.mbtiG||'m',lk='mbti:'+mc+':'+mg;
+    if(f.lookKey!==lk){f.svgWrap.innerHTML=mbtiFarmerSvgHtml(mc,48,68,mg);f.lookKey=lk}
     f.el.classList.toggle('face-left',st.flip<0);f.el.classList.toggle('walking',moving);
     f.el.classList.toggle('pose-wave',st.emoteUntil>now&&st.pose==='wave');
     f.el.classList.toggle('pose-dance',st.emoteUntil>now&&st.pose==='dance');
@@ -5294,7 +5313,7 @@ const BUBBLE_DENSITY_CONF={
  high:{label:'密集',cap:'同屏 ≤7 条',maxActive:7,gapMin:800,gapMax:1800,gapX:190,desc:'氛围热闹，鼓励接连飘过'},
  off:{label:'关闭',cap:'不生成气泡',maxActive:0,gapMin:3600000,gapMax:3600000,gapX:9999,desc:'完全停止生成飘屏语录，保持界面清爽'}
 };
-function bubbleDensityMode(){if(d&&(d.bubbleOff===true||d.bubbleDensity==='off'))return 'off';return d&&BUBBLE_DENSITY_CONF[d.bubbleDensity]?d.bubbleDensity:'medium'}
+function bubbleDensityMode(){if(d&&(d.bubbleOff===true||d.bubbleDensity==='off'))return 'off';return d&&BUBBLE_DENSITY_CONF[d.bubbleDensity]?d.bubbleDensity:(d&&d.bubbleOff===false?'medium':'off')}
 function bubbleDensityConf(){return BUBBLE_DENSITY_CONF[bubbleDensityMode()]}
 function bubbleDensityPickerHtml(where='studio'){
  const cur=bubbleDensityMode(),isOff=cur==='off',cols=['#3f7fd9','#6ba6f5','#2f5cb8','#7fc0ff','#4b6cb7','#58a6ff','#3257a8'];
@@ -5576,8 +5595,17 @@ case'seedBuyPlant':{const item=shopItems.find(z=>z.kind==='seed'&&z.crop===v),ti
    case'bubbleEnableToggle':if(bubbleDensityMode()==='off')await savePrefs({bubbleOff:false});else await savePrefs({bubbleDensity:'off'});applyBubbleDensity();if($('modal').open&&$('modal').classList.contains('bubble-studio-dialog'))showBubbleStudio();else if(page==='settings')render();break;
    case'dailyPageBgToggle':{const pg=page||'focus',on=dailyPageBgOn(pg),nextPages=Object.assign({},d.uiBgPages||{});nextPages[pg]=on?'off':'daily';await savePrefs({uiBgPages:nextPages},{silent:true});applyDailyPageBg();render();toast(on?'本页已恢复经典浅色背景':'本页界面像素背景已开启');break}
    case'farmMbtiPick':{
-    const code=normFarmMbti(v);
-    await savePrefs({farmMbti:code});
+    const code=normFarmMbti(v),cg=mbtiCardPreviewGender(code);
+    if(code)mbtiCardGenderMap[code]=cg;
+    await savePrefs({farmMbti:code,farmMbtiGender:cg});
+    if($('modal')&&$('modal').open&&$('modal').classList.contains('mbti-farmer-dialog'))$('modalContent').innerHTML=mbtiFarmerDialogHtml();
+    if(page==='farm'||page==='room'||page==='visit')render();
+    break;
+   }
+   case'farmMbtiGenderPick':{
+    const g=v==='f'?'f':'m',mc=normFarmMbti(b.dataset.mbti)||myFarmMbti();
+    mbtiCardGenderMap[mc]=g;
+    await savePrefs({farmMbti:mc,farmMbtiGender:g});
     if($('modal')&&$('modal').open&&$('modal').classList.contains('mbti-farmer-dialog'))$('modalContent').innerHTML=mbtiFarmerDialogHtml();
     if(page==='farm'||page==='room'||page==='visit')render();
     break;

@@ -168,7 +168,7 @@ def profile_social_tags(d):
  m=pi.get('mbti') if isinstance(pi.get('mbti'),str) else ''
  m=m.strip().upper()
  return (z if z in ZODIAC_NAMES_12 else '', m if m in MBTI_TYPES_16 else '')
-def fresh(): return dict(pets=[],records=[],tasks=[],plans=[],activePlan='',planChecks={},planRewards={},coins=0,energy=0,food=0,seeds=0,seedBag={},inventory=[],bubbleStyle='',rewardCarry=0,rewardMinutes=0,goal=60,active=None,garden=[None,None,None],barn={},public=True,visits=[],farmer=default_farmer())
+def fresh(): return dict(pets=[],records=[],tasks=[],plans=[],activePlan='',planChecks={},planRewards={},coins=0,energy=0,food=0,seeds=0,seedBag={},inventory=[],bubbleStyle='',rewardCarry=0,rewardMinutes=0,goal=60,active=None,garden=[None,None,None],barn={},public=True,visits=[],farmer=default_farmer(),bubbleDensity='off',bubbleOff=True,farmMbtiGender='m')
 def hashpw(p,s): return hashlib.pbkdf2_hmac('sha256',p.encode(),bytes.fromhex(s),240000).hex()
 def connect():
  c=sqlite3.connect(DB,timeout=20); c.row_factory=sqlite3.Row; c.execute('PRAGMA busy_timeout=15000'); return c
@@ -1680,7 +1680,32 @@ class Handler(BaseHTTPRequestHandler):
     return self.reply(obj_c,st_c)
    if path in ('/api/hub/ping','/api/hub/summary','/api/hub/users','/api/feedback','/api/feedback/read','/api/feedback/mine','/api/hub/daily','/api/hub/daily/plan','/api/hub/daily/rebind-poem','/api/hub/daily/weather','/api/hub/desktop-pet','/api/hub/manager/shop','/api/hub/user-detail','/api/hub/profile','/api/hub/profile/prefs','/api/hub/shop/buy-equip','/api/hub/daily/poems','/api/hub/daily/poems/add','/api/hub/daily/checkin','/api/hub/daily/checkin-state','/api/hub/daily/dictation','/api/feedback/reply','/api/feedback/reply-read','/api/feedback/adopt-poem','/api/hub/visit/state'):
     feedback_hub=load_feedback_hub()
-    st,obj=feedback_hub.handle_api(method,path,q,b if method=='POST' else {},self.headers.get('Cookie',''),native=True)
+    fh_body=b if method=='POST' else {}
+    fmg_uid=None;fmg_val=None
+    if path=='/api/hub/profile/prefs' and method=='POST' and isinstance(b,dict) and 'farmMbtiGender' in b:
+     with connect() as _fc:cu_fmg=self.user(_fc)
+     if not cu_fmg:return self.reply({'error':'请先登录'},401)
+     if cu_fmg['role']!='user':return self.reply({'error':'请使用普通用户账号'},403)
+     fmg_val=str(b.get('farmMbtiGender') or '').strip().lower()
+     if fmg_val not in ('m','f'):return self.reply({'error':'小人形象男女取值无效'},400)
+     fmg_uid=cu_fmg['id']
+     fh_body={_k:_v for _k,_v in b.items() if _k!='farmMbtiGender'}
+    fmg_only=bool(fmg_uid is not None and not fh_body)
+    if fmg_only:
+     st,obj=200,None
+    else:
+     st,obj=feedback_hub.handle_api(method,path,q,fh_body if method=='POST' else {},self.headers.get('Cookie',''),native=True)
+    if fmg_uid is not None and st==200 and (fmg_only or obj is not None):
+     def _mut_fmg(_d):
+      _d['farmMbtiGender']=fmg_val
+      return True
+     _d_fmg,_=user_store.update_user_data(fmg_uid,_mut_fmg)
+     if obj is None:
+      obj={'ok':True,'prefs':{'farmMbtiGender':fmg_val},'data':_d_fmg,'message':'农场 MBTI 形象已更新'}
+     else:
+      if isinstance(obj.get('prefs'),dict):obj['prefs']['farmMbtiGender']=fmg_val
+      obj['data']=_d_fmg
+      if 'farmMbti' in b:obj['message']='农场 MBTI 形象已更新'
     if obj is not None:
      if path=='/api/feedback/adopt-poem' and method=='POST' and st==200 and isinstance(b,dict) and b.get('adopt') is not False:
       try:notify_poem_adopted(obj)
