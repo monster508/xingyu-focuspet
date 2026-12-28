@@ -1572,6 +1572,7 @@ function resetAccountScope(){
  accountEpoch++;dWriteSeq++;dAppliedSeq=dWriteSeq;journalReqSeq++;profileReqSeq++;visitLoadSeq++;
  mgResetState();
  localAiStatus=null;localAiTried=false;localAiStatusLoading=false;if(localAiDlg&&localAiDlg.open)localAiDlg.close();
+ secInfo=null;secInfoTried=false;isDemoAccount=false;closeAllPwDialogs(true);
  journalDraft='';journalDirty=false;journalHydrated=false;journalTags=[];journalMood='充实';journalEditDay='';journalTodayDone=false;journalMeta=null;journalPosts=[];journalOffset=0;journalFilter='all';journalTag='';journalDayFilter='';
  profileUid='';profileData=null;profileBack='journal';
  visitId=null;lastVisitGarden=[];visitProfileCache={};visitKindsCache={};
@@ -1652,8 +1653,8 @@ function renderErrorCardHtml(){
 function renderErrorState(){try{const c=$('content');if(c)c.innerHTML=renderErrorCardHtml()}catch(e){console.error('renderErrorState',e)}}
 function focusFallbackHtml(){return `<div class="dashboard6">${renderErrorCardHtml()}</div>`}
 
-async function loadMe(){const x=await api('me');if(x.role==='admin'){isManagerFlag=false;isSuperManagerFlag=false;await api('logout',{});$('app').hidden=true;$('auth').hidden=false;$('authError').textContent='管理端与用户端已分开，请在这里登录普通用户账号。';return}if(user!==x.id)resetAccountScope();setRegister(false);user=x.id;isManagerFlag=!!x.isManager;isSuperManagerFlag=!!x.isSuperManager;if(x.superManagerId){managerSuperId=x.superManagerId;ADMIN_ACCOUNT_ID=x.superManagerId}userFpid=x.fpid||'';userWx=!!x.wx;userName=x.name;shopPreview='';shopOwned=false;trial={};shopPet='';shopCategory='服装';mgResetState();d=x.data;sanitizeClientData();serverOffset=x.serverNow-Date.now();safeRun('hydrateHub',()=>hydrateDailyHub());safeRun('dayBg',()=>applyDailyPageBg());
- refreshManagerSummary();rebindTried=new Set();$('auth').hidden=true;$('app').hidden=false;$('greeting').textContent=`你好，${x.name}！`;$('avatar').textContent=(x.name&&x.name[0])||'萌';updateDateLabel();{const sp=new URLSearchParams(location.search),qp=sp.get('page');if(qp==='profile'&&sp.get('uid')){profileUid=sp.get('uid');page='profile'}else page=['tasks','journal','farm','shop','room','dex','stats'].includes(qp)?qp:'focus'}choice=d.active?.choice||safePets()[0]?.id||'new:0';safeRun('loadMe:mgrSummary',()=>refreshManagerSummary());safeRun('loadMe:initWeather',()=>initWeatherForUser());try{render()}catch(e){window.__renderCatchErrors=(window.__renderCatchErrors||0)+1;console.error('loadMe render',e);renderErrorState()}safeRun('loadMe:tick',()=>tick());safeRun('loadMe:dailyHub',()=>loadDailyHub());safeRun('loadMe:intro',()=>scheduleIntroAutoShow())}
+async function loadMe(){const x=await api('me');if(x.role==='admin'){isManagerFlag=false;isSuperManagerFlag=false;await api('logout',{});$('app').hidden=true;$('auth').hidden=false;$('authError').textContent='管理端与用户端已分开，请在这里登录普通用户账号。';return}if(user!==x.id)resetAccountScope();setRegister(false);user=x.id;isManagerFlag=!!x.isManager;isSuperManagerFlag=!!x.isSuperManager;if(x.superManagerId){managerSuperId=x.superManagerId;ADMIN_ACCOUNT_ID=x.superManagerId}userFpid=x.fpid||'';userWx=!!x.wx;userName=x.name;isDemoAccount=!!x.isDemo;secInfo={hasSq:!!x.hasSecQuestion,question:x.secQuestion||'',hasRc:!!x.hasRecoveryCode};secInfoTried=true;if(Array.isArray(x.secQuestions)&&x.secQuestions.length)SEC_QUESTION_LIST=x.secQuestions;shopPreview='';shopOwned=false;trial={};shopPet='';shopCategory='服装';mgResetState();d=x.data;sanitizeClientData();serverOffset=x.serverNow-Date.now();safeRun('hydrateHub',()=>hydrateDailyHub());safeRun('dayBg',()=>applyDailyPageBg());
+ refreshManagerSummary();rebindTried=new Set();$('auth').hidden=true;$('app').hidden=false;$('password').value='';$('confirmPass').value='';syncPwEyeState($('password'),false);syncPwEyeState($('confirmPass'),false);$('greeting').textContent=`你好，${x.name}！`;$('avatar').textContent=(x.name&&x.name[0])||'萌';updateDateLabel();{const sp=new URLSearchParams(location.search),qp=sp.get('page');if(qp==='profile'&&sp.get('uid')){profileUid=sp.get('uid');page='profile'}else page=['tasks','journal','farm','shop','room','dex','stats'].includes(qp)?qp:'focus'}choice=d.active?.choice||safePets()[0]?.id||'new:0';safeRun('loadMe:mgrSummary',()=>refreshManagerSummary());safeRun('loadMe:initWeather',()=>initWeatherForUser());try{render()}catch(e){window.__renderCatchErrors=(window.__renderCatchErrors||0)+1;console.error('loadMe render',e);renderErrorState()}safeRun('loadMe:tick',()=>tick());safeRun('loadMe:dailyHub',()=>loadDailyHub());safeRun('loadMe:intro',()=>scheduleIntroAutoShow())}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9), dateKey=(t=Date.now())=>{const a=new Date(t);return `${a.getFullYear()}-${a.getMonth()+1}-${a.getDate()}`}, duration=s=>`${Math.floor(s/60)} 分 ${Math.floor(s%60)} 秒`, total=()=>validRecords().reduce((a,r)=>a+(Number(r.seconds)||0),0), today=()=>validRecords().filter(r=>dateKey(r.end)===dateKey()).reduce((a,r)=>a+(Number(r.seconds)||0),0), unlocked=i=>!species[i].legacy&&total()>=species[i].min*60&&validRecords().length>=species[i].n;
 const stage=s=>thresholds.reduce((a,v,i)=>s>=v?i:a,0),  clock=s=>{s=Math.max(0,Math.floor(s));return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(x=>String(x).padStart(2,'0')).slice(s>=3600?0:1).join(':')};
 function toast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(toastId);toastId=setTimeout(()=>$('toast').classList.remove('show'),2400)}
@@ -1666,18 +1667,18 @@ const outfitNames={0:'星月针织衫',1:'焦糖绅士马甲',2:'青海浪人袍
 function art(i=0,sec=0,room=false,pet=null){if(!approved.includes(i))return `<div class="legacy-art"><b>${esc(species[i]?.name||'旧版宠物')}</b><small>旧版宠物 · 成长记录保留</small></div>`;const bg=resolveStageBg(pet,i),valid=k=>shopItems.some(z=>z.id===k&&!z.archived&&(z.petType===undefined||z.petType===i));return `<div class="turn-view model3d theme-${esc(bg)}" data-pet3d="${i}" data-outfit="${esc(valid(pet?.outfit)?pet.outfit:'')}" data-head="${esc(valid(pet?.head)?pet.head:'')}" tabindex="0" aria-label="${esc(species[i].name)} 像素观赏"><div class="model-stage"><canvas class="model-canvas" aria-label="可拖动旋转的像素伙伴"></canvas><span class="model-status">伙伴正在赶来…</span></div><span class="turn-note">拖动旋转 · 轻点互动</span></div>`}
 function garmentArt(z){return `<div class="product-model" data-pet3d="${z.petType}" data-product="${esc(z.id)}"><canvas aria-label="${esc(z.name)} 商品像素模型"></canvas><span class="model-status">加载商品…</span></div>`}
 $('authArt').innerHTML=art(5,7200,true);document.querySelectorAll('[data-icon]').forEach(el=>{const img=el.tagName==='IMG'?el:Object.assign(document.createElement('img'),{className:'px nav-px',alt:''});img.src=FocusPet3D.icon(el.dataset.icon);if(el!==img)el.prepend(img)});
-const passHintEl=document.createElement('p');passHintEl.className='tiny muted pass-hint';$('password').insertAdjacentElement('afterend',passHintEl);
+const passHintEl=document.createElement('p');passHintEl.className='tiny muted pass-hint';($('password').closest('.pw-wrap')||$('password')).insertAdjacentElement('afterend',passHintEl);
 function updatePassHint(){const p=$('password').value,ok=p.length>=6&&/[A-Za-z]/.test(p)&&/[0-9]/.test(p);if(register){$('password').placeholder='至少 6 位，需含字母和数字';$('password').autocomplete='new-password';passHintEl.textContent=ok?'✓ 密码强度达标（含字母与数字）':'密码规则：6–128 位，必须同时包含字母和数字';passHintEl.classList.toggle('ok',ok)}else{$('password').placeholder='输入你的登录密码';$('password').autocomplete='current-password';passHintEl.textContent='';passHintEl.classList.remove('ok')}}
 $('password').addEventListener('input',updatePassHint);
-function authMode(){register=!register;$('authTitle').textContent=register?'创建你的账号':'欢迎回来';$('authSub').textContent=register?'名字全站唯一，每位伙伴还有专属随机 ID。':'你的小伙伴正在等你。';$('authSubmit').textContent=register?'注册并进入':'登录';$('confirmWrap').hidden=!register;$('confirmPass').required=register;$('switchText').textContent=register?'已有账号？':'还没有账号？';$('switchAuth').textContent=register?'返回登录':'立即注册';$('authError').textContent='';updatePassHint()}
+function authMode(){register=!register;$('authTitle').textContent=register?'创建你的账号':'欢迎回来';$('authSub').textContent=register?'名字全站唯一，每位伙伴还有专属随机 ID。':'你的小伙伴正在等你。';$('authSubmit').textContent=register?'注册并进入':'登录';$('confirmWrap').hidden=!register;$('confirmPass').required=register;$('forgotPwRow').hidden=register;syncPwEyeState($('password'),false);syncPwEyeState($('confirmPass'),false);$('switchText').textContent=register?'已有账号？':'还没有账号？';$('switchAuth').textContent=register?'返回登录':'立即注册';$('authError').textContent='';updatePassHint()}
 updatePassHint();
 function setRegister(v){if(register!==v)authMode()}
 $('switchAuth').onclick=authMode;
-$('loginForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';try{const p=$('password').value;if(register&&(!p||p.length<6||!/[A-Za-z]/.test(p)||!/[0-9]/.test(p)))throw Error('密码需至少 6 位，且必须同时包含字母和数字');if(register&&p!==$('confirmPass').value)throw Error('两次密码不一致');await api(register?'register':'login',{name:$('username').value.trim(),password:p,remember:$('remember').checked});await loadMe()}catch(e){$('authError').textContent=e.message}};
+$('loginForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';try{const p=$('password').value;if(register&&(!p||p.length<6||!/[A-Za-z]/.test(p)||!/[0-9]/.test(p)))throw Error('密码需至少 6 位，且必须同时包含字母和数字');if(register&&p!==$('confirmPass').value)throw Error('两次密码不一致');const body={name:$('username').value.trim(),password:p,remember:$('remember').checked};if(register)body.password2=$('confirmPass').value;await api(register?'register':'login',body);await loadMe()}catch(e){$('authError').textContent=e.message}};
 $('demo').onclick=()=>run(async()=>{await api('demo',{});await loadMe()});
 let localBundleOn=false,localAiStatus=null,localAiTried=false,localAiStatusLoading=false;
 api('config').then(c=>{localBundleOn=!!c.localBundle;hubNativePreferred=!!c.hubNative;if(c.superManagerId)managerSuperId=c.superManagerId;if(localBundleOn&&page==='settings')render()}).catch(()=>{});
-$('logout').onclick=()=>run(async()=>{try{await api('logout',{})}catch{}resetAccountScope();setRegister(false);user=null;isManagerFlag=false;isSuperManagerFlag=false;managerTeamCache=null;mgTeamCandidates=null;d=null;dailyHub=null;fbReplyUnread=0;applyDailyPageBg();applyBubbleDensity();if(typeof syncFbReplyDot==='function')syncFbReplyDot();$('app').hidden=true;$('auth').hidden=false;$('password').value='';$('confirmPass').value=''});
+$('logout').onclick=()=>run(async()=>{try{await api('logout',{})}catch{}resetAccountScope();setRegister(false);user=null;isManagerFlag=false;isSuperManagerFlag=false;managerTeamCache=null;mgTeamCandidates=null;d=null;dailyHub=null;fbReplyUnread=0;applyDailyPageBg();applyBubbleDensity();if(typeof syncFbReplyDot==='function')syncFbReplyDot();$('app').hidden=true;$('auth').hidden=false;$('password').value='';$('confirmPass').value='';syncPwEyeState($('password'),false);syncPwEyeState($('confirmPass'),false)});
 function elapsed(a=d.active){return a?Math.max(0,Math.floor(a.elapsed+(a.started?(Date.now()+serverOffset-a.started)/1000:0))):0}
 function selected(){const c=String(d.active?.choice||choice||'new:0'),pets=safePets();const pet=pets.find(p=>p.id===c);if(pet)return pet;const idx=Number(c.split(':')[1])||0;const sp=species[idx]||species[0]||{name:'学习伙伴'};return{type:idx,seconds:0,name:sp.name}}
 function header(){
@@ -2977,10 +2978,325 @@ async function clearLocalAiKey(){
   if(page==='settings')render();
  }catch(e){if(msgEl)msgEl.textContent=(e&&e.message)||'清除失败'}
 }
+let secInfo=null,secInfoTried=false,isDemoAccount=false;
+let SEC_QUESTION_LIST=['我小学班主任的姓氏是什么','我养的第一只宠物叫什么名字','我最喜欢的一道菜是什么','我出生的城市是哪里','我最好的朋友叫什么名字','我上学时印象最深的一位老师是谁'];
+let pwDlg=null,pwForgotDlg=null;
+let pwForgotState={mode:'q',step:'input',name:'',question:'',newCode:''};
+const PW_RULE_MSG='密码需 6–128 位，且同时包含字母和数字';
+const PW_EYE_SVG='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>';
+const PW_EYE_OFF_SVG='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-7 0-11-7-11-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+function pwEyeBtnHtml(id){return `<button type="button" class="pw-eye" data-pw-eye="${esc(id)}" aria-label="显示密码" aria-pressed="false" title="显示密码">${PW_EYE_SVG}</button>`}
+function pwInputHtml(id,placeholder,ac){return `<div class="pw-wrap"><input id="${esc(id)}" type="password" autocomplete="${esc(ac||'new-password')}" maxlength="128" spellcheck="false" placeholder="${esc(placeholder||'')}">${pwEyeBtnHtml(id)}</div>`}
+function syncPwEyeState(input,show){
+ if(!input)return;
+ input.type=show?'text':'password';
+ const wrap=input.closest?input.closest('.pw-wrap'):null,btn=wrap?wrap.querySelector('.pw-eye'):null;
+ if(btn){btn.innerHTML=show?PW_EYE_OFF_SVG:PW_EYE_SVG;btn.setAttribute('aria-label',show?'隐藏密码':'显示密码');btn.setAttribute('title',show?'隐藏密码':'显示密码');btn.setAttribute('aria-pressed',show?'true':'false')}
+}
+document.addEventListener('mousedown',e=>{const b=e.target.closest&&e.target.closest('.pw-eye');if(b)e.preventDefault()});
+document.addEventListener('click',e=>{
+ const b=e.target.closest&&e.target.closest('.pw-eye');if(!b)return;
+ e.preventDefault();e.stopPropagation();
+ const inp=b.dataset.pwEye?$(b.dataset.pwEye):b.parentElement?.querySelector('input');
+ if(!inp)return;
+ syncPwEyeState(inp,inp.type==='password');
+ inp.focus({preventScroll:true});
+});
+function pwValidClient(p){return typeof p==='string'&&p.length>=6&&p.length<=128&&/[A-Za-z]/.test(p)&&/[0-9]/.test(p)}
+function pwField(label,id,ph,ac){return `<div class="pw-field"><span>${esc(label)}</span>${pwInputHtml(id,ph,ac)}</div>`}
+function pwMatchP(){return `<p class="pass-hint" id="pwMatchHint" style="margin:6px 0 0;font-size:.78rem"></p>`}
+function bindPwMatch(p1Id,p2Id,hintId){
+ const a=$(p1Id),b=$(p2Id),h=$(hintId);if(!a||!b||!h)return;
+ const up=()=>{
+  const va=a.value,vb=b.value;
+  if(!va&&!vb){h.textContent='';h.classList.remove('ok');return}
+  if(vb&&va===vb){h.textContent='✓ 两次输入一致';h.classList.add('ok')}
+  else{h.textContent=vb?'两次输入的密码还不一致，请核对':'请再输入一次，确认新密码无误';h.classList.remove('ok')}
+ };
+ a.addEventListener('input',up);b.addEventListener('input',up);
+}
+function bindPwEnter(root,btnId){
+ root.querySelectorAll('input').forEach(i=>{i.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();const b=$(btnId);if(b&&!b.disabled)b.click()}};i.addEventListener('input',()=>{const m=root.querySelector('.pw-msg');if(m)m.textContent=''})});
+}
+function pwMsgHtml(id){return `<p class="pw-msg" id="${id}" role="alert"></p>`}
+function setPwMsg(id,msg){const el=$(id);if(el)el.textContent=msg||''}
+function pwDlgHead(title,sub){return `<div class="set-head" style="margin-bottom:4px"><div><h3 style="margin:0;font-size:1.08rem">${esc(title)}</h3><small>${esc(sub||'')}</small></div><button type="button" class="outline" data-pwd="close" style="margin-left:auto">关闭</button></div>`}
+function pwCodeBoxHtml(code){return `<div class="pw-code-box" id="pwCodeBox" tabindex="0">${esc(code)}</div><p class="pw-code-note">请抄在纸上或存进密码管理器。关闭窗口后系统不再完整显示这串找回码；找回码不区分大小写，输入时横杠可以省略。</p>`}
+async function copyTextSafe(t,btn){
+ try{
+  if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(t);
+  else{const ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
+ }catch(e){toast('自动复制未成功，请手动选中找回码复制');return}
+ if(btn){const old=btn.textContent;btn.textContent='已复制';setTimeout(()=>{if(btn.isConnected)btn.textContent=old},1500)}
+}
+function updateSecInfoFrom(r){secInfo={hasSq:!!r.hasSecQuestion,question:r.secQuestion||'',hasRc:!!r.hasRecoveryCode}}
+function closeAllPwDialogs(silent){
+ if(pwDlg){if(pwDlg.open)pwDlg.close();pwDlg.innerHTML='';pwDlg.dataset.code=''}
+ if(pwForgotDlg){if(pwForgotDlg.open)pwForgotDlg.close();pwForgotDlg.innerHTML=''}
+ pwForgotState={mode:'q',step:'input',name:'',question:'',newCode:''};
+}
+function ensurePwDlg(){
+ if(pwDlg&&pwDlg.isConnected)return pwDlg;
+ pwDlg=document.createElement('dialog');
+ pwDlg.id='pwDialog';pwDlg.className='lg-dialog pw-dialog';
+ pwDlg.addEventListener('click',e=>{
+  const b=e.target.closest('[data-pwd]');
+  if(b){e.stopPropagation();if(b.disabled)return;const k=b.dataset.pwd;
+   if(k==='close')pwDlg.close();
+   else if(k==='submitChange')submitPwChange(b);
+   else if(k==='submitQuestion')submitPwQuestion(b,false);
+   else if(k==='clearQuestion')submitPwQuestion(b,true);
+   else if(k==='submitCodeGen')submitPwCodeGen(b);
+   else if(k==='copyCode')copyTextSafe(pwDlg.dataset.code||'',b);
+   return}
+  if(e.target===pwDlg){const r=pwDlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)pwDlg.close()}
+ });
+ pwDlg.addEventListener('close',()=>{pwDlg.innerHTML='';pwDlg.dataset.code=''});
+ document.body.appendChild(pwDlg);
+ return pwDlg;
+}
+function openPwChange(){
+ if(!d||isDemoAccount)return;
+ const dlg=ensurePwDlg();
+ dlg.innerHTML=`<div class="pw-dlg-body">${pwDlgHead('修改登录密码','新密码需输入两次确认 · 修改后其它设备会退出登录')}
+  ${pwField('当前密码','pwChangeOld','输入你现在的登录密码','current-password')}
+  ${pwField('新密码','pwChangeNew','6–128 位，需同时包含字母和数字','new-password')}
+  ${pwField('确认新密码','pwChangeNew2','再输入一遍新密码','new-password')}
+  ${pwMatchP()}${pwMsgHtml('pwDlgMsg')}
+  <div class="pw-actions"><button type="button" class="outline" data-pwd="close">取消</button><button type="button" class="primary" id="pwDlgSubmit" data-pwd="submitChange">确认修改</button></div>
+ </div>`;
+ bindPwMatch('pwChangeNew','pwChangeNew2','pwMatchHint');
+ bindPwEnter(dlg,'pwDlgSubmit');
+ if(!dlg.open)dlg.showModal();
+ $('pwChangeOld').focus({preventScroll:true});
+}
+async function submitPwChange(btn){
+ const old=$('pwChangeOld').value,p=$('pwChangeNew').value,p2=$('pwChangeNew2').value;
+ if(!old)return setPwMsg('pwDlgMsg','请输入当前密码');
+ if(!pwValidClient(p))return setPwMsg('pwDlgMsg',PW_RULE_MSG);
+ if(p!==p2)return setPwMsg('pwDlgMsg','两次输入的新密码不一致');
+ setPwMsg('pwDlgMsg','');btn.disabled=true;
+ try{
+  await api('password/change',{old,password:p,password2:p2});
+  if(pwDlg&&pwDlg.open)pwDlg.close();
+  toast('密码已修改，其它登录状态已退出');
+ }catch(e){setPwMsg('pwDlgMsg',(e&&e.message)||'修改失败')}finally{if(btn.isConnected)btn.disabled=false}
+}
+function openPwQuestion(){
+ if(!d||isDemoAccount)return;
+ const dlg=ensurePwDlg();
+ const curQ=secInfo&&secInfo.question?secInfo.question:SEC_QUESTION_LIST[0];
+ const opts=SEC_QUESTION_LIST.map(q=>`<option value="${esc(q)}"${q===curQ?' selected':''}>${esc(q)}</option>`).join('');
+ dlg.innerHTML=`<div class="pw-dlg-body">${pwDlgHead(secInfo&&secInfo.hasSq?'修改密保问题':'设置密保问题','忘记密码时可用密保答案在登录页自助重置密码')}
+  <p class="pw-tip">答案不区分大小写，首尾空格不计。请选一个只有你自己知道答案的问题，不要填容易猜到的内容。答案只存加密哈希，不存明文。</p>
+  <div class="pw-field"><span>密保问题</span><select id="pwSqQuestion">${opts}</select></div>
+  ${pwField('密保答案','pwSqAns','2–64 字，不能与用户名相同','off')}
+  ${pwField('确认密保答案','pwSqAns2','再输入一遍密保答案','off')}
+  ${pwField('当前密码（验证本人操作）','pwSqOld','输入当前登录密码','current-password')}
+  <p class="pass-hint" id="pwSqMatchHint" style="margin:6px 0 0;font-size:.78rem"></p>${pwMsgHtml('pwDlgMsg')}
+  <div class="pw-actions">
+   ${secInfo&&secInfo.hasSq?'<button type="button" class="soft" id="pwClearSqBtn" data-pwd="clearQuestion">清除密保问题</button>':''}
+   <span class="spacer"></span>
+   <button type="button" class="outline" data-pwd="close">取消</button>
+   <button type="button" class="primary" id="pwDlgSubmit" data-pwd="submitQuestion">保存密保</button>
+  </div>
+ </div>`;
+ const a=$('pwSqAns'),b=$('pwSqAns2'),h=$('pwSqMatchHint');
+ const up=()=>{const va=a.value.trim(),vb=b.value.trim();if(!va&&!vb){h.textContent='';h.classList.remove('ok');return}if(vb&&va.toLowerCase()===vb.toLowerCase()){h.textContent='✓ 两次答案一致';h.classList.add('ok')}else{h.textContent=vb?'两次答案还不一致，请核对':'请再输入一次，确认答案无误';h.classList.remove('ok')}};
+ a.addEventListener('input',up);b.addEventListener('input',up);
+ bindPwEnter(dlg,'pwDlgSubmit');
+ if(!dlg.open)dlg.showModal();
+ $('pwSqAns').focus({preventScroll:true});
+}
+async function submitPwQuestion(btn,clearFlag){
+ const password=$('pwSqOld').value;
+ if(!password)return setPwMsg('pwDlgMsg','请输入当前密码以验证本人操作');
+ const body={password};
+ if(clearFlag){if(!confirm('确定清除当前密保问题吗？清除后将不能用密保找回密码。'))return;body.clear=true}
+ else{
+  const q=$('pwSqQuestion').value,ans=$('pwSqAns').value.trim(),ans2=$('pwSqAns2').value.trim();
+  if(ans.length<2||ans.length>64)return setPwMsg('pwDlgMsg','密保答案需 2–64 字');
+  if(ans.toLowerCase()===String(userName||'').toLowerCase())return setPwMsg('pwDlgMsg','密保答案不能与用户名相同');
+  if(ans.toLowerCase()!==ans2.toLowerCase())return setPwMsg('pwDlgMsg','两次输入的密保答案不一致');
+  Object.assign(body,{question:q,answer:ans,answer2:ans2});
+ }
+ setPwMsg('pwDlgMsg','');btn.disabled=true;
+ try{
+  const r=await api('password/recovery/set-question',body);
+  updateSecInfoFrom(r);
+  if(pwDlg&&pwDlg.open)pwDlg.close();
+  toast(clearFlag?'已清除密保问题':'密保问题已保存');
+  if(page==='settings')render();
+ }catch(e){setPwMsg('pwDlgMsg',(e&&e.message)||'保存失败')}finally{if(btn.isConnected)btn.disabled=false}
+}
+function openPwCodeGen(){
+ if(!d||isDemoAccount)return;
+ const dlg=ensurePwDlg();
+ dlg.innerHTML=`<div class="pw-dlg-body">${pwDlgHead(secInfo&&secInfo.hasRc?'重新生成找回码':'生成找回码','不依赖网络也能找回密码的备用凭证')}
+  <p class="pw-tip">${secInfo&&secInfo.hasRc?'你已经有找回码。重新生成后，旧找回码会立即失效，请务必保存这次新显示的找回码。':'找回码是一串 16 位字符。忘记密码且不想回答密保问题时，可以在登录页用找回码直接重置密码。完整找回码只在生成成功时显示一次。'}</p>
+  ${pwField('当前密码（验证本人操作）','pwRcOld','输入当前登录密码','current-password')}
+  ${pwMsgHtml('pwDlgMsg')}
+  <div class="pw-actions"><button type="button" class="outline" data-pwd="close">取消</button><button type="button" class="primary" id="pwDlgSubmit" data-pwd="submitCodeGen">生成找回码</button></div>
+ </div>`;
+ bindPwEnter(dlg,'pwDlgSubmit');
+ if(!dlg.open)dlg.showModal();
+ $('pwRcOld').focus({preventScroll:true});
+}
+async function submitPwCodeGen(btn){
+ const password=$('pwRcOld').value;
+ if(!password)return setPwMsg('pwDlgMsg','请输入当前密码以验证本人操作');
+ setPwMsg('pwDlgMsg','');btn.disabled=true;
+ try{
+  const r=await api('password/recovery/gen-code',{password});
+  updateSecInfoFrom(r);
+  if(page==='settings')render();
+  openPwCodeView(r.recoveryCode);
+ }catch(e){setPwMsg('pwDlgMsg',(e&&e.message)||'生成失败')}finally{if(btn.isConnected)btn.disabled=false}
+}
+function openPwCodeView(code){
+ const dlg=ensurePwDlg();
+ dlg.dataset.code=code||'';
+ dlg.innerHTML=`<div class="pw-dlg-body">${pwDlgHead('保存你的找回码','完整找回码只显示这一次')}
+  ${pwCodeBoxHtml(code)}
+  <div class="pw-actions"><button type="button" class="outline" data-pwd="copyCode">复制找回码</button><button type="button" class="primary" data-pwd="close">我已妥善保存</button></div>
+ </div>`;
+ if(!dlg.open)dlg.showModal();
+}
+function passwordCardHtml(){
+ if(isDemoAccount){
+  return `<div class="panel set-card pw-card"><div class="set-head"><span class="set-badge sb-sky pw-badge">${FocusPet3D.iconImg('lock')}</span><div><h3>密码与找回</h3><small>修改密码 · 密保与找回码</small></div><em class="set-state off">试玩模式</em></div><p class="set-desc">当前是试玩账号，密码由系统随机生成，退出或登录状态过期后无法再次登回。想长期保存记录并设置密码找回，请先退出，在登录页点「立即注册」注册正式账号。</p></div>`;
+ }
+ const st=secInfo||{hasSq:false,question:'',hasRc:false},ready=st.hasSq||st.hasRc;
+ return `<div class="panel set-card pw-card"><div class="set-head"><span class="set-badge sb-sky pw-badge">${FocusPet3D.iconImg('lock')}</span><div><h3>密码与找回</h3><small>修改密码 · 密保问题与找回码</small></div><em class="set-state ${ready?'on':'off'}">${ready?'已设找回':'未设找回'}</em></div><p class="set-desc">新密码都需输入两次确认。提前设好密保问题或找回码后，忘记密码时可在登录页点「忘记密码？」自助重置，不用手机号、不花费用。</p><div class="pw-sec-rows"><div><span>密保问题</span><b>${st.hasSq?'已设置':'未设置'}</b>${st.hasSq?`<small>${esc(st.question)}</small>`:''}</div><div><span>找回码</span><b>${st.hasRc?'已生成':'未生成'}</b>${st.hasRc?'<small>完整内容只在生成时显示</small>':''}</div></div><div class="set-dpb-actions"><button type="button" class="primary" data-pw-open="change">修改密码</button><button type="button" class="outline" data-pw-open="question">${st.hasSq?'修改密保':'设置密保'}</button><button type="button" class="outline" data-pw-open="codeGen">${st.hasRc?'重新生成找回码':'生成找回码'}</button></div></div>`;
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest&&e.target.closest('[data-pw-open]');
+ if(!b)return;
+ if(!d||isDemoAccount)return;
+ const k=b.dataset.pwOpen;
+ if(k==='change')openPwChange();else if(k==='question')openPwQuestion();else if(k==='codeGen')openPwCodeGen();
+});
+
+function ensurePwForgotDlg(){
+ if(pwForgotDlg&&pwForgotDlg.isConnected)return pwForgotDlg;
+ pwForgotDlg=document.createElement('dialog');
+ pwForgotDlg.id='pwForgotDialog';pwForgotDlg.className='lg-dialog pw-dialog';
+ pwForgotDlg.addEventListener('click',e=>{
+  const b=e.target.closest('[data-pwf]');
+  if(b){e.stopPropagation();if(b.disabled)return;const k=b.dataset.pwf;
+   if(k==='close')pwForgotDlg.close();
+   else if(k==='modeQ'||k==='modeRc'){const n=$('pwfName');if(n)pwForgotState.name=n.value.trim();pwForgotState.mode=k==='modeRc'?'rc':'q';pwForgotState.step='input';pwForgotState.question='';pwForgotState.newCode='';renderPwForgot();setTimeout(()=>{const f=k==='modeRc'?$('pwfName'):$('pwfName');if(f)f.focus({preventScroll:true})},30)}
+   else if(k==='lookupQ')lookupForgotQuestion(b);
+   else if(k==='submitByQ')submitForgotByQuestion(b);
+   else if(k==='submitByRc')submitForgotByCode(b);
+   else if(k==='backInput'){const n=$('pwfName');if(n)pwForgotState.name=n.value.trim();pwForgotState.step='input';pwForgotState.question='';pwForgotState.newCode='';renderPwForgot();setTimeout(()=>$('pwfName')&&$('pwfName').focus({preventScroll:true}),30)}
+   else if(k==='copyCode')copyTextSafe(pwForgotState.newCode||'',b);
+   else if(k==='backLogin')backToLoginFromForgot();
+   return}
+  if(e.target===pwForgotDlg){const r=pwForgotDlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)pwForgotDlg.close()}
+ });
+ pwForgotDlg.addEventListener('close',()=>{pwForgotDlg.innerHTML='';pwForgotState={mode:'q',step:'input',name:'',question:'',newCode:''}});
+ document.body.appendChild(pwForgotDlg);
+ return pwForgotDlg;
+}
+function openPwForgot(){
+ const dlg=ensurePwForgotDlg();
+ pwForgotState={mode:'q',step:'input',name:$('username').value.trim(),question:'',newCode:''};
+ renderPwForgot();
+ if(!dlg.open)dlg.showModal();
+ setTimeout(()=>$('pwfName')&&$('pwfName').focus({preventScroll:true}),30);
+}
+function renderPwForgot(){
+ const dlg=ensurePwForgotDlg(),st=pwForgotState;
+ let inner=`<div class="pw-dlg-body"><div class="set-head" style="margin-bottom:6px"><div><h3 style="margin:0;font-size:1.1rem">找回密码</h3><small>用提前设置的密保问题或找回码自助重置</small></div><button type="button" class="outline" data-pwf="close" style="margin-left:auto">关闭</button></div>`;
+ if(st.step!=='done')inner+=`<div class="pw-tabs" role="tablist"><button type="button" data-pwf="modeQ" class="${st.mode==='q'?'selected':''}" aria-selected="${st.mode==='q'}">密保问题找回</button><button type="button" data-pwf="modeRc" class="${st.mode==='rc'?'selected':''}" aria-selected="${st.mode==='rc'}">找回码找回</button></div>`;
+ if(st.mode==='q'&&st.step==='input'){
+  inner+=`<p class="pw-tip">输入注册时的用户名，下一步会显示你提前设置的密保问题。</p>
+   <div class="pw-field"><span>用户名</span><input id="pwfName" type="text" autocomplete="username" maxlength="24" placeholder="输入注册时的用户名" value="${esc(st.name)}"></div>
+   ${pwMsgHtml('pwfMsg')}
+   <div class="pw-actions"><button type="button" class="outline" data-pwf="close">返回登录</button><button type="button" class="primary" id="pwfSubmit" data-pwf="lookupQ">下一步</button></div>`;
+ }else if(st.mode==='q'&&st.step==='question'){
+  inner+=`<div style="margin-top:10px" class="pw-user-chip"><span>账号：${esc(st.name)}</span><button type="button" class="outline" data-pwf="backInput" style="padding:3px 10px;font-size:.76rem">更换账号</button></div>
+   <div class="pw-question-box">密保问题：${esc(st.question)}</div>
+   ${pwField('密保答案','pwfAnswer','输入你之前设置的密保答案','off')}
+   ${pwField('新密码','pwfNew','6–128 位，需同时包含字母和数字','new-password')}
+   ${pwField('确认新密码','pwfNew2','再输入一遍新密码','new-password')}
+   ${pwMatchP()}${pwMsgHtml('pwfMsg')}
+   <div class="pw-actions"><button type="button" class="outline" data-pwf="backInput">上一步</button><button type="button" class="primary" id="pwfSubmit" data-pwf="submitByQ">重置密码</button></div>`;
+ }else if(st.mode==='rc'&&st.step==='input'){
+  inner+=`<p class="pw-tip">输入用户名和找回码即可重设密码。重设成功后旧找回码失效，系统会自动给你一个新的找回码。</p>
+   <div class="pw-field"><span>用户名</span><input id="pwfName" type="text" autocomplete="username" maxlength="24" placeholder="输入注册时的用户名" value="${esc(st.name)}"></div>
+   <div class="pw-field"><span>找回码</span><input id="pwfCode" type="text" autocomplete="off" spellcheck="false" placeholder="例如 K7M2-9PQR-3XT8-VBND"></div>
+   ${pwField('新密码','pwfNew','6–128 位，需同时包含字母和数字','new-password')}
+   ${pwField('确认新密码','pwfNew2','再输入一遍新密码','new-password')}
+   ${pwMatchP()}${pwMsgHtml('pwfMsg')}
+   <div class="pw-actions"><button type="button" class="outline" data-pwf="close">返回登录</button><button type="button" class="primary" id="pwfSubmit" data-pwf="submitByRc">重置密码</button></div>`;
+ }else{
+  inner+=`<div class="pw-question-box" style="border-color:#3f7fd9;background:#eef6ff">密码已重置成功</div>
+   <p class="pw-tip">现在请回到登录页，用用户名和新密码登录。</p>`;
+  if(st.newCode){
+   inner+=`<p class="pw-code-note" style="font-weight:700;color:#1f2b5c">你刚才使用的找回码已失效。这是系统为你生成的<strong>新找回码</strong>，请重新抄好保存：</p>${pwCodeBoxHtml(st.newCode)}
+    <div class="pw-actions"><button type="button" class="outline" data-pwf="copyCode">复制找回码</button><button type="button" class="primary" data-pwf="backLogin">我已保存，返回登录</button></div>`;
+  }else{
+   inner+=`<div class="pw-actions"><button type="button" class="primary" data-pwf="backLogin">返回登录</button></div>`;
+  }
+ }
+ inner+=`<p class="pw-cli-tip">没设置过密保和找回码，或者都忘了？在你电脑上打开软件所在文件夹的终端，运行 <code>python3 reset_password.py</code>（Windows 用 <code>py -3 reset_password.py</code>）可以直接在本机重置密码，不需要原密码。</p></div>`;
+ dlg.innerHTML=inner;
+ bindPwMatch('pwfNew','pwfNew2','pwMatchHint');
+ bindPwEnter(dlg,'pwfSubmit');
+ if(st.step==='question')setTimeout(()=>$('pwfAnswer')&&$('pwfAnswer').focus({preventScroll:true}),30);
+}
+async function lookupForgotQuestion(btn){
+ const name=$('pwfName').value.trim();
+ if(name.length<2)return setPwMsg('pwfMsg','请输入 2–24 字的用户名');
+ setPwMsg('pwfMsg','');btn.disabled=true;
+ try{
+  const r=await api('password/forgot/question',{name});
+  pwForgotState.name=name;pwForgotState.question=r.question||'';pwForgotState.step='question';
+  renderPwForgot();
+ }catch(e){setPwMsg('pwfMsg',(e&&e.message)||'查询失败')}finally{if(btn.isConnected)btn.disabled=false}
+}
+async function submitForgotByQuestion(btn){
+ const answer=$('pwfAnswer').value,p=$('pwfNew').value,p2=$('pwfNew2').value,name=pwForgotState.name;
+ if(!answer.trim())return setPwMsg('pwfMsg','请输入密保答案');
+ if(!pwValidClient(p))return setPwMsg('pwfMsg',PW_RULE_MSG);
+ if(p!==p2)return setPwMsg('pwfMsg','两次输入的新密码不一致');
+ setPwMsg('pwfMsg','');btn.disabled=true;
+ try{
+  await api('password/forgot/by-question',{name,answer,password:p,password2:p2});
+  pwForgotState.step='done';pwForgotState.newCode='';pwForgotState.question='';
+  renderPwForgot();
+ }catch(e){setPwMsg('pwfMsg',(e&&e.message)||'重置失败')}finally{if(btn.isConnected)btn.disabled=false}
+}
+async function submitForgotByCode(btn){
+ const name=$('pwfName').value.trim(),code=$('pwfCode').value,p=$('pwfNew').value,p2=$('pwfNew2').value;
+ if(!name)return setPwMsg('pwfMsg','请输入用户名');
+ if(!code.trim())return setPwMsg('pwfMsg','请输入找回码');
+ if(!pwValidClient(p))return setPwMsg('pwfMsg',PW_RULE_MSG);
+ if(p!==p2)return setPwMsg('pwfMsg','两次输入的新密码不一致');
+ setPwMsg('pwfMsg','');btn.disabled=true;
+ try{
+  const r=await api('password/forgot/by-code',{name,code,password:p,password2:p2});
+  pwForgotState.name=name;pwForgotState.step='done';pwForgotState.newCode=r.recoveryCode||'';
+  renderPwForgot();
+ }catch(e){setPwMsg('pwfMsg',(e&&e.message)||'重置失败')}finally{if(btn.isConnected)btn.disabled=false}
+}
+function backToLoginFromForgot(){
+ const name=pwForgotState.name;
+ if(pwForgotDlg&&pwForgotDlg.open)pwForgotDlg.close();
+ setRegister(false);
+ $('username').value=name;$('password').value='';syncPwEyeState($('password'),false);
+ $('authError').textContent='';
+ $('password').focus({preventScroll:true});
+ toast('密码已重置，请输入新密码登录');
+}
+if($('forgotPwBtn'))$('forgotPwBtn').onclick=()=>openPwForgot();
+
 function settings(){
  if(!localAiTried&&!localAiStatusLoading)localAiEnsureStatus();
  const todayMin=Math.floor(today()/60),goalPct=Math.max(0,Math.min(100,Math.round(todayMin/Math.max(1,d.goal)*100))),bgOn=dailyPageBgOn(),bgId=dailyPageBgSceneId(),bOff=bubbleDensityMode()==='off';
- return `<div class="settings-page"><section class="settings-hero"><div class="sh-main"><span class="eyebrow">MY COZY HOME · 家园管理</span><h2>设置与数据</h2><p>你的家园，由你掌管。调整学习节奏、隐私与背景偏好，萌宠陪你按舒服的节奏进步。</p><div class="sh-tags"><span>0 广告</span><span>无充值</span><span>${localBundleOn?'数据保存在本机':'自动云端保存'}</span></div></div><div class="sh-goal"><div class="sh-goal-head"><span>今日目标进度</span><b>${todayMin} / ${d.goal} 分钟</b></div><div class="sh-bar"><i style="width:${goalPct}%"></i></div><small>${goalPct>=100?'今日目标已达成，继续保持节奏':('已完成 '+goalPct+'%，再专注 '+Math.max(0,d.goal-todayMin)+' 分钟即可达成')}</small></div></section><div class="settings-grid">${localAiCardHtml()}${uiThemeCardHtml()}
+ return `<div class="settings-page"><section class="settings-hero"><div class="sh-main"><span class="eyebrow">MY COZY HOME · 家园管理</span><h2>设置与数据</h2><p>你的家园，由你掌管。调整学习节奏、隐私与背景偏好，萌宠陪你按舒服的节奏进步。</p><div class="sh-tags"><span>0 广告</span><span>无充值</span><span>${localBundleOn?'数据保存在本机':'自动云端保存'}</span></div></div><div class="sh-goal"><div class="sh-goal-head"><span>今日目标进度</span><b>${todayMin} / ${d.goal} 分钟</b></div><div class="sh-bar"><i style="width:${goalPct}%"></i></div><small>${goalPct>=100?'今日目标已达成，继续保持节奏':('已完成 '+goalPct+'%，再专注 '+Math.max(0,d.goal-todayMin)+' 分钟即可达成')}</small></div></section><div class="settings-grid">${localAiCardHtml()}${passwordCardHtml()}${uiThemeCardHtml()}
 <div class="panel set-card set-goal"><div class="set-head"><span class="set-badge sb-mint">${FocusPet3D.iconImg('clock')}</span><div><h3>每日目标</h3><small>设定舒服的学习节奏</small></div></div><p class="set-desc">每天累计专注达到目标，学习每 15 分钟还会掉落农场种子。</p><div class="goal-row"><label class="goal-input" for="goal"><input id="goal" type="number" min="1" max="1440" value="${d.goal}"><span>分钟</span></label><button class="primary goal-btn" data-action="goal">保存目标</button></div><div class="goal-presets"><span>快捷填入：</span><button type="button" onclick="document.getElementById('goal').value=30">30 分</button><button type="button" onclick="document.getElementById('goal').value=60">60 分</button><button type="button" onclick="document.getElementById('goal').value=90">90 分</button><button type="button" onclick="document.getElementById('goal').value=120">120 分</button></div></div>
 <div class="panel set-card set-privacy"><div class="set-head"><span class="set-badge sb-lav">${FocusPet3D.iconImg('lock')}</span><div><h3>隐私与社交</h3><small>决定谁可以看到你</small></div><em class="set-state ${d.public?'on':'off'}">${d.public?'公开中':'私密中'}</em></div><p class="set-desc">关闭后，其他伙伴的排行、搜索与伙伴广场不再展示你，他人也不能进入你的家园拜访。</p><label class="privacy-switch" for="visibility"><span><b>公开排行及好友拜访</b><small>${d.public?'好友现在可以来你的农场浇水互动':'他人无法查看你的排行与家园数据'}</small></span><span class="sw-track"><input id="visibility" type="checkbox" ${d.public?'checked':''}><i></i></span></label></div>
 <div class="panel set-card set-daily-bg"><div class="set-head"><span class="set-badge sb-sky">${FocusPet3D.iconImg('chart')}</span><div><h3>界面与舞台背景</h3><small>界面像素背景与伙伴舞台来源</small></div><em class="set-state ${bgOn?'on':'off'}">${bgOn?'已开启':'已关闭'}</em></div><div class="set-dpb-preview"><canvas class="set-bg-live-canvas" data-live-scene="${esc(bgId)}" aria-hidden="true"></canvas><span>本页背景 · ${esc(bgOn?uiBgSceneLabel(uiBgRawValue('settings')):'经典浅色')}</span></div><p class="set-desc">界面背景可在商店「背景」页按全部界面或单个页面应用；伙伴舞台可选择展示已装备背景或今日天幕。</p><div class="set-dpb-actions"><button type="button" class="${bgOn?'outline':'primary'}" data-action="dailyPageBgToggle">${bgOn?'关闭本页像素背景':'开启本页像素背景'}</button></div><div class="set-dpb-actions set-bg-quick-row"><button type="button" class="outline" data-action="uiBgQuick" data-value="daily">全部跟随今日天幕</button><button type="button" class="outline" data-action="uiBgQuick" data-value="off">全部关闭界面背景</button><button type="button" class="outline" data-page="shop">去商店按页挑选</button></div><div class="ds-mode-seg set-stage-mode-seg" role="group" aria-label="伙伴舞台背景来源"><button type="button" class="${stageBgMode()==='daily'?'on':''}" data-daily="mode" data-mode="daily">舞台：每日天幕</button><button type="button" class="${stageBgMode()==='shop'?'on':''}" data-daily="mode" data-mode="shop">舞台：我的背景</button></div></div>

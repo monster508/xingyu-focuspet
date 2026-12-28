@@ -177,7 +177,7 @@ def init(admin_password=None):
  with connect() as c:
   c.executescript('''CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, login TEXT UNIQUE NOT NULL, name TEXT NOT NULL, salt TEXT NOT NULL, pw TEXT NOT NULL, role TEXT NOT NULL, created INTEGER NOT NULL, data TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, uid TEXT NOT NULL, expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS friends(a TEXT NOT NULL,b TEXT NOT NULL,status TEXT NOT NULL,PRIMARY KEY(a,b)); CREATE TABLE IF NOT EXISTS gifts(a TEXT,b TEXT,day TEXT,kind TEXT,PRIMARY KEY(a,b,day,kind)); CREATE TABLE IF NOT EXISTS oauth(state TEXT PRIMARY KEY,expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS journal_posts(id TEXT PRIMARY KEY, uid TEXT NOT NULL, day TEXT NOT NULL, content TEXT NOT NULL, mood TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', pet_type INTEGER NOT NULL DEFAULT 0, focus_sec INTEGER NOT NULL DEFAULT 0, likes TEXT NOT NULL DEFAULT '[]', comments TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, updated INTEGER NOT NULL, UNIQUE(uid,day)); CREATE INDEX IF NOT EXISTS idx_journal_day ON journal_posts(day DESC, created DESC);''')
   ucols={r['name'] for r in c.execute('PRAGMA table_info(users)')}
-  for col,decl in [('fpid','TEXT'),('wx_openid','TEXT'),('wx_name','TEXT'),('last_seen','INTEGER NOT NULL DEFAULT 0')]:
+  for col,decl in [('fpid','TEXT'),('wx_openid','TEXT'),('wx_name','TEXT'),('last_seen','INTEGER NOT NULL DEFAULT 0'),('sq_question',"TEXT NOT NULL DEFAULT ''"),('sq_answer_hash',"TEXT NOT NULL DEFAULT ''"),('rc_hash',"TEXT NOT NULL DEFAULT ''")]:
    if col not in ucols:c.execute(f'ALTER TABLE users ADD COLUMN {col} {decl}')
   for r in c.execute('SELECT id FROM users WHERE fpid IS NULL OR fpid=""').fetchall():
    c.execute('UPDATE users SET fpid=? WHERE id=?',(new_fpid(c),r['id']))
@@ -191,6 +191,49 @@ def init(admin_password=None):
    create(c,'admin','家园管理员',p,'admin'); print('首次管理员账号：admin  密码：'+p,flush=True)
 
 def valid_password(p): return isinstance(p,str) and 6<=len(p)<=128 and bool(re.search(r'[A-Za-z]',p)) and bool(re.search(r'[0-9]',p))
+SEC_QUESTIONS=(
+ '我小学班主任的姓氏是什么',
+ '我养的第一只宠物叫什么名字',
+ '我最喜欢的一道菜是什么',
+ '我出生的城市是哪里',
+ '我最好的朋友叫什么名字',
+ '我上学时印象最深的一位老师是谁',
+)
+_RC_ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+_PW_FAILS={}; _PW_FAIL_LOCK=threading.Lock()
+def ans_norm(a): return re.sub(r'\s+',' ',str(a or '').strip()).casefold()
+def rc_norm(c): return re.sub(r'[^A-Za-z0-9]','',str(c or '')).upper()
+def secret_hash(v):
+ s=secrets.token_hex(16);return s+'$'+hashlib.pbkdf2_hmac('sha256',v.encode('utf-8'),bytes.fromhex(s),120000).hex()
+def secret_verify(v,stored):
+ try:
+  s,h=str(stored or '').split('$',1)
+  if not s or len(h)!=64:return False
+  return hmac.compare_digest(hashlib.pbkdf2_hmac('sha256',v.encode('utf-8'),bytes.fromhex(s),120000).hex(),h)
+ except Exception:return False
+def new_recovery_code():
+ raw=''.join(secrets.choice(_RC_ALPHABET) for _ in range(16))
+ return '-'.join(raw[i:i+4] for i in range(0,16,4))
+def sec_public(u):
+ return dict(hasSecQuestion=bool(u['sq_question']),secQuestion=u['sq_question'] or '',hasRecoveryCode=bool(u['rc_hash'])) if 'sq_question' in u.keys() else dict(hasSecQuestion=False,secQuestion='',hasRecoveryCode=False)
+def pw_rate_left(key,limit,window=600):
+ with _PW_FAIL_LOCK:
+  t=now();arr=[x for x in _PW_FAILS.get(key,[]) if t-x<window*1000];_PW_FAILS[key]=arr
+  return max(0,limit-len(arr))
+def pw_rate_hit(key,window=600):
+ with _PW_FAIL_LOCK:
+  t=now();arr=[x for x in _PW_FAILS.get(key,[]) if t-x<window*1000];arr.append(t);_PW_FAILS[key]=arr
+def pw_rate_clear(key):
+ with _PW_FAIL_LOCK:_PW_FAILS.pop(key,None)
+def check_new_password_pair(b):
+ p=str(b.get('password') or '')
+ require(valid_password(p),'密码强度不足：需至少 6 位，且必须同时包含字母和数字')
+ if 'password2' in b:require(str(b.get('password2') or '')==p,'两次输入的密码不一致')
+ return p
+def set_user_password(c,uid,p):
+ s=secrets.token_hex(16);c.execute('UPDATE users SET salt=?,pw=? WHERE id=?',(s,hashpw(p,s),uid))
+def verify_account_pw(u,p):
+ return bool(u) and hmac.compare_digest(u['pw'],hashpw(str(p or ''),u['salt']))
 def new_fpid(c):
  for _ in range(200):
   v=str(secrets.randbelow(90000000)+10000000)
@@ -1793,12 +1836,44 @@ class Handler(BaseHTTPRequestHandler):
      wx_name=unique_wx_name(c,nick,u['id']) if nick else (u['wx_name'] or u['name'])
      c.execute('UPDATE users SET wx_openid=?,wx_name=? WHERE id=?',(wx_openid,wx_name,u['id']));c.commit()
      return self.reply(dict(ok=True,bound=True,fpid=u['fpid'],wxName=wx_name,message='已绑定微信身份，会出现在「微信好友在用」列表中'))
+    if path in ('/api/password/forgot/question','/api/password/forgot/by-question','/api/password/forgot/by-code') and method=='POST':
+     name=str(b.get('name') or '').strip();login=name.casefold()
+     require(2<=len(name)<=24 and ':' not in login,'用户名需 2–24 字，且不可含冒号')
+     ip=self.client_address[0] if self.client_address else ''
+     if path=='/api/password/forgot/question':
+      k_ip=('q_lookup_ip',ip);k_u=('q_lookup_user',login)
+      if pw_rate_left(k_ip,30)<=0 or pw_rate_left(k_u,12)<=0:return self.reply({'error':'查询过于频繁，请 10 分钟后再试'},429)
+      pw_rate_hit(k_ip);pw_rate_hit(k_u)
+      x=c.execute('SELECT * FROM users WHERE login=?',(login,)).fetchone()
+      ok=bool(x and not x['disabled'] and 'sq_question' in x.keys() and x['sq_question'] and x['sq_answer_hash'])
+      if not ok:return self.reply({'error':'该用户名不存在，或还没有设置密保问题'},400)
+      return self.reply(dict(ok=True,question=x['sq_question']))
+     k=('forgot_q',login) if path.endswith('by-question') else ('forgot_rc',login)
+     k_ip=('forgot_ip',ip)
+     if pw_rate_left(k,8)<=0 or pw_rate_left(k_ip,30)<=0:return self.reply({'error':'尝试次数过多，请 10 分钟后再试，或使用本机终端重置脚本'},429)
+     x=c.execute('SELECT * FROM users WHERE login=?',(login,)).fetchone()
+     if path.endswith('by-question'):
+      ok=bool(x and not x['disabled'] and 'sq_answer_hash' in x.keys() and x['sq_answer_hash'] and secret_verify(ans_norm(b.get('answer')),x['sq_answer_hash']))
+      if not ok:pw_rate_hit(k);pw_rate_hit(k_ip);return self.reply({'error':'密保答案不正确'},400)
+     else:
+      ok=bool(x and not x['disabled'] and 'rc_hash' in x.keys() and x['rc_hash'] and secret_verify(rc_norm(b.get('code')),x['rc_hash']))
+      if not ok:pw_rate_hit(k);pw_rate_hit(k_ip);return self.reply({'error':'找回码不正确或已失效'},400)
+     p=check_new_password_pair(b)
+     set_user_password(c,x['id'],p)
+     c.execute('DELETE FROM sessions WHERE uid=?',(x['id'],))
+     new_rc=''
+     if path.endswith('by-code'):
+      new_rc=new_recovery_code()
+      c.execute('UPDATE users SET rc_hash=? WHERE id=?',(secret_hash(rc_norm(new_rc)),x['id']))
+     c.commit();pw_rate_clear(k)
+     return self.reply(dict(ok=True,recoveryCode=new_rc))
     if path in ('/api/register','/api/login','/api/demo') and method=='POST':
      if path=='/api/demo':i=create(c,'demo:'+ident(),'试玩旅人'+ident()[:4],secrets.token_urlsafe(24));
      else:
       name=str(b.get('name','')).strip();p=str(b.get('password',''));login=name.casefold();require(2<=len(name)<=24 and ':' not in login,'用户名需 2–24 字，且不可含冒号')
       if path=='/api/register':
        require(valid_password(p),'密码强度不足：需至少 6 位，且必须同时包含字母和数字')
+       require('password2' not in b or str(b.get('password2') or '')==p,'两次输入的密码不一致')
        require(not c.execute('SELECT 1 FROM users WHERE login=? OR lower(name)=lower(?)',(login,name)).fetchone(),'这个名字已经被使用啦，请换一个名字');i=create(c,login,name,p)
       else:
        x=c.execute('SELECT * FROM users WHERE login=?',(login,)).fetchone();require(x and not x['disabled'] and hmac.compare_digest(x['pw'],hashpw(p,x['salt'])),'用户名或密码错误，或账号已停用');i=x['id']
@@ -1809,7 +1884,7 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/me' and method=='GET':
      ts=now();du=data(u)
      if farm_settle_growth(du,ts): save(c,u,du); c.commit()
-     return self.reply(dict(id=u['id'],fpid=(u['fpid'] or ''),wx=bool(u['wx_openid']),wxName=u['wx_name'] or '',name=u['name'],role=u['role'],data=du,serverNow=ts,isManager=is_manager_uid(u['id'],c),isSuperManager=is_super_uid(u['id'],c),superManagerId=super_uid(c)))
+     return self.reply(dict(id=u['id'],fpid=(u['fpid'] or ''),wx=bool(u['wx_openid']),wxName=u['wx_name'] or '',name=u['name'],role=u['role'],data=du,serverNow=ts,isManager=is_manager_uid(u['id'],c),isSuperManager=is_super_uid(u['id'],c),superManagerId=super_uid(c),isDemo=str(u['login'] or '').startswith('demo:'),secQuestions=list(SEC_QUESTIONS),**sec_public(u)))
     if path.startswith('/api/admin/'):
      if u['role']!='admin':return self.reply({'error':'需要管理员权限'},403)
      if path=='/api/admin/users' and method=='GET':
@@ -1825,6 +1900,42 @@ class Handler(BaseHTTPRequestHandler):
      if path=='/api/admin/password' and method=='POST':
       old=str(b.get('old',''));p=str(b.get('password',''));require(hmac.compare_digest(u['pw'],hashpw(old,u['salt'])) and 8<=len(p)<=128,'原密码错误或新密码不符合要求');s=secrets.token_hex(16);c.execute('UPDATE users SET salt=?,pw=? WHERE id=?',(s,hashpw(p,s),u['id']));c.commit();return self.reply(dict(ok=True))
     if u['role']!='user':return self.reply({'error':'请使用普通用户账号'},403)
+    if path in ('/api/password/change','/api/password/recovery/set-question','/api/password/recovery/gen-code') and method=='POST':
+     cu=self.user(c,False)
+     if not cu:return self.reply({'error':'请先登录'},401)
+     if cu['role']!='user':return self.reply({'error':'请使用普通用户账号'},403)
+     require(not str(cu['login'] or '').startswith('demo:'),'试玩账号不支持修改或找回密码，请注册正式账号')
+     if path=='/api/password/change':
+      kc=('pw_change',cu['id'])
+      if pw_rate_left(kc,8)<=0:return self.reply({'error':'尝试次数过多，请 10 分钟后再试'},429)
+      if not verify_account_pw(cu,b.get('old')):
+       pw_rate_hit(kc);return self.reply({'error':'当前密码不正确'},400)
+      p=check_new_password_pair(b)
+      require(p!=str(b.get('old') or ''),'新密码不能和当前密码相同')
+      set_user_password(c,cu['id'],p)
+      cur_tok=hashlib.sha256(self.token(False).encode()).hexdigest()
+      c.execute('DELETE FROM sessions WHERE uid=? AND token<>?',(cu['id'],cur_tok))
+      c.commit();pw_rate_clear(kc)
+      return self.reply(dict(ok=True))
+     require('sq_question' in cu.keys(),'服务尚未初始化密码找回功能，请重启服务后再试')
+     kc=('pw_sec',cu['id'])
+     if pw_rate_left(kc,8)<=0:return self.reply({'error':'操作过于频繁，请 10 分钟后再试'},429)
+     if not verify_account_pw(cu,b.get('password')):
+      pw_rate_hit(kc);return self.reply({'error':'当前密码不正确'},400)
+     pw_rate_clear(kc)
+     if path=='/api/password/recovery/set-question':
+      if b.get('clear'):
+       c.execute('UPDATE users SET sq_question=?,sq_answer_hash=? WHERE id=?',('','',cu['id']));c.commit()
+       r=dict(ok=True);r.update(sec_public(c.execute('SELECT * FROM users WHERE id=?',(cu['id'],)).fetchone()));return self.reply(r)
+      q=str(b.get('question') or '').strip();ans=ans_norm(b.get('answer'))
+      require(q in SEC_QUESTIONS,'请选择列表中的密保问题')
+      require(2<=len(ans)<=64 and ans!=str(cu['login'] or ''),'密保答案需 2–64 字，且不能与用户名相同')
+      if 'answer2' in b:require(ans_norm(b.get('answer2'))==ans,'两次输入的密保答案不一致')
+      c.execute('UPDATE users SET sq_question=?,sq_answer_hash=? WHERE id=?',(q,secret_hash(ans),cu['id']));c.commit()
+      r=dict(ok=True);r.update(sec_public(c.execute('SELECT * FROM users WHERE id=?',(cu['id'],)).fetchone()));return self.reply(r)
+     rc=new_recovery_code()
+     c.execute('UPDATE users SET rc_hash=? WHERE id=?',(secret_hash(rc_norm(rc)),cu['id']));c.commit()
+     r=dict(ok=True,recoveryCode=rc);r.update(sec_public(c.execute('SELECT * FROM users WHERE id=?',(cu['id'],)).fetchone()));return self.reply(r)
     if path=='/api/cloud-pet/state' and method=='GET':
      return self.reply(dict(ok=True,state=cloud_pet_state(u),serverNow=now()))
     if path=='/api/cloud-pet/switch' and method=='POST':
